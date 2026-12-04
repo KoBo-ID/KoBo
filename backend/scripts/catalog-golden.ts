@@ -1,9 +1,3 @@
-// Operator/dev tool, NOT part of CI: run the golden addresses through regionLookup against a database that holds the real Region import.
-//
-//   DATABASE_URL=postgresql://...scratch... npm run catalog:golden -w backend -- ../notes/data-gathering/golden.csv
-//
-// Expected values in golden.csv come from the address text / public knowledge, never from the polygons under test. Prints one line per
-// address and the pass rates for the dev and held-out splits (held-out rows must never be used to tune anything).
 import '../src/env.ts'
 import { readFileSync } from 'node:fs'
 import { createPrisma } from '../src/db/client.ts'

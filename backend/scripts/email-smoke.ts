@@ -1,11 +1,3 @@
-// Real-Resend smoke test. NOT run in CI: it sends one real email and spends Resend quota.
-//
-//   npm run email:smoke -w backend -- you@example.com
-//
-// Reads RESEND_API_KEY, EMAIL_FROM, EMAIL_REPLY_TO and BETTER_AUTH_URL from the environment (backend/.env when run
-// from backend/). Lists the account's Resend domains, warns when EMAIL_FROM is not on a verified one, then renders
-// the real 'verify-email' template with a sample link on BETTER_AUTH_URL and sends it through resendTransport.
-// The sample token is fake: the link shows where real links will point, it does not verify anything.
 import '../src/env.ts'
 import { renderEmail } from '../src/emailTemplates.ts'
 import { isResendTestSender, ResendError, resendTransport } from '../src/outbox.ts'
@@ -33,7 +25,6 @@ if (!/^https:\/\//.test(baseURL) || /\/\/(localhost|127\.0\.0\.1)\b/.test(baseUR
   console.warn('WARNING: BETTER_AUTH_URL is not a public https origin; links in real emails would not open for users.')
 }
 
-// 1. Domains. A sending-only key gets 401/403 here; that is fine, carry on.
 const fromDomain = /@([^>\s]+)>?\s*$/.exec(from!)?.[1]?.toLowerCase()
 try {
   const res = await fetch('https://api.resend.com/domains', { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(15_000) })
@@ -58,7 +49,6 @@ if (isResendTestSender(from!)) {
   console.warn("WARNING: onboarding@resend.dev is Resend's test sender: it only delivers to the account owner and lands in spam.")
 }
 
-// 2. Send the real template. Capture Resend's response id through a wrapped fetch.
 const rendered = renderEmail('verify-email', {
   name: 'Penguji KoBo',
   code: '123456',

@@ -1,10 +1,6 @@
 import { test, expect, loginAs } from './safe-fixtures'
 import { signUpVerified } from '../tests/accounts'
 
-// Money flow 2 (spec section 11): owner marks a room paid -> status paid -> kuitansi page.
-// The unpaid invoice is arranged by a booking from a second, freshly registered account, so the test does not
-// depend on how many due/overdue rooms the seed happens to contain.
-
 type Room = { id: string; roomNumber: string; status: string }
 type OwnerKos = { id: string; name: string; rooms: Room[] }
 
@@ -20,8 +16,6 @@ test('owner marks a booked room paid and opens its kuitansi', async ({ page, bro
   expect(kos, 'an owner kos with a vacant room').toBeTruthy()
   const vacant = kos!.rooms.filter((r) => r.status === 'vacant')
 
-  // A second account applies, then the owner approves it: invoice 1 is unpaid and the room reads "Dipesan".
-  // Parallel tests may grab the same room, so a CONFLICT just means "try another one".
   const baseURL = test.info().project.use.baseURL as string
   const tenantCtx = await browser.newContext({ baseURL })
   const tenant = await tenantCtx.newPage()
@@ -55,7 +49,6 @@ test('owner marks a booked room paid and opens its kuitansi', async ({ page, bro
   const modal = page.getByRole('dialog')
   const submit = modal.getByRole('button', { name: 'Catat Lunas' })
   await expect(submit).toBeDisabled()
-  // The owner re-types the exact amount shown in the label; a transfer also needs a reference.
   const label = (await modal.getByText(/Ketik jumlah yang diterima/).first().textContent()) ?? ''
   const amount = label.match(/Rp\s*([\d.]+)/)![1].replace(/\./g, '')
   await modal.getByLabel(/Ketik jumlah yang diterima/).fill(amount)
@@ -85,11 +78,9 @@ test('a kos created in the owner workspace appears in Kelola Properti', async ({
   await form.getByLabel('Kategori Penghuni').selectOption('CAMPUR')
   await form.getByLabel('Sistem Listrik').selectOption('TOKEN')
   await form.getByLabel('Alamat Lengkap Kos').fill('Jl. Uji Coba No. 1')
-  // Nothing is pre-filled: submitting an incomplete form shows a summary that links to what is missing.
   await form.getByRole('button', { name: 'Simpan Kos Baru' }).click()
   await expect(form.getByRole('alert')).toContainText('Ada isian yang perlu diperbaiki')
   await expect(form.getByLabel('Nama Properti Kos')).toHaveValue(name)
-  // The geocoder is off in e2e, so the address is not found and the nearest-campus fallback appears.
   await form.getByRole('button', { name: 'Cari lokasi' }).click()
   await form.getByLabel('Pakai titik kampus terdekat').selectOption({ index: 1 })
   await expect(form.getByText('Kampus terdekat dari lokasi ini')).toBeVisible()

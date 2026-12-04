@@ -1,22 +1,18 @@
-// Pair eligibility for matching: blocks, existing requests and connections, and the shared "may this pair meet" check.
 import { hardFilter } from '@kobo/shared/domain'
 import { demoIsolationOn } from '../demoIsolation.ts'
 import type { MatchingProfile } from '../generated/prisma/client.ts'
 import { MAX_RADIUS_KM, NO_RELATION, toMatchInput, visibleWhere, type Db, type Relation } from './profiles.ts'
 
-/** True when either user blocked the other. */
 export async function isBlockedEither(db: Db, a: string, b: string): Promise<boolean> {
   const n = await db.userBlock.count({ where: { OR: [{ blockerId: a, blockedId: b }, { blockerId: b, blockedId: a }] } })
   return n > 0
 }
 
-/** Every user id the viewer blocked or was blocked by. */
 export async function blockedUserIds(db: Db, userId: string): Promise<Set<string>> {
   const rows = await db.userBlock.findMany({ where: { OR: [{ blockerId: userId }, { blockedId: userId }] }, select: { blockerId: true, blockedId: true } })
   return new Set(rows.map((r) => (r.blockerId === userId ? r.blockedId : r.blockerId)))
 }
 
-/** Every user the viewer has a PENDING request or a live connection with (either direction). */
 export async function engagedUserIds(db: Db, userId: string): Promise<Set<string>> {
   const [reqs, conns] = await Promise.all([
     db.partnerRequest.findMany({ where: { status: 'PENDING', OR: [{ fromUserId: userId }, { toUserId: userId }] }, select: { fromUserId: true, toUserId: true } }),
@@ -31,18 +27,11 @@ export async function engagedUserIds(db: Db, userId: string): Promise<Set<string
 export interface EligiblePair {
   mine: MatchingProfile
   other: MatchingProfile
-  /** The pair may meet: both visible, same gender, not blocked, and no PENDING request or live connection (strict: a new request is allowed). */
   eligible: boolean
-  /** Any request (any status) or connection exists between the two users, so detail may be shown even when not eligible. */
   related: boolean
-  /** PENDING request or live connection state of the pair. */
   relation: Relation
 }
 
-/**
- * Loads both profiles for a viewer and a target profileId. Returns null when the target is missing, is the viewer, the viewer has no
- * profile, or either user blocked the other (callers map null to NOT_FOUND). Otherwise the flags say what is allowed.
- */
 export async function loadEligiblePair(db: Db, viewerUserId: string, profileId: string, now = new Date()): Promise<EligiblePair | null> {
   const mine = await db.matchingProfile.findUnique({ where: { userId: viewerUserId } })
   const other = await db.matchingProfile.findUnique({ where: { id: profileId } })

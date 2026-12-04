@@ -8,11 +8,6 @@ import { resetDemo } from '../../src/demoReset.ts'
 import { drainOutbox, enqueueEmail, type EmailMessage } from '../../src/outbox.ts'
 import { approveApplication, app, callerFor, DEMO_STUDENT_ID, newStudent, prisma, request, storage, vacantRoom } from '../helpers.ts'
 
-/*
- * Regressions for the fixes that followed the independent review of the backend audit
- * (notes/analysis-backend/2026-10-26/review/REVIEW.md): each test names the finding it pins down.
- */
-
 beforeEach(() => resetDb(prisma))
 
 const err = async (p: Promise<unknown>) => (await p.then(() => null, (e: unknown) => e)) as TRPCError | null
@@ -35,7 +30,6 @@ const kosInput = (over: Record<string, unknown> = {}) => ({
   ...over,
 })
 
-/** The owner of the second seeded kos group: a real (non-demo) owner. */
 async function realOwner() {
   const owners = await prisma.ownerProfile.findMany({ where: { user: { isDemo: false }, kos: { some: {} } }, orderBy: { id: 'asc' } })
   return { userId: owners[0].userId, profileId: owners[0].id }
@@ -92,13 +86,11 @@ describe('B06-001 archive instead of delete', () => {
     const res = await approveApplication(DEMO_STUDENT_ID, rooms[0].id, { startDate: startDate() })
     await prisma.tenancy.update({ where: { id: res.tenancyId }, data: { expiresAt: new Date(Date.now() - 1000) } })
 
-    // room with history: archived; room never used: deleted
     expect(await owner.owner.room.delete({ kosId: k.id, roomId: rooms[0].id })).toEqual({ id: rooms[0].id, archived: true })
     expect(await owner.owner.room.delete({ kosId: k.id, roomId: rooms[1].id })).toEqual({ id: rooms[1].id, archived: false })
     expect((await prisma.room.findUniqueOrThrow({ where: { id: rooms[0].id } })).archivedAt).not.toBeNull()
     expect(await prisma.room.count({ where: { id: rooms[1].id } })).toBe(0)
 
-    // kos with history: archived, hidden from the marketplace and the owner list, rows intact
     expect(await owner.owner.kos.delete({ kosId: k.id })).toEqual({ id: k.id, archived: true })
     expect(await prisma.tenancy.count({ where: { id: res.tenancyId } })).toBe(1)
     expect(await prisma.invoice.count({ where: { id: res.invoiceId } })).toBe(1)
@@ -118,7 +110,6 @@ describe('B06-001 archive instead of delete', () => {
     const used = await owner.owner.kos.create(kosInput({ initialRooms: { count: 1, priceMonthly: 900_000 } }))
     const room = await prisma.room.findFirstOrThrow({ where: { kosId: used.id } })
     await approveApplication(DEMO_STUDENT_ID, room.id, { startDate: startDate() })
-    // a hard delete that bypasses the application (a race, or a script) must fail, not erase payment history
     await expect(prisma.kos.delete({ where: { id: used.id } })).rejects.toThrow()
     await expect(prisma.room.delete({ where: { id: room.id } })).rejects.toThrow()
     expect(await prisma.tenancy.count({ where: { roomId: room.id } })).toBe(1)
@@ -156,10 +147,8 @@ describe('B21-001 demo and real participation do not mix (DEMO_ISOLATION=1)', ()
     expect((await err(assertDemoIsolation(prisma, { isDemo: false }, demoKos.id, on)))?.code).toBe('FORBIDDEN')
     await expect(assertDemoIsolation(prisma, { isDemo: true }, demoKos.id, on)).resolves.toBeUndefined()
 
-    // A seeded showcase owner has no login, so the demo student may use it ...
     const seeded = await prisma.kos.findFirstOrThrow({ where: { owner: { user: { isDemo: false } } } })
     await expect(assertDemoIsolation(prisma, { isDemo: true }, seeded.id, on)).resolves.toBeUndefined()
-    // ... but a real owner who can sign in (has an Account row) is off limits for demo accounts.
     const ownerUser = await prisma.ownerProfile.findUniqueOrThrow({ where: { id: seeded.ownerId } })
     await prisma.account.create({ data: { accountId: ownerUser.userId, providerId: 'credential', userId: ownerUser.userId } })
     expect((await err(assertDemoIsolation(prisma, { isDemo: true }, seeded.id, on)))?.code).toBe('FORBIDDEN')
@@ -173,7 +162,6 @@ describe('B03-002 one verified campus mailbox per account', () => {
     const b = await newStudent()
     await prisma.user.update({ where: { id: a.id }, data: { campusEmail: 'mhs@binus.ac.id', campusEmailVerifiedAt: new Date() } })
     await expect(prisma.user.update({ where: { id: b.id }, data: { campusEmail: 'MHS@binus.ac.id', campusEmailVerifiedAt: new Date() } })).rejects.toThrow()
-    // an unverified claim does not block anyone
     await prisma.user.update({ where: { id: b.id }, data: { campusEmail: 'mhs@binus.ac.id', campusEmailVerifiedAt: null } })
   })
 })
@@ -181,7 +169,7 @@ describe('B03-002 one verified campus mailbox per account', () => {
 describe('B13-004 / B13-003 / B13-002 response hardening', () => {
   it('sends security headers on API and health responses, and no-store on every RPC response', async () => {
     const health = await request('/api/health')
-    expect(await health.json()).toMatchObject({ ok: true }) // E-08 adds db/workers fields
+    expect(await health.json()).toMatchObject({ ok: true })
     expect((await request('/health')).status).toBe(200)
     expect(health.headers.get('x-frame-options')).toBe('DENY')
     expect(health.headers.get('x-content-type-options')).toBe('nosniff')

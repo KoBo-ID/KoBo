@@ -8,8 +8,6 @@ import { err, makeKos, startIn } from './gap-helpers.ts'
 
 beforeEach(() => resetDb(prisma))
 
-// X3: studentProcedure resolves the kos from every rental input key it can receive, then checks the owner's approval.
-// A probe procedure on the real middleware accepts any object, so each key is exercised without a rental fixture per route.
 const probe = router({ ping: studentProcedure.input(z.record(z.string(), z.unknown())).query(() => 'ok') })
 const probeFor = (userId: string) => {
   const session = { user: { id: userId, isDemo: false }, session: { userId } } as never
@@ -74,7 +72,6 @@ describe('studentProcedure resolves the kos for every rental key', () => {
   })
 })
 
-// Every real procedure built on studentProcedure, with the key its input carries. Add a row when one is added.
 describe('real studentProcedure routes refuse an unapproved owner', () => {
   it('application.create (roomId), visit.create (kosId), waitlist.join (kosId)', async () => {
     const { k, ownerId } = await fixture()

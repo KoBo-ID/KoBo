@@ -1,9 +1,5 @@
 import { test, expect, loginAs } from './fixtures'
 
-// Free survey visits live on the server: the student books from the kos page, the owner sees and completes it.
-// kos-1 belongs to the demo owner (see the seed). The demo reset is NOT pressed here: it would wipe the data of
-// parallel tests that share the demo accounts (it is covered by the integration tests).
-
 test('demo student schedules a survey, the demo owner sees it and marks it done', async ({ page }) => {
   await loginAs(page, 'student')
   await page.goto('/kos/kos-1')
@@ -30,4 +26,3 @@ test('a signed-out visitor is asked to sign in before scheduling a survey', asyn
   await page.getByRole('button', { name: 'Jadwalkan Survey Gratis' }).first().click()
   await expect(page.getByRole('button', { name: 'Masuk' }).last()).toBeVisible()
 })
-

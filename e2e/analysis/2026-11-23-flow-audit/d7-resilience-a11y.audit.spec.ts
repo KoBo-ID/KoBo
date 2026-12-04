@@ -17,7 +17,6 @@ test.describe('D7 — Cross-Cutting Resilience, Security, Static/Legal & Respons
     const guest = await newAuditContext(browser)
     guest.probe.allowHttp(/500.*trpc/)
 
-    // 1. Deep-link auth bounces while signed out
     const bounces: Record<string, string> = {}
     await guest.page.goto('/owner/dashboard')
     await guest.page.waitForURL(/\/masuk/)
@@ -28,7 +27,6 @@ test.describe('D7 — Cross-Cutting Resilience, Security, Static/Legal & Respons
     await guest.page.waitForURL(/\/masuk/)
     bounces['/my-kos'] = guest.page.url()
 
-    // 2. Static & legal routes + removed /lisensi + /tidak-ada-rute + /health + /api/health
     await guest.page.goto('/syarat')
     const termsText = await guest.page.locator('main').innerText()
     const termsContradictsOwnerKyc = /belum memeriksa dokumen kepemilikan/i.test(termsText)
@@ -52,7 +50,6 @@ test.describe('D7 — Cross-Cutting Resilience, Security, Static/Legal & Respons
     expect(h1.status()).toBe(200)
     expect(h2.status()).toBe(200)
 
-    // 3. Network 500 error & retry recovery on /search
     let failOnce = true
     await guest.page.route('**/api/trpc/kos.search**', (route) => {
       if (failOnce) {
@@ -71,7 +68,6 @@ test.describe('D7 — Cross-Cutting Resilience, Security, Static/Legal & Respons
       recoveredAfter500 = !(await retryBtn.isVisible().catch(() => false))
     }
 
-    // 4. Form state preservation on checkout 500/offline failure
     const own = await newApprovedOwner(browser, { label: 'd7-off', rooms: 1 })
     const stu = await newVerifiedStudent(browser, { label: 'd7-off-stu', campusId: 'binus-syahdan', consents: true })
     stu.probe.allowHttp(/500.*application\.create/)

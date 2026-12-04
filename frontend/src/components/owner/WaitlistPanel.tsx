@@ -20,7 +20,6 @@ const DOT = {
   REMOVED: 'var(--status-vacant)',
 } as const;
 
-/** One kos's daftar tunggu in the owner workspace: FIFO position, who, which type, and "Hapus". Owners cannot reorder. */
 export const WaitlistPanel: React.FC<{ kosId: string; kosName: string }> = ({ kosId, kosName }) => {
   const trpc = useTRPC();
   const qc = useQueryClient();
@@ -41,7 +40,6 @@ export const WaitlistPanel: React.FC<{ kosId: string; kosName: string }> = ({ ko
   const rows = list.data ?? [];
   const live = rows.filter((e) => e.status === 'WAITING' || e.status === 'OFFERED');
 
-  // Nobody queued and nothing failed: no card. The queue appears here by itself once a full kos has students waiting.
   if (list.isSuccess && rows.length === 0 && !remove.isError) return null;
 
   return (

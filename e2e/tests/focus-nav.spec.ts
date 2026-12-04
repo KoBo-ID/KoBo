@@ -1,7 +1,5 @@
 import { test, expect } from './fixtures'
 
-// WCAG 2.4.3: after a client-side navigation to a new page, focus moves into the new page instead of staying on the link.
-
 const activeIsMain = (page: import('@playwright/test').Page) =>
   page.evaluate(() => document.activeElement?.id === 'main' || document.activeElement?.tagName === 'H1')
 

@@ -41,7 +41,6 @@ describe('storageFromEnv private bucket', () => {
   it('selects R2 with the private bucket when every variable is set', async () => {
     const s = storageFromEnv({ NODE_ENV: 'production', ...R2_PUBLIC, ...R2_PRIVATE })
     expect(s.kind).toBe('r2')
-    // Presigning is local signing (no network call): the URL names the private bucket.
     const url = await s.presignPrivateGet('private/ktm/test.webp', 60)
     expect(url).toContain('kobo-private')
     expect(url).toContain('private/ktm/test.webp')

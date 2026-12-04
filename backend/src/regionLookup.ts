@@ -13,19 +13,13 @@ export interface RegionHit {
   provinsi: RegionRef | null
   kabKota: RegionRef | null
   kecamatan: RegionRef
-  /** Nearest desa/kelurahan centroid inside the kecamatan (no desa polygons are stored); null when the kecamatan has none. */
   desa: RegionRef | null
-  /** The finest code known: the desa when there is one, else the kecamatan. This is what Kos.desaCode stores. */
   finestCode: string
-  /** polygon: the point is inside the kecamatan polygon. sea_fallback: within SEA_FALLBACK_METERS of one (coast, islands). nearest: only the nearest centroid, low confidence. */
   confidence: RegionConfidence
 }
 
-/** Within this distance of a polygon edge a point just off the coast still belongs to that kecamatan. */
 export const SEA_FALLBACK_METERS = 500
-/** Farther than this from every kecamatan centroid there is no honest answer. */
 const NEAREST_MAX_METERS = 15_000
-/** Polygons parse lazily and live in a small LRU: the api container has 384 MB, the full polygon set is far larger. */
 const POLYGON_CACHE = 300
 const RESULT_CACHE = 500
 
@@ -56,7 +50,6 @@ class Lru<V> {
 const polygons = new Lru<MultiPolygonCoords>(POLYGON_CACHE)
 const results = new Lru<RegionHit | null>(RESULT_CACHE)
 
-/** Tests that reload the reference tables call this. */
 export function clearRegionCache(): void {
   polygons.clear()
   results.clear()
@@ -84,7 +77,6 @@ function polygonOf(c: Candidate): MultiPolygonCoords | null {
   return geo.coordinates
 }
 
-/** Metres from the point to the nearest polygon edge (local flat projection: exact enough over a few hundred metres). */
 function nearEdgeMeters(p: LatLng, multi: MultiPolygonCoords): number {
   const mLat = 111_320
   const mLng = 111_320 * Math.cos((p.lat * Math.PI) / 180)
@@ -140,10 +132,6 @@ async function describe(prisma: PrismaClient, kec: Candidate, p: LatLng, confide
   }
 }
 
-/**
- * Which kecamatan (and nearest desa) a point is in. Bbox candidates come from the btree, the exact test is ray casting in
- * JS (D4: no PostGIS). Returns null when the point is nowhere near any kecamatan.
- */
 export async function regionLookup(prisma: PrismaClient, p: LatLng): Promise<RegionHit | null> {
   const key = `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`
   const cached = results.get(key)
@@ -161,7 +149,6 @@ export async function regionLookup(prisma: PrismaClient, p: LatLng): Promise<Reg
   }
 
   if (!hit) {
-    // Off the polygons: a point on a beach or just offshore. Look at kecamatan whose box, grown by ~1 km, holds the point.
     const pad = 0.01
     const near = await prisma.region.findMany({ where: { level: 3, minLat: { lte: p.lat + pad }, maxLat: { gte: p.lat - pad }, minLng: { lte: p.lng + pad }, maxLng: { gte: p.lng - pad } }, select })
     let best: { c: Candidate; d: number } | null = null
@@ -173,7 +160,6 @@ export async function regionLookup(prisma: PrismaClient, p: LatLng): Promise<Reg
     if (best && best.d <= SEA_FALLBACK_METERS) {
       hit = await describe(prisma, best.c, p, 'sea_fallback')
     } else {
-      // Last resort: the nearest kecamatan centroid within 15 km, flagged lower confidence.
       const wide = 0.15
       const far = await prisma.region.findMany({ where: { level: 3, lat: { gte: p.lat - wide, lte: p.lat + wide }, lng: { gte: p.lng - wide, lte: p.lng + wide } }, select: { ...select, polygon: false } })
       let nearest: { c: (typeof far)[number]; d: number } | null = null
@@ -188,7 +174,6 @@ export async function regionLookup(prisma: PrismaClient, p: LatLng): Promise<Reg
   return hit
 }
 
-/** "Jakarta Barat" vs "Kota Administrasi Jakarta Barat": compare names with the administrative prefix stripped. */
 export function normalizeRegionName(name: string): string {
   return name
     .toLowerCase()
@@ -199,7 +184,6 @@ export function normalizeRegionName(name: string): string {
     .trim()
 }
 
-/** Spacing-insensitive: the boundary data writes "Pal Merah" and "Gedongtengen" where the address says "Palmerah" and "Gedong Tengen". */
 export function sameRegionName(a: string, b: string): boolean {
   const squash = (s: string) => normalizeRegionName(s).replace(/ /g, '')
   return squash(a) === squash(b)

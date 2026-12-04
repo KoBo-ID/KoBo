@@ -12,7 +12,6 @@ export const MobileNav: React.FC<{ ownerBadges?: { dashboard: number; reviews: n
   const location = useLocation();
   const { me } = useSession();
   const rentalsCount = useLiveTenancyCount();
-  // Persona follows the route: the owner workspace gets the owner dock. Access to it is enforced by OwnerGuard.
   const isOwner = OWNER_WORKSPACE.includes(location.pathname);
 
   const visitsCount = useScheduledVisitCount();

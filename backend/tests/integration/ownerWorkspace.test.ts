@@ -158,7 +158,7 @@ describe('owner.kos.create / update / delete', () => {
   })
 
   it('deletes an empty kos, but refuses while a PENDING or ACTIVE tenancy exists', async () => {
-    const { b } = await twoOwners() // owner-1 is the demo owner, who may never delete
+    const { b } = await twoOwners()
     const owner = callerFor(b.userId)
     const e = await err(owner.owner.kos.delete({ kosId: b.kos[0].id }))
     expect(e?.code).toBe('CONFLICT')
@@ -179,7 +179,6 @@ describe('owner.kos.create / update / delete', () => {
     const res = await approveApplication(DEMO_STUDENT_ID, room.id, { startDate: addDays(todayWIB(new Date()), 2), durationMonths: 3 })
     expect(await code(owner.owner.kos.delete({ kosId: k.id }))).toBe('CONFLICT')
     await prisma.tenancy.update({ where: { id: res.tenancyId }, data: { expiresAt: new Date(Date.now() - 1000) } })
-    // The lapsed hold is history: the kos is archived (hidden), not deleted, and the tenancy row survives.
     expect(await owner.owner.kos.delete({ kosId: k.id })).toEqual({ id: k.id, archived: true })
     expect((await prisma.kos.findUniqueOrThrow({ where: { id: k.id } })).archivedAt).not.toBeNull()
     expect(await prisma.tenancy.count({ where: { id: res.tenancyId } })).toBe(1)
@@ -197,7 +196,7 @@ describe('owner.kos.create / update / delete', () => {
 describe('owner.room.create / update / delete', () => {
   it('creates, updates and deletes a room of the own kos', async () => {
     const { a } = await twoOwners()
-    await prisma.user.update({ where: { id: a.userId }, data: { isDemo: false } }) // room delete is demo-blocked (A-010)
+    await prisma.user.update({ where: { id: a.userId }, data: { isDemo: false } })
     const owner = callerFor(a.userId)
     const r = await owner.owner.room.create({ ...roomInput(), kosId: 'kos-1' })
     expect(await prisma.room.findUniqueOrThrow({ where: { id: r.id } })).toMatchObject({ kosId: 'kos-1', roomNumber: 'Z99', occupancy: 'VACANT' })
@@ -217,12 +216,11 @@ describe('owner.room.create / update / delete', () => {
 
   it("rejects another owner's kos and a room that belongs to a different kos (cross-owner)", async () => {
     const { a, b } = await twoOwners()
-    await prisma.user.update({ where: { id: a.userId }, data: { isDemo: false } }) // room delete is demo-blocked (A-010)
+    await prisma.user.update({ where: { id: a.userId }, data: { isDemo: false } })
     const victimRoom = await prisma.room.findFirstOrThrow({ where: { kosId: b.kos[0].id } })
     expect(await code(callerFor(a.userId).owner.room.create({ ...roomInput(), kosId: b.kos[0].id }))).toBe('FORBIDDEN')
     expect(await code(callerFor(a.userId).owner.room.update({ ...roomInput({ priceMonthly: 1 }), kosId: b.kos[0].id, roomId: victimRoom.id }))).toBe('FORBIDDEN')
     expect(await code(callerFor(a.userId).owner.room.delete({ kosId: b.kos[0].id, roomId: victimRoom.id }))).toBe('FORBIDDEN')
-    // own kosId (passes the guard) but the victim's room id
     expect(await code(callerFor(a.userId).owner.room.update({ ...roomInput(), kosId: 'kos-1', roomId: victimRoom.id }))).toBe('NOT_FOUND')
     expect(await code(callerFor(a.userId).owner.room.delete({ kosId: 'kos-1', roomId: victimRoom.id }))).toBe('NOT_FOUND')
     expect(await prisma.room.count({ where: { id: victimRoom.id } })).toBe(1)
@@ -230,7 +228,7 @@ describe('owner.room.create / update / delete', () => {
 
   it('refuses to delete a room with an ACTIVE or live PENDING tenancy', async () => {
     const { a } = await twoOwners()
-    await prisma.user.update({ where: { id: a.userId }, data: { isDemo: false } }) // room delete is demo-blocked (A-010)
+    await prisma.user.update({ where: { id: a.userId }, data: { isDemo: false } })
     const owner = callerFor(a.userId)
     const board = await owner.owner.board({ kosId: 'kos-1' })
     for (const status of ['paid', 'booking'] as const) {
@@ -265,7 +263,6 @@ describe('owner.tenancy.end', () => {
     const pay = await createPendingMockPayment(invoice.id)
     await owner.owner.tenancy.end({ kosId: 'kos-1', tenancyId: room.tenancyId! })
     expect((await prisma.payment.findUniqueOrThrow({ where: { id: pay.id } })).status).toBe('FAILED')
-    // A late payment must never revive the ended hold: it is queued for refund instead.
     expect((await settleMock(pay.id)).outcome).toBe('REFUND_QUEUED')
     expect(await prisma.paymentRefund.count({ where: { paymentId: pay.id } })).toBe(1)
     expect((await prisma.tenancy.findUniqueOrThrow({ where: { id: room.tenancyId! } })).status).toBe('ENDED')

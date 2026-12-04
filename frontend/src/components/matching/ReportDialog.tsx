@@ -8,7 +8,6 @@ import { refusalMessage, useInvalidateMatching } from '../../lib/matching';
 import '../../styles/matching.css';
 
 type Reason = 'PELECEHAN' | 'SPAM_PENIPUAN' | 'PROFIL_PALSU' | 'KONTEN_TIDAK_PANTAS' | 'LAINNYA';
-// Mirrors REPORT_REASON_LABEL in @kobo/shared/schemas (kept local so the Zod schemas stay out of this chunk).
 const REASONS: { id: Reason; label: string; hint?: string }[] = [
   { id: 'PELECEHAN', label: 'Pelecehan' },
   { id: 'SPAM_PENIPUAN', label: 'Spam atau penipuan' },
@@ -18,11 +17,6 @@ const REASONS: { id: Reason; label: string; hint?: string }[] = [
 ];
 const MAX = 500;
 
-/**
- * Report dialog (the submit button is the confirmation). Props: `profileId` and `displayName` of the reported person; `onClose`;
- * optional `connectionId` / `messageId` when reporting from a chat (the server stores the last 50 messages as evidence).
- * After a PELECEHAN report it shows where to get help (Komnas Perempuan, police under UU TPKS).
- */
 export const ReportDialog: React.FC<{
   profileId: string;
   displayName: string;

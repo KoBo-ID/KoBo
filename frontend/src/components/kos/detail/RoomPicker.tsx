@@ -7,9 +7,7 @@ interface RoomPickerProps {
   rooms: Room[];
   selectedRoom: Room;
   onSelectRoom: (room: Room) => void;
-  /** A type with no bookable room was clicked: the student wants its daftar tunggu. */
   onSelectFullType?: (roomType: string) => void;
-  /** The viewer's live queue entry: a room type (or null = any type). Matching full types read "Anda sudah di daftar tunggu". */
   queued?: { roomType: string | null } | null;
 }
 
@@ -36,7 +34,6 @@ export const RoomPicker: React.FC<RoomPickerProps> = ({
       </div>
       <div className="room-picker__grid">
         {groupEntries.map(([roomType, groupRooms]) => {
-          // A live offer to someone else is not bookable; the viewer's own offer comes first.
           const vacantRooms = groupRooms
             .filter((r) => r.status === 'vacant' && !r.reservedForWaitlist)
             .sort((a, b) => Number(!!b.offeredToMe) - Number(!!a.offeredToMe));

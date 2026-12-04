@@ -3,13 +3,11 @@ import { reviewCreateInput, reviewReplyInput, reviewUpdateInput } from '@kobo/sh
 import { TRPCError } from '@trpc/server'
 import { authedProcedure, ownerProcedure, router } from './trpc.ts'
 
-/** The author may edit a review for this long after writing it. */
 export const REVIEW_EDIT_DAYS = 14
 const DAY_MS = 24 * 3600_000
 
 export const reviewEditable = (createdAt: Date, now: Date) => now.getTime() - createdAt.getTime() <= REVIEW_EDIT_DAYS * DAY_MS
 
-/** A tenancy may be reviewed once it was activated: ACTIVE, or ENDED after a paid invoice (never a lapsed hold). */
 export const reviewEligible = (t: { status: 'PENDING' | 'ACTIVE' | 'ENDED'; invoices: { status: 'UNPAID' | 'PAID' | 'WAIVED' }[] }) =>
   t.status === 'ACTIVE' || (t.status === 'ENDED' && t.invoices.some((i) => i.status === 'PAID'))
 
@@ -26,7 +24,6 @@ const subColumns = (s: { cleanliness?: number; wifi?: number; owner?: number; qu
 })
 
 export const reviewRouter = router({
-  /** One review per tenancy, written by its tenant once the tenancy was activated. */
   create: authedProcedure.input(reviewCreateInput).mutation(async ({ ctx, input }): Promise<{ id: string }> => {
     const tenancy = await ctx.prisma.tenancy.findUnique({
       where: { id: input.tenancyId },
@@ -55,7 +52,6 @@ export const reviewRouter = router({
     }
   }),
 
-  /** The author edits rating, sub-ratings and comment for REVIEW_EDIT_DAYS; the verified snapshot never changes. */
   update: authedProcedure.input(reviewUpdateInput).mutation(async ({ ctx, input }): Promise<{ id: string }> => {
     const review = await ctx.prisma.review.findUnique({ where: { id: input.reviewId }, select: { createdAt: true, tenancy: { select: { userId: true } } } })
     if (!review || review.tenancy.userId !== ctx.user.id) throw new TRPCError({ code: 'FORBIDDEN', message: 'Anda hanya dapat mengubah ulasan Anda sendiri.' })
@@ -69,7 +65,6 @@ export const reviewRouter = router({
     return { id: input.reviewId }
   }),
 
-  /** The owner of the review's kos answers it. A second reply replaces the first (typo fixes), keeping one reply per review. */
   reply: ownerProcedure.input(reviewReplyInput).mutation(async ({ ctx, input }): Promise<{ id: string }> => {
     const { count } = await ctx.prisma.review.updateMany({
       where: { id: input.reviewId, tenancy: { room: { kosId: input.kosId } } },

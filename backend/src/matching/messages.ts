@@ -1,4 +1,3 @@
-// Partner chat: participants only, live connections only for writing, contact-info confirmation, unread counts.
 import { containsContactInfo } from '@kobo/shared/domain'
 import type { MatchingUnread, PartnerMessagePage, PartnerMessageSendResult, PartnerMessageView } from '@kobo/shared/types'
 import { TRPCError } from '@trpc/server'
@@ -9,7 +8,6 @@ import { touchActive, type Db } from './profiles.ts'
 export const DELETED_PARTNER_NAME = 'Pengguna KoBo'
 export const MESSAGE_PAGE_SIZE = 30
 
-/** The caller's connection (live or ended), or null when it does not exist or the caller is not a participant. */
 export async function loadMyConnection(db: Db, userId: string, connectionId: string): Promise<PartnerConnection | null> {
   return db.partnerConnection.findFirst({ where: { id: connectionId, OR: [{ userAId: userId }, { userBId: userId }] } })
 }
@@ -22,7 +20,6 @@ export const requireMyConnection = async (db: Db, userId: string, connectionId: 
 
 export const partnerUserId = (c: Pick<PartnerConnection, 'userAId' | 'userBId'>, me: string): string => (c.userAId === me ? c.userBId : c.userAId)
 
-/** The partner's display name, or "Pengguna KoBo" once the profile is gone. */
 export async function partnerName(db: Db, userId: string): Promise<string> {
   const p = await db.matchingProfile.findUnique({ where: { userId }, select: { displayName: true } })
   return p?.displayName ?? DELETED_PARTNER_NAME
@@ -43,12 +40,10 @@ const toView = (m: { id: string; senderId: string; body: string; createdAt: Date
   createdAt: m.createdAt.toISOString(),
 })
 
-/** Writing is possible only on a live connection where neither side blocked the other. */
 async function canWrite(db: Db, c: PartnerConnection): Promise<boolean> {
   return c.endedAt === null && !(await isBlockedEither(db, c.userAId, c.userBId))
 }
 
-/** Newest-first paging by (createdAt, id); the page itself is returned oldest first. Read-only connections can still be read. */
 export async function listMessages(db: Db, me: string, input: { connectionId: string; cursor?: string; limit?: number }): Promise<PartnerMessagePage> {
   const conn = await requireMyConnection(db, me, input.connectionId)
   const size = Math.min(input.limit ?? MESSAGE_PAGE_SIZE, MESSAGE_PAGE_SIZE)
@@ -92,7 +87,6 @@ export async function markRead(db: Db, me: string, connectionId: string, now = n
   return { ok: true }
 }
 
-/** Unread partner messages per connection id (connections with none are absent). Counts live connections only unless `includeEnded`. */
 export async function unreadByConnection(db: Db, me: string, opts: { includeEnded?: boolean } = {}): Promise<Map<string, number>> {
   const conns = await db.partnerConnection.findMany({
     where: { OR: [{ userAId: me }, { userBId: me }], ...(opts.includeEnded ? {} : { endedAt: null }) },

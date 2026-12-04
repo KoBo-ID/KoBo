@@ -53,7 +53,6 @@ describe('applyPaymentEvent: completed', () => {
     expect((await prisma.room.findUniqueOrThrow({ where: { id: room.id } })).occupancy).toBe('OCCUPIED')
     expect(await prisma.invoice.count({ where: { tenancyId } })).toBe(3)
     expect(await emails()).toBe(1)
-    // The owner is told about the same settlement, once, and the copy never promises a payout.
     const ownerMails = await prisma.emailOutbox.findMany({ where: { template: 'payment-received-owner' } })
     expect(ownerMails).toHaveLength(1)
     expect(renderEmail('payment-received-owner', ownerMails[0].payload)?.text).toContain('terverifikasi')

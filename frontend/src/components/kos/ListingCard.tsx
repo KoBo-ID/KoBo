@@ -14,7 +14,6 @@ interface ListingCardProps {
   kos: Kos;
   onOpenSurvey?: (kos: Kos) => void;
   distance?: number;
-  /** Position in the list: the first row loads eagerly, the rest lazily; the very first photo is the LCP candidate. */
   index?: number;
 }
 
@@ -27,7 +26,6 @@ const ListingCardBase: React.FC<ListingCardProps> = ({ kos, onOpenSurvey, distan
   const [activeImageIndex, setActiveImageIndex] = useState(0);
 
   const isHovered = useIsKosHovered(kos.id);
-  // Start the detail request when the user shows intent, so the page often opens with its data already in the cache.
   const prefetchDetail = () => void queryClient.prefetchQuery(trpc.kos.detail.queryOptions({ id: kos.id }));
 
   const handlePrevImage = (e: React.MouseEvent) => {
@@ -64,7 +62,6 @@ const ListingCardBase: React.FC<ListingCardProps> = ({ kos, onOpenSurvey, distan
         transition: 'background-color var(--duration-normal) var(--ease-out-spring), border-color var(--duration-normal) var(--ease-out-spring), color var(--duration-normal) var(--ease-out-spring), box-shadow var(--duration-normal) var(--ease-out-spring), transform var(--duration-normal) var(--ease-out-spring), opacity var(--duration-normal) var(--ease-out-spring)',
       }}
     >
-      {/* Photo Area */}
       <div
         style={{
           position: 'relative',
@@ -91,7 +88,6 @@ const ListingCardBase: React.FC<ListingCardProps> = ({ kos, onOpenSurvey, distan
           }}
         />
 
-        {/* Carousel Controls */}
         {kos.images.length > 1 && (
           <div
             style={{
@@ -146,7 +142,6 @@ const ListingCardBase: React.FC<ListingCardProps> = ({ kos, onOpenSurvey, distan
           </div>
         )}
 
-        {/* Photo Dots */}
         <div
           style={{
             position: 'absolute',
@@ -173,7 +168,6 @@ const ListingCardBase: React.FC<ListingCardProps> = ({ kos, onOpenSurvey, distan
           ))}
         </div>
 
-        {/* Top Badges */}
         <div
           style={{
             position: 'absolute',
@@ -181,7 +175,7 @@ const ListingCardBase: React.FC<ListingCardProps> = ({ kos, onOpenSurvey, distan
             left: '0.55rem',
             right: '0.55rem',
             display: 'flex',
-            flexWrap: 'wrap', // a narrow card stacks whole badges instead of breaking the discount text
+            flexWrap: 'wrap',
             alignItems: 'center',
             gap: '0.35rem',
             zIndex: 2,
@@ -197,7 +191,6 @@ const ListingCardBase: React.FC<ListingCardProps> = ({ kos, onOpenSurvey, distan
           )}
         </div>
 
-        {/* Remaining Rooms */}
         {kos.totalRooms > 0 && kos.availableRooms <= 3 && (
           <div
             style={{
@@ -217,7 +210,6 @@ const ListingCardBase: React.FC<ListingCardProps> = ({ kos, onOpenSurvey, distan
         )}
       </div>
 
-      {/* Compact Content */}
       <div style={{ padding: '0.8rem', display: 'flex', flexDirection: 'column', gap: '0.45rem', flex: 1 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: 'var(--step--2)', fontWeight: 700 }}>
@@ -277,7 +269,7 @@ const ListingCardBase: React.FC<ListingCardProps> = ({ kos, onOpenSurvey, distan
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            flexWrap: 'wrap', // a narrow card puts Survey under the price instead of colliding with "/bln"
+            flexWrap: 'wrap',
             gap: '0.5rem',
             marginTop: 'auto',
             paddingTop: '0.3rem',

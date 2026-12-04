@@ -1,13 +1,8 @@
-// Runs the new gap tests once per injected fault and records which probes were killed (at least one new test fails).
-// Usage (repo root, e2e database + test database env set): node e2e/gap/mutations/run.mjs [e2e|backend|all|selftest]
-// A probe ends in one of three states: KILLED (a test failed), SURVIVED (tests ran and all passed) or ERROR (the runner crashed, timed
-// out, loaded no tests or failed to load a test file). ERROR is never a kill: it is counted separately and makes this script exit 1.
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
 const TIMEOUT_MS = 20 * 60_000
-// Backend probes run the gap-* integration tests unless listed here (the student gate has its own test files).
 const BACKEND_TESTS = { B07: 'tests/integration/studentGate', B08: 'tests/integration/studentGate' }
 
 const jsonFrom = (stdout, marker) => {
@@ -16,7 +11,6 @@ const jsonFrom = (stdout, marker) => {
 }
 const crashed = (r) => (r.error ? `spawn: ${r.error.code ?? r.error.message}` : r.signal ? `killed by ${r.signal}` : null)
 
-/** Vitest JSON reporter result -> { state, failing, note }. */
 export function classifyVitest(r) {
   const c = crashed(r)
   if (c) return { state: 'ERROR', failing: [], note: c }
@@ -31,7 +25,6 @@ export function classifyVitest(r) {
   return { state: failing.length ? 'KILLED' : 'SURVIVED', failing, note: '' }
 }
 
-/** Playwright JSON reporter result -> { state, failing, note }. */
 export function classifyPlaywright(r) {
   const c = crashed(r)
   if (c) return { state: 'ERROR', failing: [], note: c }

@@ -83,7 +83,6 @@ describe('formatDateID and formatDateTimeWIB', () => {
 
   it('formats ISO timestamps in WIB as "<day> <Month> <year> pukul HH.mm WIB"', () => {
     expect(formatDateTimeWIB('2026-11-26T07:30:00.000Z')).toBe('26 November 2026 pukul 14.30 WIB')
-    // 18:15 UTC on Nov 25 is 01:15 WIB on Nov 26.
     expect(formatDateTimeWIB('2026-11-25T18:15:00.000Z')).toBe('26 November 2026 pukul 01.15 WIB')
     expect(formatDateTimeWIB('not-a-date')).toBeNull()
   })

@@ -5,7 +5,6 @@ import { createPrisma } from '../../src/db/client.ts'
 import { resetDb } from '../../src/db/seed.ts'
 import { paymentService, prisma } from '../helpers.ts'
 
-// Small fixture instead of frontend/dist so the test never depends on a frontend build.
 const distDir = fileURLToPath(new URL('../fixtures/spa', import.meta.url))
 const app = createApp({ prisma, distDir, paymentService })
 

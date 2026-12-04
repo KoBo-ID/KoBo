@@ -8,7 +8,6 @@ test('home loads and lists kos from the API @postdeploy', async ({ page }) => {
   const res = await listResponse
   expect(res.status()).toBe(200)
 
-  // tRPC batch/non-batch envelope: [{result:{data:{json:[...]}}}] or {result:{data:...}}
   const body = await res.json()
   const payload = Array.isArray(body) ? body[0] : body
   const data = payload.result.data

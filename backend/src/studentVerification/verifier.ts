@@ -5,14 +5,8 @@ import { campusForDomain, emailDomain } from '../campusEmail.ts'
 import { ktmAutoReviewSeconds } from '../env.ts'
 import type { Prisma } from '../generated/prisma/client.ts'
 
-/** A student gets this many KTM rejections, then must use another way (campus email or account) or contact KoBo. */
 export const KTM_MAX_ATTEMPTS = 3
 
-/**
- * Rejections that count toward the limit: decided by a reviewer, not withdrawn by the student (no reviewer) and not
- * cleared by `reset` (reviewer prefixed "reset:"). Deliberately ignores deletedAt: the 30-day photo purge must not give
- * attempts back.
- */
 export const countedRejectionWhere = (userId: string) => ({
   userId,
   kind: 'KTM' as const,
@@ -24,15 +18,9 @@ export interface ApplyVerificationInput {
   via: CampusVerifyMethod
   until: Date
   campusShortName?: string
-  /** The Campus row the student verified with. Latest verification wins, even when the longer expiry is kept. */
   campusId?: string
 }
 
-/**
- * The ONE write that sets campusEmailVerifiedAt = now, campusVerifiedVia, campusVerifiedUntil and verifiedCampusId (and campus when empty).
- * Never shortens: a currently verified user whose stored expiry is later than the new one, verifying by a DIFFERENT
- * method, keeps via/until (but verifiedCampusId always follows the latest verification; an existing null "legacy never expires" counts as the latest). The new expiry is capped at now + 365 days.
- */
 export async function applyVerification(tx: Prisma.TransactionClient, userId: string, input: ApplyVerificationInput, now: Date = new Date()): Promise<void> {
   const cap = new Date(now.getTime() + STUDENT_VERIFICATION_MAX_DAYS * 86_400_000)
   const until = input.until.getTime() > cap.getTime() ? cap : input.until
@@ -48,7 +36,6 @@ export async function applyVerification(tx: Prisma.TransactionClient, userId: st
     u.campusVerifiedVia !== input.via &&
     (u.campusVerifiedUntil === null || u.campusVerifiedUntil.getTime() > until.getTime())
   if (!keep) {
-    // Legacy column name: intentionally written for every verification method (including KTM) because isStudentVerified checks it (SIM-030).
     data.campusEmailVerifiedAt = now
     data.campusVerifiedVia = input.via
     data.campusVerifiedUntil = until
@@ -56,7 +43,6 @@ export async function applyVerification(tx: Prisma.TransactionClient, userId: st
   if (Object.keys(data).length > 0) await tx.user.update({ where: { id: userId }, data })
 }
 
-/** Shared by auth.me and studentVerification.status. */
 export async function getStudentVerificationStatus(
   prisma: PrismaClient | Prisma.TransactionClient,
   userId: string,

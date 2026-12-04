@@ -1,4 +1,3 @@
-// Matching sub-router (T1); composed in ../matching.ts. Logic lives in src/matching/safety.ts.
 import { blockInput, reportInput, unblockInput } from '@kobo/shared/schemas'
 import type { MatchBlockView } from '@kobo/shared/types'
 import { blockProfile, listBlocks, reportProfile, unblock } from '../../matching/safety.ts'

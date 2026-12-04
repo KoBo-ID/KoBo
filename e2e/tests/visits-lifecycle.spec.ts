@@ -2,9 +2,6 @@ import type { BrowserContext } from '@playwright/test'
 import { test, expect } from './fixtures'
 import { expectHttpErrors, newOwnerWorld, newStudent, sql, trpcPost, trpcRaw, watch, wibDate } from './seams'
 
-// Free survey visits, beyond visits.spec.ts (demo accounts, happy path): what the modal allows, the one-scheduled-visit rule,
-// cancelling, and the owner's view of a completed or cancelled visit. Every test has its own kos and student.
-
 test.skip(!!process.env.BASE_URL, 'needs the e2e hooks and database, which only the local e2e server provides')
 
 const closeAll = (...ctxs: BrowserContext[]) => Promise.all(ctxs.map((c) => c.close()))
@@ -113,7 +110,6 @@ test('scenario 26: one scheduled visit per kos; the owner sees it and completes 
       await expect(row).toContainText('Datang bersama orang tua')
       await row.getByRole('button', { name: 'Tandai selesai' }).click()
       await expect(owner.page.getByText('Survey ditandai selesai.')).toBeVisible()
-      // A finished survey leaves the active list and sits in the collapsed history.
       await expect(owner.page.getByTestId('owner-visit')).toHaveCount(0)
       const history = owner.page.getByTestId('owner-visit-history')
       await expect(history).toContainText('Riwayat survey (1)')
@@ -152,7 +148,6 @@ test('scenario 26: the student cancels, the owner cannot complete it, and a new 
       await student.page.goto('/my-kos')
       await student.page.getByRole('tab', { name: /Jadwal Survey Gratis/ }).click()
       await student.page.getByRole('button', { name: 'Batalkan Survey' }).click()
-      // Audit 2026-11-24: cancelling now asks first (nothing changes until the student confirms).
       const confirm = student.page.getByRole('dialog', { name: 'Batalkan survey?' })
       await expect(confirm).toContainText('Pemilik akan melihat pembatalan ini.')
       await confirm.getByRole('button', { name: 'Batalkan survey', exact: true }).click()

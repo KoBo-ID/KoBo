@@ -8,7 +8,6 @@ import { advanceWaitlist, liveOffer, lockKos } from '../waitlist.ts'
 import { reviewEditable, reviewEligible } from './review.ts'
 import { authedProcedure, router } from './trpc.ts'
 
-/** A PENDING tenancy holds its room for this long (spec section 6). */
 export const HOLD_HOURS = 24
 export const CONFLICT_MESSAGE = 'Kamar baru saja dibooking orang lain.'
 export const OFFERED_ELSEWHERE_MESSAGE = 'Kamar ini sedang ditawarkan ke pengantre lain.'
@@ -24,9 +23,7 @@ export interface ApprovedTenancyObligation {
   tenancyId: string
   roomId: string
   kosId: string
-  /** ISO timestamp: the hold lapses after this. */
   expiresAt: string
-  /** YYYY-MM-DD */
   startDate: string
   durationMonths: number
   invoiceId: string
@@ -36,24 +33,15 @@ export interface ApprovedTenancyObligation {
 export interface MyInvoice {
   id: string
   status: 'UNPAID' | 'PAID' | 'WAIVED'
-  /** Server-derived billing state so the UI never re-derives overdue vs waived vs not-billed (SIM-001). */
   billingState: InvoiceBillingState
-  /** YYYY-MM-DD (WIB calendar day) */
   dueDate: string
   amount: number
-  /** ISO timestamp when the owner waived this arrears invoice; null unless WAIVED. */
   waivedAt: string | null
-  /** Owner's reason for waiving this arrears invoice; null unless WAIVED. */
   waiverReason: string | null
-  /** KB/YYYY/MM/NNNN once paid, else null. */
   receiptNo: string | null
-  /** The raw Payment.receiptNo used in /kuitansi/:receiptNo. */
   receiptNumber: number | null
-  /** The open online attempt (CREATING/PENDING, not lapsed), if any. */
   activePayment: PaymentSummary | null
-  /** The newest attempt of any provider, so a failed or refunded outcome stays visible. */
   latestPayment: PaymentSummary | null
-  /** Unpaid, no open attempt, and the tenancy can still be paid (ACTIVE, or a live PENDING hold). */
   canPay: boolean
 }
 
@@ -63,32 +51,22 @@ export interface MyReview {
   subRatings: { cleanliness: number | null; wifi: number | null; owner: number | null; quietness: number | null }
   comment: string
   createdAt: string
-  /** Still inside the author's 14-day edit window. */
   editable: boolean
 }
 
 export interface MyTenancy {
   id: string
   status: 'PENDING' | 'ACTIVE' | 'ENDED'
-  /** Derived on read: a lapsed PENDING hold reads as vacant. */
   derivedStatus: RoomStatus
   startDate: string
   durationMonths: number
-  /** YYYY-MM-DD (WIB calendar day): startDate + durationMonths. Nothing ends the tenancy that day; the owner does. */
   leaseEndDate: string
   expiresAt: string | null
-  /** When the tenancy ended (owner move-out or booking cancelled); null while it is live. */
   endedAt: string | null
-  /**
-   * Why a tenancy is over (A-011), derived from existing columns: the 24 h hold ran out (also a PENDING row past its deadline
-   * that the sweep has not ended yet), the owner cancelled the booking before the deadline, or an activated rental ended
-   * (move-out). Null while the tenancy is live.
-   */
   endCause: 'HOLD_LAPSED' | 'CANCELLED_BY_OWNER' | 'MOVED_OUT' | null
   kos: { id: string; name: string; address: string; image: string | null; ownerName: string; ownerPhone: string | null }
   room: { id: string; roomNumber: string; floor: number; type: string; priceMonthly: number }
   invoices: MyInvoice[]
-  /** Activated (ACTIVE, or ENDED after a paid invoice) and not yet reviewed. */
   canReview: boolean
   review: MyReview | null
 }
@@ -96,12 +74,10 @@ export interface MyTenancy {
 function endCause(t: { status: 'PENDING' | 'ACTIVE' | 'ENDED'; expiresAt: Date | null; endedAt: Date | null }, now: Date): MyTenancy['endCause'] {
   if (t.status === 'ACTIVE') return null
   if (t.status === 'PENDING') return t.expiresAt && t.expiresAt <= now ? 'HOLD_LAPSED' : null
-  // ENDED: activation clears expiresAt, so a row that still has one never became a rental.
   if (!t.expiresAt) return 'MOVED_OUT'
   return t.endedAt && t.endedAt < t.expiresAt ? 'CANCELLED_BY_OWNER' : 'HOLD_LAPSED'
 }
 
-/** Derives the student-facing billing state per invoice so MyKos never re-derives overdue vs not-billed vs waived. */
 function deriveBillingState(
   inv: { status: 'UNPAID' | 'PAID' | 'WAIVED'; dueDate: string },
   tenancy: { status: 'PENDING' | 'ACTIVE' | 'ENDED'; cause: MyTenancy['endCause']; endedAt: Date | null },
@@ -110,9 +86,7 @@ function deriveBillingState(
   if (inv.status === 'PAID') return 'PAID'
   if (inv.status === 'WAIVED') return 'WAIVED'
   if (tenancy.cause !== null) {
-    // Unactivated holds (lapsed or cancelled before payment) were never billed.
     if (tenancy.cause !== 'MOVED_OUT') return 'NOT_BILLED'
-    // Ended active lease: only invoices already due on or before the move-out WIB day stay OVERDUE; future unpaid months remain NOT_BILLED (REV1-008).
     const cutoff = tenancy.endedAt ? todayWIB(tenancy.endedAt) : today
     return inv.dueDate <= cutoff ? 'OVERDUE' : 'NOT_BILLED'
   }
@@ -124,7 +98,6 @@ export const OFFERED_ELSEWHERE = Symbol('offered-elsewhere')
 
 const dateOnly = (d: Date) => d.toISOString().slice(0, 10)
 
-/** Unique-violation on the one-live-tenancy-per-room index, whichever shape the driver adapter reports it in. */
 export function isRoomTakenError(e: unknown): boolean {
   const err = e as { code?: string; message?: string; meta?: { driverAdapterError?: { cause?: { kind?: string; constraint?: unknown } } } } | null
   if (!err) return false
@@ -147,7 +120,6 @@ interface ApprovedTenancyInput {
   now: Date
 }
 
-/** Creates a timed tenancy hold and its first invoice after an owner approves an application. */
 export async function createApprovedTenancyObligation(
   tx: Prisma.TransactionClient,
   input: ApprovedTenancyInput,
@@ -218,7 +190,6 @@ export async function createApprovedTenancyObligation(
 }
 
 export const bookingRouter = router({
-  /** The signed-in student's tenancies, newest first. Receipt numbers are formatted only once an invoice is paid. */
   mine: authedProcedure.query(async ({ ctx }): Promise<MyTenancy[]> => {
     const now = new Date()
     const rows = await ctx.prisma.tenancy.findMany({

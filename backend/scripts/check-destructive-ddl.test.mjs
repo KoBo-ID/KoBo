@@ -31,7 +31,6 @@ test('allows additive DDL and ignores comments and identifiers that merely conta
     CREATE UNIQUE INDEX "u" ON "Kos"("slug");
     ALTER TABLE "Kos" ALTER COLUMN "a" DROP NOT NULL;
   `
-  // "DROP NOT NULL" is a relaxation but still contains DROP; the rule is deliberately blunt.
   assert.deepEqual(findDestructive(sql).map((f) => f.line), [7])
 })
 
@@ -49,7 +48,6 @@ function repoWithMigration(sql, headMessage) {
   git('config', 'commit.gpgsign', 'false')
   const m = (n) => join(dir, 'backend/prisma/migrations', n)
   mkdirSync(m('20260101000000_old'), { recursive: true })
-  // An OLD migration with DROP must never be flagged: only added files count.
   writeFileSync(join(m('20260101000000_old'), 'migration.sql'), 'DROP TABLE legacy;\n')
   git('add', '.')
   git('commit', '-q', '-m', 'base')

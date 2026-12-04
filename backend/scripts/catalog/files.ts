@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 
-/** RFC 4180 parser: quoted fields may hold commas, doubled quotes and newlines (region polygons do). */
 export function parseCsv(text: string): string[][] {
   const rows: string[][] = []
   let row: string[] = []
@@ -43,7 +42,6 @@ export interface CatalogFile {
   rows: Record<string, string>[]
 }
 
-/** Reads a .csv or .csv.gz. The checksum is of the file bytes as stored, so it can be compared with the one in `*.meta.json`. */
 export function readCatalogFile(path: string): CatalogFile {
   const bytes = readFileSync(path)
   const sha256 = createHash('sha256').update(bytes).digest('hex')

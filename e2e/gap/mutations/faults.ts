@@ -1,10 +1,7 @@
-// Deliberate faults injected between the browser and the real server (no product code is touched). Each id names what is broken;
-// run.mjs runs the gap specs once per id and a probe counts as KILLED when at least one new test fails.
 import type { BrowserContext, Route } from '@playwright/test'
 
 type Payload = any
 
-/** Fetch the real response, let `change` rewrite the tRPC payload, and fulfil with the result. */
 async function rewrite(route: Route, change: (data: Payload) => Payload) {
   const res = await route.fetch()
   let body: any

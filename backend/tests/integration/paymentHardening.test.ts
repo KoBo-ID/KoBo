@@ -67,7 +67,6 @@ describe('refund rows and cascading deletes', () => {
     await prisma.payment.update({ where: { id: payment.id }, data: { status: 'REFUNDED' } })
     await refundRow(payment.id, payment.amount)
     await prisma.tenancy.update({ where: { id: tenancyId }, data: { status: 'ENDED' } })
-    // The seed's first vacant room can share a kos with seeded live tenancies, which rightly block kos.delete: end them so only archiving is under test.
     await prisma.tenancy.updateMany({ where: { room: { kosId: room.kosId }, status: { in: ['ACTIVE', 'PENDING'] } }, data: { status: 'ENDED' } })
     await prisma.rentalApplication.updateMany({ where: { room: { kosId: room.kosId }, status: 'PENDING' }, data: { status: 'REJECTED' } })
     const ownerProfile = await prisma.ownerProfile.findFirstOrThrow({ where: { kos: { some: { id: room.kosId } } } })
@@ -222,7 +221,6 @@ describe('sweepStalePayments', () => {
     const getSession = vi.fn().mockResolvedValue(snap(payment))
     expect(await sweepStalePayments(prisma, service(getSession))).toEqual({ checked: 1 })
     expect((await prisma.tenancy.findUniqueOrThrow({ where: { id: tenancyId } })).status).toBe('ACTIVE')
-    // Settled attempts are no longer swept.
     expect(await sweepStalePayments(prisma, service(getSession))).toEqual({ checked: 0 })
   })
 

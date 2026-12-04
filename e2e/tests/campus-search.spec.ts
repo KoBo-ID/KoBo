@@ -21,7 +21,6 @@ test('campus suggestions pick a branch without rewriting free text', async ({ pa
   await expect(input).toHaveValue('itb')
   await expect(page.getByRole('listbox')).toHaveCount(0)
 
-  // E2E DB omits the location catalogue; provide Provinsi Banten for the region autocomplete check.
   await page.route('**/api/trpc/region.search*', (route) =>
     route.fulfill({
       contentType: 'application/json',

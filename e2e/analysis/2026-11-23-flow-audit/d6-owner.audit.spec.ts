@@ -22,7 +22,6 @@ test.describe('D6 — Owner Onboarding, Document Verification & Workspace (P1)',
     const { userId, email } = await signUpVerified(page, 'd6-verify', 'Pemilik Verifikasi')
     await trpcPost(page, 'owner.becomeOwner', { phone: '081234567890', ownershipType: 'PEMILIK' })
 
-    // 1. BELUM_KIRIM: direct owner.kos.create MUST fail 403 with prefix "Akun pemilik belum terverifikasi"
     const createBlocked = await trpcRaw(page, 'owner.kos.create', {
       name: 'Kos Terblokir',
       gender: 'CAMPUR',
@@ -40,7 +39,6 @@ test.describe('D6 — Owner Onboarding, Document Verification & Workspace (P1)',
     expect(createBlocked.status).toBe(403)
     expect(createBlocked.message).toMatch(/^Akun pemilik belum terverifikasi/)
 
-    // Visit /owner/dashboard -> banner visible, clicking aria-disabled "Daftarkan kos" opens ?dokumen=1 modal (never toast)
     await page.goto('/owner/dashboard')
     await page.waitForTimeout(400)
     const belumSnap = await probe.snap('d6-owner-belum-kirim')
@@ -49,7 +47,6 @@ test.describe('D6 — Owner Onboarding, Document Verification & Workspace (P1)',
     const dialogVisible = await page.locator('[role="dialog"]').isVisible()
     expect(dialogVisible).toBe(true)
 
-    // 2. Upload KTP (JPEG) + SHM (PDF) -> submit -> MENUNGGU
     const preKtp = await trpcPost<{ key: string; url: string }>(page, 'ownerVerification.presign', {
       kind: 'KTP',
       contentType: 'image/jpeg',
@@ -70,7 +67,6 @@ test.describe('D6 — Owner Onboarding, Document Verification & Workspace (P1)',
       consent: true,
     })
 
-    // 3. CLI reject KTP_BURAM -> DITOLAK (SHM kept APPROVED, KTP REJECTED)
     const cliRej = runBackendCli('scripts/review-owners.ts', ['reject', userId, 'KTP_BURAM', 'Foto agak gelap'])
     expect(cliRej.status, `owners:review reject: ${cliRej.stderr} ${cliRej.stdout}`).toBe(0)
 
@@ -78,7 +74,6 @@ test.describe('D6 — Owner Onboarding, Document Verification & Workspace (P1)',
     await page.waitForTimeout(400)
     const ditolakSnap = await probe.snap('d6-owner-ditolak')
 
-    // Selective resubmit KTP only -> MENUNGGU -> CLI approve -> DISETUJUI!
     const preKtp2 = await trpcPost<{ key: string; url: string }>(page, 'ownerVerification.presign', {
       kind: 'KTP',
       contentType: 'image/jpeg',
@@ -93,7 +88,6 @@ test.describe('D6 — Owner Onboarding, Document Verification & Workspace (P1)',
     const cliApp = runBackendCli('scripts/review-owners.ts', ['approve', userId])
     expect(cliApp.status, `owners:review approve: ${cliApp.stderr} ${cliApp.stdout}`).toBe(0)
 
-    // Gate lifted: kos creation now succeeds!
     const createdKos = await trpcPost<{ id: string }>(page, 'owner.kos.create', {
       name: 'Kos Lolos Gate',
       gender: 'CAMPUR',
@@ -110,7 +104,6 @@ test.describe('D6 — Owner Onboarding, Document Verification & Workspace (P1)',
     })
     expect(createdKos.id).toBeTruthy()
 
-    // 4. D6-03 BUG CHECK: Revoke owner via CLI owners:approve revoke -> open ?dokumen=1 modal -> check 0 upload slots deadlock!
     const cliRevoke = runBackendCli('scripts/approve-owner.ts', ['revoke', email])
     expect(cliRevoke.status, `owners:approve revoke: ${cliRevoke.stderr}`).toBe(0)
 
@@ -177,7 +170,6 @@ test.describe('D6 — Owner Onboarding, Document Verification & Workspace (P1)',
     const own = await newApprovedOwner(browser, { label: 'd6-bva', rooms: 1, price: 1_000_000 })
     own.probe.allowHttp(/400.*owner|409.*owner/)
 
-    // 1. Price 0 vs 1 & maxOccupants=1 + pricePerPersonMonthly BVA
     const baseRoom = { type: 'Standar', size: '3x4 m', bedType: 'Single' }
     const p0 = await trpcRaw(own.page, 'owner.room.create', {
       kosId: own.kosId,
@@ -216,7 +208,6 @@ test.describe('D6 — Owner Onboarding, Document Verification & Workspace (P1)',
     expect(badOcc.status).toBe(400)
     expect(okOcc2.status).toBe(200)
 
-    // 2. MAX_ROOMS_PER_KOS = 40 vs 41 (on Kos 2 with initialRooms=40, then 41st room fails 409)
     const kos2 = await trpcPost<{ id: string }>(own.page, 'owner.kos.create', {
       name: 'Kos 40 Kamar',
       gender: 'CAMPUR',
@@ -240,7 +231,6 @@ test.describe('D6 — Owner Onboarding, Document Verification & Workspace (P1)',
     })
     expect(room41.status).toBe(409)
 
-    // 3. MAX_KOS_PER_OWNER = 5 vs 6 (create kos #3, #4, #5 -> #6 fails 409)
     for (let n = 3; n <= 5; n++) {
       await trpcPost(own.page, 'owner.kos.create', {
         name: `Kos Cap #${n}`,
@@ -273,8 +263,6 @@ test.describe('D6 — Owner Onboarding, Document Verification & Workspace (P1)',
     })
     expect([409, 429]).toContain(kos6.status)
 
-    // 4. D6-05 BUG CHECK: Multi-kos floor-filter trap!
-    // own.kosId has floor 1 and floor 2 (room OCC2). Kos Cap #3 has only floor 1.
     await own.page.goto(`/owner/dashboard?kos=${own.kosId}`)
     await own.page.waitForTimeout(400)
     const lt2Btn = own.page.getByRole('button', { name: /Lt\.?\s*2/i }).first()
@@ -282,7 +270,6 @@ test.describe('D6 — Owner Onboarding, Document Verification & Workspace (P1)',
     if (await lt2Btn.isVisible().catch(() => false)) {
       await lt2Btn.click()
       await own.page.waitForTimeout(250)
-      // Switch to Kos Cap #3 via topbar kos selector
       const kosSelect = own.page.locator('header select, nav select, select').first()
       if (await kosSelect.isVisible().catch(() => false)) {
         const opts = await kosSelect.locator('option').allTextContents()

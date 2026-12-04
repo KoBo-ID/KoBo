@@ -2,7 +2,6 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { bboxOf, pointInMultiPolygon, pointInPolygon, type MultiPolygonCoords } from './polygon.ts'
 
-// [lng, lat] squares: outer 0..10, hole 4..6
 const outer: [number, number][] = [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]
 const hole: [number, number][] = [[4, 4], [6, 4], [6, 6], [4, 6], [4, 4]]
 

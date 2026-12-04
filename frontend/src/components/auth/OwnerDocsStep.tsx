@@ -17,7 +17,6 @@ const MAX_BYTES = 10_000_000;
 type DocType = DocumentImageType | 'application/pdf';
 const OWNER_DOC_ACCEPT = `${DOCUMENT_IMAGE_ACCEPT},application/pdf`;
 
-/** Labels and one-line glosses; the label wording matches OWNER_DOC_LABEL in @kobo/shared (kept local so zod stays out of the bundle). */
 const KIND: Record<OwnerDocKind, { label: string; gloss: string }> = {
   KTP: { label: 'KTP', gloss: 'Foto KTP Anda yang terbaca jelas. Nama harus sama dengan akun.' },
   SHM: { label: 'SHM (Sertifikat Hak Milik)', gloss: 'Bukti hak milik tanah atas nama Anda.' },
@@ -36,7 +35,6 @@ interface Slot {
   kinds: OwnerDocKind[];
 }
 
-/** The document set the server requires for each declared role (backend/src/ownerVerification/documents.ts). */
 function slotsFor(role: OwnershipType): Slot[] {
   const ktp: Slot = { id: 'ktp', title: 'KTP', kinds: ['KTP'] };
   const land: Slot = { id: 'land', title: 'Bukti kepemilikan tanah', kinds: LAND_KINDS };
@@ -49,7 +47,6 @@ const DOC_STATUS: Record<'PENDING' | 'APPROVED' | 'REJECTED', string> = { PENDIN
 
 type Upload = { phase: 'uploading'; name: string; progress: number } | { phase: 'done'; name: string; key: string } | { phase: 'error'; name: string; message: string; file: File | null };
 
-/** PUT with progress (fetch has no upload progress). The headers (Content-Type) are part of the signature. */
 function putWithProgress(url: string, headers: Record<string, string>, blob: Blob, onProgress: (pct: number) => void): Promise<void> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -64,10 +61,6 @@ function putWithProgress(url: string, headers: Record<string, string>, blob: Blo
   });
 }
 
-/**
- * Owner documents: KTP plus the land-rights document(s) for the declared role. Used as the last step of owner sign-up
- * (with `onLater`) and in the owner dashboard. A failed file never blocks the others; a rejected round only asks for the REJECTED ones.
- */
 export const OwnerDocsStep: React.FC<{ onDone: () => void; onLater?: () => void }> = ({ onDone, onLater }) => {
   const trpc = useTRPC();
   const qc = useQueryClient();

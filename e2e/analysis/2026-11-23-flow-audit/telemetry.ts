@@ -216,7 +216,6 @@ export async function attachProbe(page: Page): Promise<PageProbe> {
       return httpErrors.filter((h) => !allowedHttpPatterns.some((re) => re.test(`${h.status} ${h.url}`)))
     },
     unexpectedConsoleErrors() {
-      // Filter standard browser "Failed to load resource: the server responded with a status of 4xx" when whitelisted
       return consoleErrors.filter((msg) => {
         if (!msg.includes('Failed to load resource')) return true
         const m = msg.match(/status of (\d{3})/)
@@ -303,7 +302,6 @@ export async function attachProbe(page: Page): Promise<PageProbe> {
   page.on('response', (res) => {
     if (res.status() >= 400) {
       const url = res.url()
-      // Ignore third-party map tiles if offline/rate-limited
       if (url.includes('127.0.0.1')) {
         httpErrors.push({ status: res.status(), url })
       }
@@ -312,8 +310,6 @@ export async function attachProbe(page: Page): Promise<PageProbe> {
 
   return probe
 }
-
-// ---------- DB & Auth & Seam Helpers (strictly isolated to kobo_e2e_flow_audit) ----------
 
 let ipCounter = 1
 export const uniqueIp = () => `10.99.${Math.floor(Math.random() * 240) + 1}.${(ipCounter++ % 240) + 1}`
@@ -604,7 +600,6 @@ export function runBackendCli(scriptRelPath: string, args: string[]) {
   return { status: res.status ?? 1, stdout: res.stdout ?? '', stderr: res.stderr ?? '' }
 }
 
-/** Minimal valid JPEG bytes (passes magic-byte check FF D8 FF). */
 export const MINIMAL_JPEG = Buffer.from([
   0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x01, 0x00, 0x48,
   0x00, 0x48, 0x00, 0x00, 0xff, 0xdb, 0x00, 0x43, 0x00, 0x08, 0x06, 0x06, 0x07, 0x06, 0x05, 0x08,
@@ -618,7 +613,6 @@ export const MINIMAL_JPEG = Buffer.from([
   0x00, 0x7f, 0x00, 0xff, 0xd9,
 ])
 
-/** Minimal valid PDF bytes (passes %PDF- magic-byte check). */
 export const MINIMAL_PDF = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n', 'utf8')
 
 export const test = base

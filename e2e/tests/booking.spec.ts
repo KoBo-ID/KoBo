@@ -1,11 +1,8 @@
 import { test, expect, loginAs } from './fixtures'
 
-// Application flow: renter applies -> owner approves -> renter pays -> ACTIVE.
-
 test('demo student applies, gets owner approval, pays and sees an active rental', async ({ page, browser }) => {
   await loginAs(page, 'student')
 
-  // kos.detail tells us which kos still has a vacant room (seed numbers may change).
   const search = await page.request.get('/api/trpc/kos.list')
   const cards = (await search.json()).result.data as { id: string; name: string; availableRooms: number }[]
   const kos = cards.find((k) => k.availableRooms > 0)
@@ -35,7 +32,6 @@ test('demo student applies, gets owner approval, pays and sees an active rental'
   await page.getByRole('tab', { name: /Pengajuan Sewa/ }).click()
   await expect(page.getByTestId('application-card').filter({ hasText: kos!.name })).toContainText('Diterima')
   await page.getByRole('tab', { name: /Kamar yang Disewa/ }).click()
-  // Approval only creates the obligation; the attempt is opened on demand, then the labelled demo simulator completes it.
   await page.getByRole('button', { name: 'Bayar Sekarang' }).click()
   await page.getByRole('button', { name: 'Selesaikan Pembayaran' }).click()
   await expect(page).toHaveURL(/\/my-kos/)

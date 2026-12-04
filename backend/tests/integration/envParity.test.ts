@@ -3,15 +3,9 @@ import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
-/**
- * Env parity (audit E-01): every environment variable the hand-written backend source reads must be documented in
- * backend/.env.example (commented-out lines count), or sit in ALLOWLIST below with a reason. A later build (e.g.
- * WhatsApp) that adds a variable must document it in .env.example or append it here.
- */
 const backendDir = fileURLToPath(new URL('../../', import.meta.url))
 const srcDir = join(backendDir, 'src')
 
-/** Names deliberately NOT in .env.example. One-line reason each. */
 const ALLOWLIST: Record<string, string> = {
   NODE_ENV: 'set by the runtime / Dockerfile / test runner, never configured by hand',
   ALLOW_FAKE_STORAGE: 'e2e only: lets a production-mode server use the in-memory storage; never on a real server',
@@ -29,7 +23,6 @@ function walk(dir: string): string[] {
 
 const stripComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
 
-/** Env variable names read by one source file: member reads, bracket reads, helper calls and destructuring. */
 export function envNamesRead(source: string): Set<string> {
   const code = stripComments(source)
   const names = new Set<string>()

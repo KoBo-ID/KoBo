@@ -2,7 +2,6 @@ export type OnlinePaymentProviderKind = 'MOCK' | 'XENDIT'
 export type PaymentCurrency = 'IDR'
 
 export interface CreateCheckoutInput {
-  /** Stable KoBo Payment.id; providers use it as their idempotent reference. */
   paymentId: string
   amount: number
   currency: PaymentCurrency
@@ -17,7 +16,6 @@ export interface CheckoutSession {
   providerSessionId: string
   providerPaymentRequestId: string | null
   providerBusinessId: string | null
-  /** Mock attempts stay inside KoBo and therefore have no redirect URL. */
   checkoutUrl: string | null
   expiresAt: Date
 }
@@ -40,7 +38,6 @@ export interface PaymentSessionSnapshot {
 }
 
 export interface CreateRefundInput {
-  /** Stable KoBo PaymentRefund.referenceId. */
   referenceId: string
   providerPaymentRequestId: string
   providerBusinessId?: string
@@ -55,7 +52,6 @@ export interface RefundSnapshot {
   updatedAt: Date
 }
 
-/** Server-only adapter. Browser code never receives credentials or raw provider responses. */
 export interface PaymentProvider {
   readonly kind: OnlinePaymentProviderKind
   createCheckout(input: CreateCheckoutInput): Promise<CheckoutSession>

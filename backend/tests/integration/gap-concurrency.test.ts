@@ -76,13 +76,11 @@ describe('[G-036][R-068] abuse caps under parallel requests', () => {
 
     const out = await settled(...Array.from({ length: 10 }, (_, i) => o.c.owner.room.create({ ...roomInput({ roomNumber: `P${i}` }), kosId: kos.id } as never)))
 
-    // Exactly two fit; the other eight are refused by the cap itself, not by a lock timeout.
     expect(out.map(codeOf).sort()).toEqual(['CONFLICT', 'CONFLICT', 'CONFLICT', 'CONFLICT', 'CONFLICT', 'CONFLICT', 'CONFLICT', 'CONFLICT', 'OK', 'OK'])
     for (const r of out) if (r.status === 'rejected') expect((r.reason as Error).message).toContain('maksimal 40 kamar')
     expect(await prisma.room.count({ where: { kosId: kos.id, archivedAt: null } })).toBe(40)
   })
 
-  // F-001: the per-owner kos cap used to be checked outside the insert, so parallel creates overshot it (observed 7 kos).
   it('never lets parallel kos.create calls exceed 5 kos for one owner', async () => {
     const o = await newOwner()
     for (let i = 0; i < 4; i++) await o.c.owner.kos.create(kosInput({ name: `Kos ${i}` }) as never)

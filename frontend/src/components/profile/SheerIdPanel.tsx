@@ -9,10 +9,6 @@ import { messageForError } from '../../lib/errors';
 const box: React.CSSProperties = { backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)', padding: '0.85rem 1rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' };
 const muted: React.CSSProperties = { fontSize: 'var(--step--1)', color: 'var(--text-muted)' };
 
-/**
- * SheerID verification, DEV/TEST ONLY: the server offers it only when SHEERID_ENABLED=1 and refuses it in production
- * (backend/src/sheerid.ts). The program runs in SheerID Test Mode, so the copy tells the tester not to enter real data.
- */
 export const SheerIdPanel: React.FC = () => {
   const trpc = useTRPC();
   const [open, setOpen] = useState(false);

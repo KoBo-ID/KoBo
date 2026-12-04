@@ -37,7 +37,6 @@ const ReceiptSkeleton: React.FC = () => (
   </div>
 );
 
-/** /kuitansi/:receiptNo. The tenant who paid or the kos owner. A card on screen, the classic kuitansi anatomy in print ("Cetak / Simpan PDF" is the browser's print dialog). */
 export const Kuitansi: React.FC = () => {
   useDocumentTitle('Kuitansi');
   const { receiptNo: param } = useParams();
@@ -64,7 +63,6 @@ export const Kuitansi: React.FC = () => {
   if (q.isPending) return <ReceiptSkeleton />;
   if (q.isError) {
     const code = errorCode(q.error);
-    // The server answers NOT_FOUND for unknown, foreign and unpaid numbers alike (no existence oracle), so one message covers all three.
     if (code === 'NOT_FOUND') return <NotFoundState title="Kuitansi tidak ditemukan" text="Kuitansi tidak ditemukan atau bukan milik akun ini." linkTo="/my-kos" linkLabel="Kembali ke Kos Saya" />;
     if (code === 'FORBIDDEN') return <NotFoundState title="Tidak dapat dibuka" text={messageForError(q.error)} linkTo="/" linkLabel="Ke Beranda" />;
     return <ErrorState message="Gagal memuat kuitansi." onRetry={() => void q.refetch()} />;

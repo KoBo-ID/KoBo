@@ -6,11 +6,6 @@ import { demoIsolationOn } from '../demoIsolation.ts'
 import type { Prisma } from '../generated/prisma/client.ts'
 import { MAX_RADIUS_KM, toMatchInput } from './profiles.ts'
 
-/*
- * Partner requests and connections (T1). Every function takes `now` so tests pin the clock; the tRPC layer passes new Date().
- * Private helpers here (eligibility, block check) are intentionally small copies: the orchestrator dedupes them against matching/eligibility.ts.
- */
-
 type Tx = Prisma.TransactionClient
 type Db = PrismaClient | Tx
 
@@ -30,7 +25,6 @@ export const YOUNG_PROFILE_MESSAGE = 'Profil baru bisa mengirim permintaan 24 ja
 const pairOf = (a: string, b: string): [string, string] => (a < b ? [a, b] : [b, a])
 const originUrl = () => (process.env.BETTER_AUTH_URL ?? '').replace(/\/+$/, '')
 
-/** Persists lazy expiry: PENDING requests past expiresAt become EXPIRED. Scoped to `userIds` (either side) when given. Returns the count. */
 export async function expireRequests(db: Db, now: Date, userIds?: string[]): Promise<number> {
   const where: Prisma.PartnerRequestWhereInput = { status: 'PENDING', expiresAt: { lte: now } }
   if (userIds) where.OR = [{ fromUserId: { in: userIds } }, { toUserId: { in: userIds } }]
@@ -54,7 +48,6 @@ type ProfileWithUser = Prisma.MatchingProfileGetPayload<{
 
 const userSelect = { email: true, isDemo: true, campusEmailVerifiedAt: true, campusVerifiedUntil: true, name: true, accounts: { select: { id: true }, take: 1 } } as const
 
-/** The other side may be written to / accepted: verified, active, visible, demo-isolated, hard-filter compatible, recently seen, not blocked. */
 async function isEligible(db: Db, mine: MineWithUser, other: ProfileWithUser, now: Date, mode: 'send' | 'accept'): Promise<boolean> {
   if (other.userId === mine.userId) return false
   if (!other.active || other.pausedAt || other.hiddenByReportsAt) return false
@@ -115,12 +108,10 @@ async function requestViews(db: Db, meId: string, rows: RequestRow[], now: Date)
 
 const notFound = () => new TRPCError({ code: 'NOT_FOUND', message: 'Permintaan tidak ditemukan.' })
 
-/** Explains why a conditional transition updated nothing. Runs outside any transaction that must roll back. */
 async function explainNoTransition(db: Db, requestId: string, role: 'from' | 'to', meId: string, now: Date): Promise<never> {
   const row = await db.partnerRequest.findUnique({ where: { id: requestId } })
   if (!row || (role === 'from' ? row.fromUserId : row.toUserId) !== meId) throw notFound()
   if (row.status === 'PENDING') {
-    // Past its expiry: persist it (lazy expiry) and say so.
     await expireRequests(db, now, [meId])
     throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Permintaan ini sudah kedaluwarsa.' })
   }
@@ -193,7 +184,6 @@ export async function sendRequest(prisma: PrismaClient, meId: string, input: { p
         data: { fromUserId: meId, toUserId: target.userId, message, createdAt: now, expiresAt: new Date(now.getTime() + REQUEST_TTL_DAYS * DAY) },
       })
       if (!target.emailOptOut) {
-        // No message text and no sender contact: the mail only says a request is waiting.
         await tx.emailOutbox.create({
           data: { to: target.user.email, template: 'matching-request', payload: { name: target.user.name, url: `${originUrl()}/teman-sekamar/permintaan` } },
         })
@@ -227,7 +217,6 @@ export async function acceptRequest(prisma: PrismaClient, meId: string, requestI
       await lockUsers(tx, [peek.fromUserId, peek.toUserId])
       const res = await tx.partnerRequest.updateMany({ where: { id: requestId, toUserId: meId, status: 'PENDING', expiresAt: { gt: now } }, data: { status: 'ACCEPTED', decidedAt: now } })
       if (res.count === 0) return null
-      // Anything thrown from here rolls the update back: the request stays PENDING.
       const mine = await tx.matchingProfile.findUnique({ where: { userId: meId }, include: { user: { select: { isDemo: true } } } })
       const sender = await tx.matchingProfile.findUnique({ where: { userId: peek.fromUserId }, include: { user: { select: userSelect } } })
       if (!mine || !mine.active || mine.pausedAt || mine.hiddenByReportsAt || !sender || !(await isEligible(tx, mine, sender, now, 'accept'))) {
@@ -306,7 +295,6 @@ async function connectionViews(db: Db, meId: string, rows: ConnectionRow[], now:
 
 export async function listConnections(prisma: PrismaClient, meId: string, now: Date): Promise<PartnerConnectionView[]> {
   const rows = await prisma.partnerConnection.findMany({ where: { OR: [{ userAId: meId }, { userBId: meId }] }, orderBy: { createdAt: 'desc' }, take: 50 })
-  // Live first, then the most recently ended.
   rows.sort((x, y) => Number(x.endedAt !== null) - Number(y.endedAt !== null) || y.createdAt.getTime() - x.createdAt.getTime())
   return connectionViews(prisma, meId, rows, now)
 }

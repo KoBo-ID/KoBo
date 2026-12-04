@@ -4,15 +4,12 @@ import { test, expect } from './fixtures'
 import { outboxCode, ownIp } from './accounts'
 import { sql } from './seams'
 
-// The stepped owner sign-up at /masuk?peran=pemilik: Akun -> Kode email -> Data pemilik -> Dokumen (bisa nanti).
-
 test.skip(!!process.env.BASE_URL, 'needs the e2e database')
 
 const JPEG = path.join(__dirname, '..', 'fixtures', 'dokumen.jpg')
 const PDF = path.join(__dirname, '..', 'fixtures', 'dokumen.pdf')
 const PASSWORD = 'Sandi-rahasia-123'
 
-/** Steps 1 to 3 for a new owner. Ends on step 4 (documents). */
 async function registerToStep4(page: Page, prefix: string) {
   await ownIp(page)
   const email = `${prefix}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`

@@ -5,7 +5,6 @@ import type { LucideIcon } from 'lucide-react';
 export interface SettingsNavItem { slug: string; label: string; Icon: LucideIcon }
 export interface SettingsNavGroup { title: string; items: SettingsNavItem[] }
 
-/** Sidebar on wide screens, a scrolling tab strip on phones. NavLink sets aria-current="page" on the active section. */
 export const SettingsNav: React.FC<{ groups: SettingsNavGroup[]; base: string }> = ({ groups, base }) => (
   <nav className="ps__nav" aria-label="Pengaturan akun">
     <div className="ps__groups">

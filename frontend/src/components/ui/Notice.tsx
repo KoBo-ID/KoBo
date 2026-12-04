@@ -1,6 +1,5 @@
 import React from 'react';
 
-/** Inline form feedback. Errors use role="alert", confirmations role="status". Colours are the status tokens. */
 export const Notice: React.FC<{ tone: 'error' | 'success'; children: React.ReactNode }> = ({ tone, children }) => {
   const error = tone === 'error';
   return (

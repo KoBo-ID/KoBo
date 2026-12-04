@@ -7,11 +7,6 @@ import { formatRupiah } from '../../lib/format';
 import '../../styles/matching.css';
 import '../../styles/matching-chat.css';
 
-/**
- * A kos near the middle of both budgets and anchors. Props: `candidate` (KosCandidate); `onAdd` runs when Tambah is pressed;
- * `adding` shows the busy state; `disabled` blocks Tambah (frozen connection or another add in flight).
- * The price says what it counts ("per kamar" or "per orang"); capacity is "Bisa berdua" or "Kapasitas belum diketahui".
- */
 export const KosCandidateCard: React.FC<{ candidate: KosCandidate; onAdd: (kosId: string) => void; adding: boolean; disabled: boolean }> = ({
   candidate: c,
   onAdd,

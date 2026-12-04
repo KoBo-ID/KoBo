@@ -7,13 +7,11 @@ const SHOWN_ROWS = 5;
 
 const directionsUrl = (item: Pick<NearbyItem, 'lat' | 'lng'>) => `https://www.google.com/maps/dir/?api=1&destination=${item.lat},${item.lng}`;
 
-/** One icon tab per category, so nothing hides behind a catch-all. The label shows on hover, on keyboard focus and on the open tab. */
 const ICONS: Record<PlaceCategoryId, LucideIcon> = {
   campus: GraduationCap, food: Utensils, minimarket: ShoppingBasket, laundry: WashingMachine, print: Printer, atm: Banknote, pharmacy: Cross,
   clinic: Stethoscope, hospital: Hospital, police: Siren, worship: Church, gym: Dumbbell, cafe: Coffee, transit: Bus, pasar: Store,
 };
 
-/** "Sorotan": the nearest few places of the categories a student checks first. `any` lists categories that compete for the same slots. */
 const HIGHLIGHTS: { any: PlaceCategoryId[]; take: number }[] = [
   { any: ['campus'], take: 2 },
   { any: ['food'], take: 1 },
@@ -45,15 +43,9 @@ const PlaceRow: React.FC<{ p: NearbyItem; tag?: string }> = ({ p, tag }) => (
   </div>
 );
 
-/**
- * "Lokasi dan sekitar kos" from the place catalogue (kos.detail.nearby). Opens on "Sorotan" (the nearest few places of the key
- * categories); one icon tab per category (named in a caption line, so tabs never resize) leads to the full list, with "tampilkan lagi" per category, walking or motorbike
- * minutes marked as estimates and a directions link per row.
- */
 export const NearbyList: React.FC<{ nearby: NearbyView }> = ({ nearby }) => {
   const [picked, setPicked] = useState<string>('sorotan');
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  // The tab under the pointer or keyboard focus: its name shows in the caption line, so tabs never change size.
   const [hint, setHint] = useState<string | null>(null);
   const groups = nearby.groups.filter((g) => g.items.length + g.more.length > 0);
   const byCategory = new Map(groups.map((g) => [g.category, g]));
@@ -62,7 +54,6 @@ export const NearbyList: React.FC<{ nearby: NearbyView }> = ({ nearby }) => {
     const pool = any.flatMap((id) => byCategory.get(id)?.items.map((item) => ({ item, label: byCategory.get(id)!.label })) ?? []);
     return pool.sort((a, b) => a.item.distanceM - b.item.distanceM).slice(0, take);
   });
-  // A kos whose only places are outside the highlight categories has nothing to highlight: open on the first chip instead.
   const tabs: { id: string; label: string; Icon: LucideIcon }[] = [
     ...(highlights.length ? [{ id: 'sorotan', label: 'Sorotan', Icon: Star }] : []),
     ...groups.map((g) => ({ id: g.category, label: g.label, Icon: ICONS[g.category as PlaceCategoryId] ?? MapPin })),
@@ -102,7 +93,6 @@ export const NearbyList: React.FC<{ nearby: NearbyView }> = ({ nearby }) => {
           {group && (() => {
             const g = group;
             const open = expanded.has(g.category);
-            // Five rows to start with, whatever the radius split was; the button lists the rest.
             const all = [...g.items, ...g.more].sort((x, y) => x.distanceM - y.distanceM);
             const items = open ? all : all.slice(0, SHOWN_ROWS);
             const hidden = all.length - SHOWN_ROWS;

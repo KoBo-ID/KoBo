@@ -1,4 +1,3 @@
-// C-10: pins B03-001 (password reset revokes other sessions) and B05-001 (/update-user field bounds).
 import { beforeEach, describe, expect, it } from 'vitest'
 import { resetDb } from '../../src/db/seed.ts'
 import { cookieFrom, lastEmail, me, pathOf, prisma, registerAndSignIn, request } from '../helpers.ts'

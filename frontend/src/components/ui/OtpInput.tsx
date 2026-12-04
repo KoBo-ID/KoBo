@@ -8,15 +8,9 @@ interface OtpInputProps {
   helperText?: string;
   autoFocus?: boolean;
   disabled?: boolean;
-  /** Id of an element (e.g. the step heading) that gives the field its context. */
   describedBy?: string;
 }
 
-/**
- * Six-box one-time-code field. One real <input> sits transparently over the boxes, so phone autofill
- * (autocomplete="one-time-code"), pasting the whole code, screen readers and Playwright's fill() all see a
- * single field; the boxes only render its digits and the caret position.
- */
 export const OtpInput: React.FC<OtpInputProps> = ({ label, value, onChange, length = 6, helperText, autoFocus, disabled, describedBy }) => {
   const id = useId();
   const ref = useRef<HTMLInputElement>(null);
@@ -44,7 +38,6 @@ export const OtpInput: React.FC<OtpInputProps> = ({ label, value, onChange, leng
           onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, length))}
           onFocus={(e) => {
             setFocused(true);
-            // Keep the caret at the end so typing always fills the next box.
             const end = e.currentTarget.value.length;
             e.currentTarget.setSelectionRange(end, end);
           }}
@@ -54,7 +47,6 @@ export const OtpInput: React.FC<OtpInputProps> = ({ label, value, onChange, leng
           pattern="[0-9]*"
           maxLength={length}
           autoFocus={autoFocus}
-          // React does not render the `autofocus` attribute; AuthPage's step focus looks for this one.
           data-autofocus={autoFocus ? '' : undefined}
           disabled={disabled}
           aria-describedby={[helperText ? `${id}-help` : '', describedBy ?? ''].filter(Boolean).join(' ') || undefined}

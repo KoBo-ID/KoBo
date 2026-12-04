@@ -67,7 +67,6 @@ describe('[SIM-006] application.decide reason, note, contact filter, and sibling
     const s3 = await newStudent()
     const start = addDays(todayWIB(new Date()), 5)
 
-    // Manual reject with reason + note on room 201
     const a1 = await callerFor(s1.id).application.create({ roomId: k.room('201').id, startDate: start, durationMonths: 6 })
     await k.ownerCaller.application.decide({
       kosId: k.kos.id,
@@ -83,7 +82,6 @@ describe('[SIM-006] application.decide reason, note, contact filter, and sibling
       decisionNote: 'Kamar baru kosong mulai bulan depan.',
     })
 
-    // Two applicants on room 202 -> approve s2 -> s3 auto-rejected with MEMILIH_PENGAJU_LAIN and null note
     const a2 = await callerFor(s2.id).application.create({ roomId: k.room('202').id, startDate: start, durationMonths: 6 })
     const a3 = await callerFor(s3.id).application.create({ roomId: k.room('202').id, startDate: start, durationMonths: 6 })
     await k.ownerCaller.application.decide({ kosId: k.kos.id, applicationId: a2.id, decision: 'APPROVE' })
@@ -105,7 +103,6 @@ describe('[SIM-002] N1-N3 application outbox notifications and demo exclusion', 
     const sibling = await newStudent()
     const manualRejectee = await newStudent()
 
-    // N1: application.create -> owner
     const appWin = await callerFor(winner.id).application.create({ roomId: k.room('201').id, startDate: start, durationMonths: 6 })
     const n1Rows = await prisma.emailOutbox.findMany({ where: { template: 'application-new' } })
     expect(n1Rows).toHaveLength(1)
@@ -120,13 +117,10 @@ describe('[SIM-002] N1-N3 application outbox notifications and demo exclusion', 
     })
     expect(String((n1Rows[0]!.payload as Record<string, unknown>).dashboardUrl)).toContain(`/owner/dashboard?kos=${k.kos.id}`)
 
-    // Sibling applies to same room 201 -> another N1
     await callerFor(sibling.id).application.create({ roomId: k.room('201').id, startDate: start, durationMonths: 6 })
-    // Manual rejectee applies to room 202
     const appRej = await callerFor(manualRejectee.id).application.create({ roomId: k.room('202').id, startDate: start, durationMonths: 3 })
     expect(await prisma.emailOutbox.count({ where: { template: 'application-new' } })).toBe(3)
 
-    // Approve winner -> N2 to winner + N3 to sibling
     await k.ownerCaller.application.decide({ kosId: k.kos.id, applicationId: appWin.id, decision: 'APPROVE' })
     const n2Rows = await prisma.emailOutbox.findMany({ where: { template: 'application-approved' } })
     expect(n2Rows).toHaveLength(1)
@@ -140,7 +134,6 @@ describe('[SIM-002] N1-N3 application outbox notifications and demo exclusion', 
     expect(String((n2Rows[0]!.payload as Record<string, unknown>).myKosUrl)).toMatch(/\/my-kos$/)
     expect(typeof (n2Rows[0]!.payload as Record<string, unknown>).holdExpiresAt).toBe('string')
 
-    // Reject manualRejectee with reason + note -> N3 to manualRejectee
     await k.ownerCaller.application.decide({
       kosId: k.kos.id,
       applicationId: appRej.id,
@@ -168,7 +161,6 @@ describe('[SIM-002] N1-N3 application outbox notifications and demo exclusion', 
       note: 'Sedang renovasi minggu ini.',
     })
 
-    // Drain every queued row and verify all 6 render and send cleanly without failures.
     const sent: EmailMessage[] = []
     const drained = await drainOutbox(prisma, { send: async (m) => void sent.push(m) }, { batchSize: 20 })
     expect(drained).toEqual({ claimed: 6, sent: 6, failed: 0 })
@@ -183,7 +175,6 @@ describe('[SIM-002] N1-N3 application outbox notifications and demo exclusion', 
     const k = await makeRealKosWithRooms(1)
     const start = addDays(todayWIB(new Date()), 5)
 
-    // Demo student on real kos -> no N1, no N2
     const appDemoStudent = await callerFor(DEMO_STUDENT_ID, { isDemo: true }).application.create({
       roomId: k.room('201').id,
       startDate: start,
@@ -192,7 +183,6 @@ describe('[SIM-002] N1-N3 application outbox notifications and demo exclusion', 
     await k.ownerCaller.application.decide({ kosId: k.kos.id, applicationId: appDemoStudent.id, decision: 'APPROVE' })
     expect(await prisma.emailOutbox.count()).toBe(0)
 
-    // Real student on demo-owned kos -> no N1, no N3
     const demoOwner = await newOwner()
     await prisma.user.update({ where: { id: demoOwner.userId }, data: { isDemo: true } })
     const demoKos = await prisma.kos.create({
@@ -224,13 +214,12 @@ describe('[SIM-002] N1-N3 application outbox notifications and demo exclusion', 
 
 describe('[SIM-002] N4 hold-expiring worker & [SIM-033] Indonesian reminder date', () => {
   it('fires N4 once inside the 6h window, skips demo users, and never fires outside the window, after payment, or after expiry', async () => {
-    // Clear seeded unpaid invoices/holds so scanNotifications only sees our fixtures.
     await prisma.invoice.updateMany({ data: { status: 'PAID' } })
     await prisma.tenancy.updateMany({ where: { status: 'PENDING' }, data: { status: 'ENDED' } })
 
     const k = await makeRealKosWithRooms(4)
     const start = addDays(todayWIB(new Date()), 5)
-    const now = new Date('2026-11-25T10:00:00.000Z') // 17:00 WIB
+    const now = new Date('2026-11-25T10:00:00.000Z')
 
     const makeHold = async (roomNo: string, expiresAt: Date, opts: { isDemo?: boolean; pay?: boolean } = {}) => {
       const s = await newStudent()
@@ -243,13 +232,12 @@ describe('[SIM-002] N4 hold-expiring worker & [SIM-033] Indonesian reminder date
       return { student: s, tenancyId: d.tenancyId!, invoiceId: inv.id }
     }
 
-    const inside = await makeHold('201', new Date(now.getTime() + 5 * 3600_000)) // 5h left -> SHOULD FIRE
-    const tooEarly = await makeHold('202', new Date(now.getTime() + 7 * 3600_000)) // 7h left -> NOT YET
-    const expired = await makeHold('203', new Date(now.getTime() - 60_000)) // expired -> NEVER
-    const paid = await makeHold('204', new Date(now.getTime() + 4 * 3600_000), { pay: true }) // paid -> NEVER
+    const inside = await makeHold('201', new Date(now.getTime() + 5 * 3600_000))
+    const tooEarly = await makeHold('202', new Date(now.getTime() + 7 * 3600_000))
+    const expired = await makeHold('203', new Date(now.getTime() - 60_000))
+    const paid = await makeHold('204', new Date(now.getTime() + 4 * 3600_000), { pay: true })
     await prisma.emailOutbox.deleteMany()
 
-    // First scan at `now`: only `inside` fires.
     const r1 = await scanNotifications(prisma, now, { whatsapp: new FakeWhatsApp() })
     expect(r1.sent).toBe(1)
     const rows1 = await prisma.emailOutbox.findMany({ where: { template: 'hold-expiring' } })
@@ -262,11 +250,9 @@ describe('[SIM-002] N4 hold-expiring worker & [SIM-033] Indonesian reminder date
       amount: 1_825_000,
     })
 
-    // NotificationLog kind is 'hold-expiring'
     const log = await prisma.notificationLog.findFirstOrThrow({ where: { invoiceId: inside.invoiceId, kind: 'hold-expiring' } })
     expect(log).toMatchObject({ kind: 'hold-expiring', channel: 'EMAIL', recipient: 'PENYEWA', status: 'SENT' })
 
-    // Second scan 1 hour later: `inside` does NOT fire again; `tooEarly` (now 6h left) DOES fire once.
     const r2 = await scanNotifications(prisma, new Date(now.getTime() + 3600_000), { whatsapp: new FakeWhatsApp() })
     expect(r2.sent).toBe(1)
     const allRows = await prisma.emailOutbox.findMany({ where: { template: 'hold-expiring' } })
@@ -274,7 +260,6 @@ describe('[SIM-002] N4 hold-expiring worker & [SIM-033] Indonesian reminder date
     expect(await prisma.notificationLog.count({ where: { invoiceId: expired.invoiceId } })).toBe(0)
     expect(await prisma.notificationLog.count({ where: { invoiceId: paid.invoiceId } })).toBe(0)
 
-    // Drained hold-expiring email renders cleanly with WIB date.
     const sent: EmailMessage[] = []
     const drained = await drainOutbox(prisma, { send: async (m) => void sent.push(m) }, { batchSize: 10 })
     expect(drained.failed).toBe(0)

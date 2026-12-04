@@ -1,5 +1,3 @@
-// The validate.py rules (notes/data-gathering/validate.py) re-implemented, so a bad file is refused before it touches the database.
-
 export const ID_RE = /^(reg|cmp|poi)-[a-z0-9]+-[a-z0-9]+$/
 export const REGION_CODE_RE = /^\d{2}(\.\d{2}){0,2}(\.\d{4})?$/
 const LAT = [-11.5, 6.5] as const

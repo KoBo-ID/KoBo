@@ -3,7 +3,6 @@ import { AlertTriangle } from 'lucide-react';
 import { formatRupiah } from '../../lib/format';
 import { formatLongDateWIB } from '../../lib/dates';
 
-/** The unpaid, past-due months of a tenancy, in the overdue tint. Icon plus text, never colour alone. */
 export const ArrearsSummary: React.FC<{
   total: number;
   arrears: { invoiceId: string; dueDate: string; amount: number }[];

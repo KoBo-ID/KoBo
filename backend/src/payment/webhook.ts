@@ -15,23 +15,19 @@ export const MAX_WEBHOOK_BYTES = 64 * 1024
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
 
-/** Constant-time compare: hashing both sides first makes the lengths equal, so no length leak and no throw. */
 export function tokenMatches(given: string | null | undefined, expected: string): boolean {
   if (!given || !expected) return false
   return timingSafeEqual(Buffer.from(sha256(given), 'hex'), Buffer.from(sha256(expected), 'hex'))
 }
 
-/** Dedupe key. Status, amount and the payment ids are part of it: two different events on one resource that share a timestamp must not collapse into one. */
 export const fingerprint = (eventType: string, resourceId: string, updated: string, extra: Record<string, unknown> = {}) =>
   sha256(`xendit:${eventType}:${resourceId}:${updated}:${JSON.stringify([extra.status ?? null, extra.amount ?? null, extra.paymentRequestId ?? null, extra.paymentId ?? null])}`)
 
-// Xendit adds fields over time, so objects are never .strict(): unknown keys are stripped, not rejected.
 const iso = z.string().refine((v) => !Number.isNaN(Date.parse(v)))
 const envelope = z.object({ event: z.string().min(1), business_id: z.string().min(1).optional(), created: iso.optional(), data: z.record(z.string(), z.unknown()) })
 const sessionData = z.object({
   payment_session_id: z.string().min(1),
   reference_id: z.string().min(1).max(64),
-  // amount and currency appear in Xendit's examples but not its schema, so their absence is audited, not a 400.
   amount: z.number().int().nonnegative().optional(),
   currency: z.string().min(1).optional(),
   status: z.string().optional(),
@@ -59,7 +55,6 @@ export type ParsedWebhook =
   | { kind: 'REJECTED'; eventType: string; resourceId: string; reason: string }
   | { kind: 'MALFORMED' }
 
-/** Pure parser: validates one Xendit callback body and normalises it to what KoBo settlement needs. */
 export function parseXenditWebhook(json: unknown, now = new Date()): ParsedWebhook {
   const env = envelope.safeParse(json)
   if (!env.success) return { kind: 'MALFORMED' }
@@ -74,8 +69,6 @@ export function parseXenditWebhook(json: unknown, now = new Date()): ParsedWebho
     const resourceId = d.data.payment_session_id
     if (d.data.currency !== undefined && d.data.currency !== 'IDR') return { kind: 'REJECTED', eventType, resourceId, reason: 'CURRENCY_MISMATCH' }
     const requestId = d.data.payment_request_id ?? d.data.latest_payment_request_id
-    // A completed event that cannot be verified is audited (200) so Xendit stops retrying; the background sweep then
-    // asks Xendit for the authoritative session and settles it.
     if (eventType === 'payment_session.completed' && (d.data.amount === undefined || d.data.currency === undefined)) return { kind: 'REJECTED', eventType, resourceId, reason: 'MISSING_AMOUNT' }
     if (eventType === 'payment_session.completed' && (!requestId || !d.data.payment_id)) return { kind: 'REJECTED', eventType, resourceId, reason: 'MISSING_PAYMENT_IDS' }
     const rawUpdated = d.data.updated ?? env.data.created ?? null
@@ -120,10 +113,6 @@ export interface WebhookResponse {
 const resultFor = (outcome: SettlementOutcome) =>
   outcome === 'REJECTED' ? ('REJECTED' as const) : outcome === 'SETTLED' || outcome === 'EXPIRED' || outcome === 'REFUND_QUEUED' || outcome === 'REFUNDED' || outcome === 'REFUND_FAILED' ? ('APPLIED' as const) : ('IGNORED' as const)
 
-/**
- * Authenticate, parse, audit and apply one Xendit callback. The fingerprint row and the domain transition share one
- * transaction: a rollback removes the fingerprint, so the provider's retry is processed again instead of skipped.
- */
 export async function handleXenditWebhook(
   prisma: PrismaClient,
   cfg: XenditWebhookConfig,
@@ -156,7 +145,6 @@ export async function handleXenditWebhook(
   })
   try {
     const result = await prisma.$transaction(async (tx) => {
-      // ON CONFLICT DO NOTHING: a concurrent duplicate waits for the first transaction and then sees count 0.
       const { count } = await tx.paymentWebhookEvent.createMany({
         data: [{ provider: 'XENDIT', fingerprint: fp, eventType: parsed.eventType, externalResourceId: parsed.resourceId }],
         skipDuplicates: true,

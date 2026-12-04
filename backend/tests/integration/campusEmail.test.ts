@@ -97,7 +97,7 @@ describe('campus-email verification', () => {
     const days = (user.campusVerifiedUntil!.getTime() - Date.now()) / 86_400_000
     expect(days).toBeGreaterThan(364)
     expect(days).toBeLessThanOrEqual(365)
-    expect(user.campus).toBe('BINUS University') // mapped to institution Campus row, not a branch
+    expect(user.campus).toBe('BINUS University')
     expect(user.verifiedCampusId).toBe('binus')
     expect((await me(cookie))?.campusVerified).toBe(true)
   })
@@ -118,7 +118,6 @@ describe('campus-email verification', () => {
     const first = await codeOf('sari@binus.ac.id')
     await submit(cookie, 'sari@binus.ac.id')
     const second = await codeOf('sari@binus.ac.id')
-    // The code of the older challenge never matches the live one (a 1-in-a-million collision is retried below).
     if (first.code !== second.code) expect(await errCode(await confirm(cookie, first.code))).toBe('CAMPUS_CODE_INVALID')
     expect((await confirm(cookie, second.code)).status).toBe(200)
   })
@@ -131,7 +130,7 @@ describe('campus-email verification', () => {
     const user = await userRow('sari@example.com')
     expect([user.campusEmail, user.campusVerifiedVia]).toEqual(['sari@binus.ac.id', 'EMAIL'])
     expect(user.campusEmailVerifiedAt).not.toBeNull()
-    expect(await errCode(await confirm(cookie, code))).toBe('CAMPUS_CODE_EXPIRED') // consumed
+    expect(await errCode(await confirm(cookie, code))).toBe('CAMPUS_CODE_EXPIRED')
   })
 
   it('a wrong code counts an attempt; the 5th wrong attempt kills the challenge even for the right code', async () => {
@@ -156,7 +155,7 @@ describe('campus-email verification', () => {
     await submit(cookie, 'sari@binus.ac.id')
     const { code } = await codeOf('sari@binus.ac.id')
     expect((await confirm(cookie, '12ab')).status).toBe(400)
-    expect(await errCode(await confirm(other, code))).toBe('CAMPUS_CODE_EXPIRED') // budi has no challenge
+    expect(await errCode(await confirm(other, code))).toBe('CAMPUS_CODE_EXPIRED')
     await prisma.campusEmailChallenge.updateMany({ data: { expiresAt: new Date(Date.now() - 1000) } })
     const res = await confirm(cookie, code)
     expect(res.status).toBe(400)
@@ -179,7 +178,7 @@ describe('campus-email verification', () => {
     const b = await registerAndSignIn('b@example.com')
     await submit(a, 'budi@binus.ac.id')
     const aMail = await codeOf('budi@binus.ac.id')
-    await submit(b, 'budi@binus.ac.id') // allowed: nobody has verified it yet
+    await submit(b, 'budi@binus.ac.id')
     const bMail = await codeOf('budi@binus.ac.id')
     expect((await confirm(a, aMail.code)).status).toBe(200)
     expect((await userRow('b@example.com')).campusEmailVerifiedAt).toBeNull()

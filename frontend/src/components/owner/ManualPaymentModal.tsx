@@ -7,15 +7,10 @@ import { Notice } from '../ui/Notice';
 type Method = 'CASH' | 'BANK_TRANSFER';
 const rupiah = (n: number) => `Rp ${n.toLocaleString('id-ID')}`;
 
-/**
- * Audited "Tandai Lunas": the owner says how the money arrived, re-types the exact amount, and (for a transfer)
- * gives the bank reference. The server re-checks everything; this form only prevents obvious slips.
- */
 export const ManualPaymentModal: React.FC<{
   title: string;
   subtitle?: string;
   invoice: { id: string; amount: number };
-  /** A live online attempt blocks manual recording. */
   online?: boolean;
   busy: boolean;
   onClose: () => void;

@@ -2,9 +2,6 @@ import type { BrowserContext, Page } from '@playwright/test'
 import { test, expect } from './safe-fixtures'
 import { expectHttpErrors, heldRoom, latestPayment, sessionCompleted, sessionExpired, sql, stubXenditCheckout, watch, webhook, xendit, type HeldRoom } from '../tests/seams'
 
-// A real (non-demo) student pays through the fake Xendit provider. The hosted checkout is stubbed in the browser and only
-// webhooks (or Periksa Status, which asks the provider) can settle a payment.
-
 test.skip(!!process.env.BASE_URL, 'needs the e2e hooks and database, which only the local e2e server provides')
 
 const CHECKOUT = /^https:\/\/checkout-staging\.xendit\.co\//
@@ -14,7 +11,6 @@ const hint = (page: Page) => bulan1(page).getByRole('status')
 const closeAll = (...ctxs: BrowserContext[]) => Promise.all(ctxs.map((c) => c.close()))
 const statuses = async (invoiceId: string) => (await sql<{ status: string }>('SELECT status FROM "Payment" WHERE "invoiceId" = $1 ORDER BY "createdAt"', [invoiceId])).map((r) => r.status)
 
-/** Held room for a real student, with the hosted checkout stubbed and the page's console watched. */
 async function setup(browser: Parameters<typeof heldRoom>[0], label: string, problems: string[]): Promise<HeldRoom> {
   const held = await heldRoom(browser, { label })
   await stubXenditCheckout(held.student.ctx)
@@ -23,7 +19,6 @@ async function setup(browser: Parameters<typeof heldRoom>[0], label: string, pro
   return held
 }
 
-/** Bayar Sekarang -> hosted checkout (stub). Returns the attempt. */
 async function startPayment(page: Page, invoiceId: string) {
   await page.goto('/my-kos')
   await bulan1(page).getByRole('button', { name: 'Bayar Sekarang' }).click()
@@ -37,7 +32,7 @@ test('scenario 11: the wait ends after a minute, Periksa Status has a cooldown, 
   const held = await setup(browser, 'xnd-clock', problems)
   const { owner, student } = held
   const { page } = student
-  await student.ctx.clock.install() // fake timers before any page script runs; real time keeps flowing
+  await student.ctx.clock.install()
   try {
     const attempt = await startPayment(page, held.invoiceId)
     await page.getByRole('link', { name: 'Bayar (simulasi)' }).click()
@@ -63,13 +58,11 @@ test('scenario 11: the wait ends after a minute, Periksa Status has a cooldown, 
       await expect(cooling).toBeVisible()
       await expect(cooling).toBeDisabled()
       expect((await latestPayment(held.invoiceId)).status).toBe('PENDING')
-      // The countdown re-arms its 1 s timer after each render, so advance the clock a second at a time.
       await expect.poll(async () => { await page.clock.runFor(1_000); return bulan1(page).getByRole('button', { name: 'Periksa Status', exact: true }).count() }, { timeout: 20_000 }).toBe(1)
       await expect(bulan1(page).getByRole('button', { name: 'Periksa Status', exact: true })).toBeEnabled()
     })
 
     await test.step('once the provider reports COMPLETED, Periksa Status settles the invoice', async () => {
-      // The server throttles lookups per attempt in real time (30 s); reset it so the test does not sleep.
       await sql('UPDATE "Payment" SET "lastReconciledAt" = NULL WHERE id = $1', [attempt.id])
       await xendit.session(page, attempt.id, 'COMPLETED')
       await bulan1(page).getByRole('button', { name: 'Periksa Status', exact: true }).click()
@@ -234,7 +227,6 @@ test('scenario 17: when the provider is down the student sees an error and no at
     await test.step('the browser shows the generic error text (BAD_GATEWAY has no own message), and stays on /my-kos', async () => {
       const alert = bulan1(page).getByRole('alert')
       await expect(alert).toBeVisible()
-      // Finding G14: the server's retryable 503 reaches the student as the generic "Terjadi kesalahan" text.
       await expect(alert).toHaveText('Terjadi kesalahan. Silakan coba lagi.')
       await expect(page).toHaveURL(/\/my-kos$/)
     })
@@ -251,7 +243,6 @@ test('scenario 17: when the provider is down the student sees an error and no at
       await page.waitForURL(CHECKOUT)
       expect((await latestPayment(held.invoiceId)).status).toBe('PENDING')
     })
-    // the failed start is a 5xx the browser logs as a console error
     problems.splice(0, problems.length, ...problems.filter((p) => !/status of 5\d\d/.test(p)))
     expectHttpErrors(problems)
   } finally {

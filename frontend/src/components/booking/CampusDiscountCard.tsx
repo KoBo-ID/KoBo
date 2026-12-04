@@ -10,25 +10,21 @@ import { useSession } from '../../lib/session';
 import { useTRPC } from '../../lib/trpc';
 import { formatRupiah } from '../../lib/format';
 
-/** The active "Kampus Mitra" list (public, cached). */
 export function usePartnerCampuses() {
   const trpc = useTRPC();
   return useQuery({ ...trpc.campus.affiliations.queryOptions(), staleTime: 5 * 60_000 });
 }
 
-/** Whether the signed-in student's verified campus is a partner campus. Idle when signed out. */
 export function useMyDiscountStatus() {
   const trpc = useTRPC();
   const { me } = useSession();
   return useQuery({ ...trpc.campus.myDiscountStatus.queryOptions(), enabled: !!me });
 }
 
-/** "A, B, C" from the partner list; '' while loading, on error or when empty. */
 export function partnerLabelList(list: { label: string }[] | undefined): string {
   return (list ?? []).map((c) => c.label).join(', ');
 }
 
-/** "Lihat kampus mitra": a popover listing the partner campuses, with its own loading, error and empty states. */
 export const PartnerCampusLink: React.FC = () => {
   const partners = usePartnerCampuses();
   return (
@@ -64,13 +60,8 @@ export const PartnerCampusLink: React.FC = () => {
 };
 
 interface CampusDiscountCardProps {
-  /** The kos's own first-payment discount, when it offers one. Never a made-up figure. */
   studentDiscountAmount?: number;
 }
-/**
- * Diskon Kampus Mitra status on checkout. Verification itself (campus email code or link, campus account, KTM) lives in
- * StudentVerificationCard on /profile; this card only shows the state and links there.
- */
 export const CampusDiscountCard: React.FC<CampusDiscountCardProps> = ({ studentDiscountAmount }) => {
   const { me } = useSession();
   const { openAuthModal } = useAppStore();
@@ -80,7 +71,6 @@ export const CampusDiscountCard: React.FC<CampusDiscountCardProps> = ({ studentD
   const affiliated = !!status.data?.affiliated;
   const active = verified && affiliated;
   const amount = studentDiscountAmount ? formatRupiah(studentDiscountAmount) : null;
-  // No discount on this kos: no "Diskon Kampus Mitra ... Aktif" card.
   if (!studentDiscountAmount || studentDiscountAmount <= 0) return null;
 
   let text: React.ReactNode;

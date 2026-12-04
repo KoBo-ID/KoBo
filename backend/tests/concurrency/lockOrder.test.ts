@@ -6,19 +6,12 @@ import { applyPaymentEventTx } from '../../src/payment/settlement.ts'
 import { advanceAllWaitlists, lockKos } from '../../src/waitlist.ts'
 import { approveApplication, callerFor, newStudent, prisma, vacantRoom } from '../helpers.ts'
 
-/*
- * A-001: Kos FOR UPDATE is the outermost lock. Every probe holds the Kos row in one transaction, starts the operation
- * under test in parallel, then checks (SKIP LOCKED, so nothing blocks or aborts) that the operation has NOT yet taken
- * the Invoice / Tenancy / WaitlistEntry row it will need. Before the fix those rows were locked first, and the Kos
- * lock came second: the inverted order that deadlocks against advanceWaitlist.
- */
 beforeEach(() => resetDb(prisma))
 
 const startDate = () => addDays(todayWIB(new Date()), 3)
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 type Table = 'Invoice' | 'Tenancy' | 'WaitlistEntry'
-/** Runs `op` while another transaction holds the kos; returns which of the given rows `op` had already locked. */
 async function lockedMeanwhile(kosId: string, op: () => Promise<unknown>, probes: { table: Table; id: string }[], during?: () => Promise<void>): Promise<Table[]> {
   let running: Promise<unknown> | undefined
   const held: Table[] = []
@@ -115,7 +108,6 @@ describe('A-001 lock order: Kos first', () => {
       providerPaymentId: 'pay_lock',
     }
     const op = () => applyPaymentEventTx(prisma, { provider: 'XENDIT', expectedBusinessId: 'biz_lock' }, event)
-    // A settlement that is blocked on the kos has not paid anything yet (before the fix it finished while the kos was held).
     const held = await lockedMeanwhile(room.kosId, op, [{ table: 'Invoice', id: invoice.id }], async () => {
       expect((await prisma.invoice.findUniqueOrThrow({ where: { id: invoice.id } })).status).toBe('UNPAID')
     })
@@ -130,7 +122,6 @@ describe('A-001 lock order: Kos first', () => {
       const room = await vacantRoom()
       const approved = await approveApplication(student.id, room.id, { startDate: startDate(), durationMonths: 3 })
       const invoice = await prisma.invoice.findUniqueOrThrow({ where: { id: approved.invoiceId } })
-      // The hold lapsed a second ago but the payment completed before it did, with a waiter queued behind.
       await prisma.tenancy.update({ where: { id: approved.tenancyId }, data: { expiresAt: new Date(Date.now() - 1000) } })
       const waiter = await newStudent()
       await prisma.waitlistEntry.create({ data: { kosId: room.kosId, userId: waiter.id } })
@@ -154,7 +145,6 @@ describe('A-001 lock order: Kos first', () => {
         callerFor(waiter.id).waitlist.leave({ entryId: (await prisma.waitlistEntry.findFirstOrThrow({ where: { userId: waiter.id } })).id }),
       ])
       expect(res.filter((r) => r.status === 'rejected' && /deadlock|40P01/i.test(String((r as PromiseRejectedResult).reason))).map((r) => String((r as PromiseRejectedResult).reason))).toEqual([])
-      // Whatever interleaving won, the room has at most one live claimant.
       const live = await prisma.tenancy.count({ where: { roomId: room.id, status: 'ACTIVE' } })
       const offered = await prisma.waitlistEntry.count({ where: { kosId: room.kosId, status: 'OFFERED', offeredRoomId: room.id } })
       expect(live + offered).toBeLessThanOrEqual(1)

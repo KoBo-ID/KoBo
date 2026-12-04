@@ -1,10 +1,3 @@
-// Operator tool: moderate places that owners added ("Tambah tempat"). They stay invisible to the public until approved.
-//
-//   npm run places:approve -w backend -- list                 (pending, oldest first)
-//   npm run places:approve -w backend -- approve <id>          (shows on the kos; its snapshot is rebuilt)
-//   npm run places:approve -w backend -- reject <id>
-//
-// Before approving: the name must be a real place near the kos, with no phone number, link or personal name.
 import '../src/env.ts'
 import { createPrisma } from '../src/db/client.ts'
 import { requireEnv } from '../src/env.ts'

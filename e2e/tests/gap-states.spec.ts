@@ -1,9 +1,6 @@
 import { test, expect } from '../gap/fixtures'
 import { expectHttpErrors, newOwnerWorld, newStudent, signUpVerifiedOwner, sql } from '../gap/helpers'
 
-// Gap tests for page states the old suite never reaches: a failing API, a slow API and brand-new accounts.
-// Route fixtures only change what the browser receives; the assertions are about what the page then shows.
-
 test.skip(!!process.env.BASE_URL, 'needs the e2e hooks and database, which only the local e2e server provides')
 
 const serverError = { status: 500, contentType: 'application/json', body: JSON.stringify({ error: { message: 'x', code: -32603, data: { code: 'INTERNAL_SERVER_ERROR', httpStatus: 500 } } }) }
@@ -32,7 +29,6 @@ test('[G-045][R-103] a failing kos.detail and booking.mine are errors, not "not 
     await expect(page.getByRole('alert').filter({ hasText: 'Gagal memuat detail kos' })).toBeVisible()
     await expect(page.getByText('Kos tidak ditemukan')).toHaveCount(0)
 
-    // A fresh account, not the shared demo student: other specs end demo sessions, which made this check order-dependent.
     const student = await newStudent(browser, { label: 'state-mine' })
     try {
       await student.page.route('**/api/trpc/booking.mine*', (route) => route.fulfill(serverError))

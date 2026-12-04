@@ -5,11 +5,9 @@ import { app, storage } from '../helpers.ts'
 
 afterEach(() => vi.useRealTimers())
 
-// JPEG signature bytes: the private store does not check them, but KTM photos are JPEG/WebP in practice.
 const BYTES = new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3, 4, 5])
 const newKey = () => `private/ktm/${randomUUID()}.jpg`
 
-/** presign a private PUT, then "upload" the bytes through the app's dev route. */
 async function uploadPrivate(key: string, bytes = BYTES, contentType = 'image/jpeg') {
   const p = await storage.presignPrivatePut(key, contentType, bytes.byteLength)
   return app.request(p.url, { method: 'PUT', headers: { 'content-type': contentType }, body: bytes as never })

@@ -172,7 +172,6 @@ describe('payment.simulate', () => {
     expect(out).toMatchObject({ status: 'PAID' })
     expect((await prisma.tenancy.findUniqueOrThrow({ where: { id: res.tenancyId } })).status).toBe('ACTIVE')
     expect(await prisma.emailOutbox.count({ where: { template: 'payment-received' } })).toBe(1)
-    // A second click is refused and credits nothing more.
     expect((await err(callerFor(DEMO_STUDENT_ID, { isDemo: true }).payment.simulate({ paymentId: payment.id })))?.code).toBe('NOT_FOUND')
     expect(await prisma.payment.count({ where: { status: 'PAID', invoice: { tenancyId: res.tenancyId } } })).toBe(1)
   })
@@ -208,7 +207,6 @@ describe('payment.recordManual', () => {
     expect(await prisma.invoice.count({ where: { tenancyId: res.tenancyId } })).toBe(3)
     expect((await prisma.room.findUniqueOrThrow({ where: { id: room.id } })).occupancy).toBe('OCCUPIED')
 
-    // The abandoned MOCK payment can no longer credit anything.
     expect((await settleMock(payment.id)).outcome).toBe('REFUND_QUEUED')
     expect(await prisma.payment.count({ where: { status: 'PAID', invoiceId: invoice.id } })).toBe(1)
   })
@@ -228,9 +226,7 @@ describe('payment.recordManual', () => {
     const invoice = await prisma.invoice.findFirstOrThrow({ where: { tenancyId: res.tenancyId } })
     const other = await prisma.kos.findFirstOrThrow({ where: { ownerId: { not: room.kos.ownerId } } })
     const otherOwner = await ownerOf(other.id)
-    // own kosId (passes ownerProcedure) but someone else's invoice
     expect((await err(callerFor(otherOwner).payment.recordManual(await cash(other.id, invoice.id))))?.code).toBe('NOT_FOUND')
-    // claiming the victim's kosId
     expect((await err(callerFor(otherOwner).payment.recordManual(await cash(room.kosId, invoice.id))))?.code).toBe('FORBIDDEN')
     expect((await err(callerFor(DEMO_STUDENT_ID).payment.recordManual(await cash(room.kosId, invoice.id))))?.code).toBe('FORBIDDEN')
     expect((await prisma.invoice.findUniqueOrThrow({ where: { id: invoice.id } })).status).toBe('UNPAID')

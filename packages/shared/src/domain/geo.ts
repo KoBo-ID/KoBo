@@ -35,11 +35,6 @@ export const averageLatLng = (points: LatLng[]): LatLng | null => {
   return { lat: total.lat / points.length, lng: total.lng / points.length };
 };
 
-/**
- * Pulls a point out of what an owner pastes: "-6.2008, 106.7861", a Google Maps link containing `@lat,lng`, `!3dLAT!4dLNG`
- * or `q=lat,lng`. Short links (maps.app.goo.gl) carry no coordinates and are not resolved here. Returns null when nothing
- * plausible is found (latitude -11..6, longitude 95..141 covers Indonesia, which also rejects swapped values).
- */
 export const parseCoordinates = (text: string): LatLng | null => {
   const num = String.raw`(-?\d{1,3}(?:\.\d+)?)`;
   const patterns = [

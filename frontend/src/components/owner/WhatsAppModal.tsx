@@ -69,7 +69,6 @@ Mohon kabari kami setelah pembayaran dilakukan. Terima kasih atas perhatian dan 
 
   const messageText = getMessageTemplate();
   const phone = cleanPhone(room.tenant?.phone ?? '');
-  // Without a recorded number wa.me still opens WhatsApp and lets the owner pick the contact.
   const waLink = `https://wa.me/${phone}?text=${encodeURIComponent(messageText)}`;
 
   const handleCopy = () => {
@@ -93,7 +92,6 @@ Mohon kabari kami setelah pembayaran dilakukan. Terima kasih atas perhatian dan 
       maxWidth="md"
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-        {/* Value Callout */}
         <div
           style={{
             backgroundColor: 'hsl(142, 60%, 95%)',
@@ -114,7 +112,6 @@ Mohon kabari kami setelah pembayaran dilakukan. Terima kasih atas perhatian dan 
           </span>
         </div>
 
-        {/* Tone Switcher */}
         <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
           <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-main)', flexBasis: '100%' }}>
             Gaya Bahasa Pesan:
@@ -153,7 +150,6 @@ Mohon kabari kami setelah pembayaran dilakukan. Terima kasih atas perhatian dan 
           </button>
         </div>
 
-        {/* Message Preview Box */}
         <div>
           <label style={{ fontSize: '0.85rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem' }}>
             Pratinjau Pesan yang Akan Dikirim:
@@ -177,7 +173,6 @@ Mohon kabari kami setelah pembayaran dilakukan. Terima kasih atas perhatian dan 
           </div>
         </div>
 
-        {/* Actions */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem', marginTop: '0.5rem' }}>
           <Button variant="outline" size="sm" onClick={handleCopy} icon={<Copy size={15} />}>
             {copied ? 'Tersalin!' : 'Salin Teks Pesan'}

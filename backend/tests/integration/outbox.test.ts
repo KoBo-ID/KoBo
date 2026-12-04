@@ -41,7 +41,7 @@ describe('drainOutbox', () => {
     const slow: EmailTransport = {
       send: async () => {
         sends++
-        await wait(150) // hold the row mid-send so the drains overlap
+        await wait(150)
       },
     }
     const results = await Promise.all([drainOutbox(prisma, slow), drainOutbox(prisma, slow)])
@@ -75,7 +75,7 @@ describe('drainOutbox', () => {
     expect(row.nextAttemptAt.getTime()).toBeGreaterThan(Date.now())
 
     const { sent, transport } = recorder()
-    expect((await drainOutbox(prisma, transport)).claimed).toBe(0) // still backing off
+    expect((await drainOutbox(prisma, transport)).claimed).toBe(0)
     await prisma.emailOutbox.update({ where: { id: row.id }, data: { nextAttemptAt: new Date(Date.now() - 1000) } })
     expect(await drainOutbox(prisma, transport)).toEqual({ claimed: 1, sent: 1, failed: 0 })
     expect(sent).toHaveLength(1)
@@ -113,7 +113,7 @@ describe('templates', () => {
     expect(r.html).toMatch(/^<!doctype html><html lang="id"><head>/)
     expect(r.html).toContain(`<title>${r.subject}</title>`)
     expect(r.html).toMatch(/<div style="display:none[^"]*">[^<]{10,}<\/div>/)
-    expect(r.html.split(payload.url.replace(/&/g, '&amp;')).length - 1).toBe(2) // button href + copy-paste URL
+    expect(r.html.split(payload.url.replace(/&/g, '&amp;')).length - 1).toBe(2)
     expect(r.text).toContain(payload.url)
     expect(r.text).not.toContain('<')
   })
@@ -198,7 +198,7 @@ describe('transports', () => {
     } finally {
       log.mockRestore()
     }
-    expect(warnings).toEqual([]) // dev: console is the expected fallback
+    expect(warnings).toEqual([])
     expect(() => transportFromEnv({ RESEND_API_KEY: 're_x' }, warn)).toThrow(/EMAIL_FROM/)
     expect(transportFromEnv({ RESEND_API_KEY: 're_x', EMAIL_FROM: 'KoBo <halo@kobo.id>', NODE_ENV: 'production' }, warn)).toBeTruthy()
     expect(warnings).toEqual([])
@@ -211,10 +211,10 @@ describe('transports', () => {
     expect(warnings).toHaveLength(1)
     expect(warnings[0]).toMatch(/onboarding@resend\.dev.*test sender/)
     expect(warnings[0]).not.toContain('re_x')
-    transportFromEnv({ RESEND_API_KEY: 're_x', EMAIL_FROM: 'onboarding@resend.dev' }, warn) // dev: no warning
+    transportFromEnv({ RESEND_API_KEY: 're_x', EMAIL_FROM: 'onboarding@resend.dev' }, warn)
     expect(warnings).toHaveLength(1)
-    expect(() => transportFromEnv({ NODE_ENV: 'production' }, warn)).toThrow(/RESEND_API_KEY/) // fail closed: links must not only reach the log
-    transportFromEnv({ NODE_ENV: 'production', ALLOW_CONSOLE_EMAIL: '1' }, warn) // explicit e2e/demo opt-in
+    expect(() => transportFromEnv({ NODE_ENV: 'production' }, warn)).toThrow(/RESEND_API_KEY/)
+    transportFromEnv({ NODE_ENV: 'production', ALLOW_CONSOLE_EMAIL: '1' }, warn)
     expect(warnings[1]).toMatch(/RESEND_API_KEY/)
   })
 

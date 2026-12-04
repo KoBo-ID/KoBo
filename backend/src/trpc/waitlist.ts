@@ -14,34 +14,26 @@ export interface WaitlistOffer {
   roomId: string
   roomNumber: string
   priceMonthly: number
-  /** ISO timestamp: the offer lapses after this. */
   expiresAt: string
 }
 
 export interface MyWaitlistEntry {
   id: string
   status: WaitlistStatus
-  /** null = any type */
   roomType: string | null
-  /** Queue number; only WAITING entries have one. */
   position: number | null
   createdAt: string
   kos: { id: string; slug: string; name: string; image: string | null }
   offer: WaitlistOffer | null
   applicationId: string | null
   applicationStatus: 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN' | null
-  /** WAITING only: deadline of a live offer to another student for a room this entry competes for. Never says who. */
   aheadOffer: { expiresAt: string } | null
 }
 
 export interface WaitlistStatusResult {
-  /** No bookable room at all (every room is taken or reserved by an offer). */
   full: boolean
-  /** Each distinct room type with how many WAITING entries compete for it. */
   types: { roomType: string | null; waiting: number }[]
-  /** Sorted distinct room types with no currently open (unclaimed, bookable) room. */
   fullTypes: string[]
-  /** Signed in and already renting (live or paid tenancy) in this kos: a second room here is not queued. */
   rentingHere: boolean
   mine: MyWaitlistEntry | null
 }
@@ -69,7 +61,6 @@ function isUniqueViolation(e: unknown): boolean {
   return !!err && (err.code === 'P2002' || `${err.message ?? ''} ${JSON.stringify(err.meta ?? {})}`.includes('23505'))
 }
 
-/** Rooms nobody holds: no ACTIVE tenancy, no unexpired PENDING hold, and no live offer. */
 export async function bookableRooms(db: Tx, kosId: string, now: Date): Promise<{ id: string; type: string }[]> {
   return db.room.findMany({
     where: {
@@ -82,7 +73,6 @@ export async function bookableRooms(db: Tx, kosId: string, now: Date): Promise<{
   })
 }
 
-/** Live (ACTIVE, or unexpired PENDING hold) tenancies this user has in the kos. */
 const rentingInKos = (db: Tx, userId: string, kosId: string, now: Date) =>
   db.tenancy.count({ where: { userId, room: { kosId }, OR: [{ status: 'ACTIVE' }, { status: 'PENDING', expiresAt: { gt: now } }] } })
 
@@ -93,11 +83,9 @@ const entryInclude = {
 } satisfies Prisma.WaitlistEntryInclude
 type EntryRow = Prisma.WaitlistEntryGetPayload<{ include: typeof entryInclude }>
 
-/** Shape entries for the student: queue numbers computed on read (ADR 0005); an offer past its deadline reads as EXPIRED. */
 async function toMyEntries(db: Tx, storage: Storage, rows: EntryRow[], now: Date): Promise<MyWaitlistEntry[]> {
   const kosIds = [...new Set(rows.map((r) => r.kosId))]
   const waiting = await db.waitlistEntry.findMany({ where: { kosId: { in: kosIds }, status: 'WAITING' }, select: { id: true, kosId: true, roomType: true, createdAt: true } })
-  // Live offers held by others: a WAITING entry is told when a room it competes for is out on offer (never to whom).
   const offers = waiting.length
     ? await db.waitlistEntry.findMany({ where: { kosId: { in: kosIds }, ...liveOffer(now) }, select: { userId: true, kosId: true, offerExpiresAt: true, offeredRoom: { select: { type: true } } } })
     : []
@@ -108,7 +96,6 @@ async function toMyEntries(db: Tx, storage: Storage, rows: EntryRow[], now: Date
             .filter((o) => o.kosId === r.kosId && o.userId !== r.userId && o.offerExpiresAt && o.offeredRoom && competes(r.roomType, o.offeredRoom.type))
             .sort((a, b) => a.offerExpiresAt!.getTime() - b.offerExpiresAt!.getTime())[0]
         : undefined
-    // A PENDING application for the offered room holds the offer past its deadline (A-007); a dead one ends it.
     const appStatus = r.application?.status
     const lapsed = r.status === 'OFFERED' && (appStatus === 'REJECTED' || appStatus === 'WITHDRAWN' || (appStatus !== 'PENDING' && (r.offerExpiresAt === null || r.offerExpiresAt < now)))
     const status: WaitlistStatus = lapsed ? 'EXPIRED' : r.status
@@ -131,7 +118,6 @@ async function toMyEntries(db: Tx, storage: Storage, rows: EntryRow[], now: Date
   })
 }
 
-/** When an OFFERED entry ends (leave / decline / owner remove), withdraw any linked PENDING application before passing the room on. */
 async function releaseOffer(
   tx: Tx,
   entry: { kosId: string; status: WaitlistStatus; applicationId: string | null },
@@ -148,7 +134,6 @@ async function releaseOffer(
 }
 
 export const waitlistRouter = router({
-  /** Is this kos full, how long is the queue per type, and (signed in) where am I. Public. */
   status: publicProcedure.input(kosIdOnly).query(async ({ ctx, input }): Promise<WaitlistStatusResult> => {
     const [kos, session] = await Promise.all([
       ctx.prisma.kos.findUnique({
@@ -185,7 +170,6 @@ export const waitlistRouter = router({
     return { full: open.length === 0, types, fullTypes, rentingHere, mine }
   }),
 
-  /** Join a full kos's queue. Advances the kos first, so a lapsed hold or offer is settled before "is it full?" is decided. */
   join: studentProcedure.input(waitlistJoinInput).mutation(async ({ ctx, input }): Promise<MyWaitlistEntry> => {
     const now = new Date()
     const kos = await ctx.prisma.kos.findUnique({ where: { id: input.kosId, archivedAt: null }, select: { id: true, owner: { select: { userId: true } } } })
@@ -196,7 +180,6 @@ export const waitlistRouter = router({
       return await ctx.prisma.$transaction(async (tx) => {
         await lockKos(tx, kos.id)
         await advanceWaitlist(tx, kos.id, now)
-        // Paying first never buys a queue place: a student who rents here already has their room.
         if ((await rentingInKos(tx, ctx.user.id, kos.id, now)) > 0) throw new TRPCError({ code: 'BAD_REQUEST', message: ALREADY_RENTING })
         const mine = await tx.waitlistEntry.findMany({ where: { userId: ctx.user.id, status: { in: [...LIVE] } }, select: { kosId: true } })
         if (mine.some((m) => m.kosId === kos.id)) throw new TRPCError({ code: 'CONFLICT', message: ALREADY_QUEUED })
@@ -215,10 +198,8 @@ export const waitlistRouter = router({
     }
   }),
 
-  /** Own WAITING or OFFERED entry. Leaving a live offer passes the room on. */
   leave: authedProcedure.input(waitlistEntryInput).mutation(async ({ ctx, input }): Promise<{ id: string }> => {
     return ctx.prisma.$transaction(async (tx) => {
-      // Kos lock first (A-001); the entry's kos never changes, so the unlocked read is safe. Status and applicationId are re-read under the lock.
       const unlocked = await tx.waitlistEntry.findUnique({ where: { id: input.entryId }, select: { userId: true, kosId: true } })
       if (!unlocked || unlocked.userId !== ctx.user.id) throw new TRPCError({ code: 'FORBIDDEN', message: NOT_OWN })
       await lockKos(tx, unlocked.kosId)
@@ -232,7 +213,6 @@ export const waitlistRouter = router({
     })
   }),
 
-  /** Turn down an offer. The room goes to the next entry; the place in the queue is gone. */
   decline: authedProcedure.input(waitlistEntryInput).mutation(async ({ ctx, input }): Promise<{ id: string }> => {
     return ctx.prisma.$transaction(async (tx) => {
       const unlocked = await tx.waitlistEntry.findUnique({ where: { id: input.entryId }, select: { userId: true, kosId: true } })
@@ -247,7 +227,6 @@ export const waitlistRouter = router({
     })
   }),
 
-  /** Live entries first (offers, then the queue), then the last few resolved ones. */
   mine: authedProcedure.query(async ({ ctx }): Promise<MyWaitlistEntry[]> => {
     const now = new Date()
     const [live, past] = await Promise.all([
@@ -260,7 +239,6 @@ export const waitlistRouter = router({
   }),
 })
 
-/** owner.waitlistEntries: one kos's queue (offers first, then the queue in order, then a few resolved entries). */
 export const ownerWaitlistEntries = ownerProcedure.input(kosIdOnly).query(async ({ ctx, input }): Promise<OwnerWaitlistEntry[]> => {
   const include = { user: { select: { name: true, campus: true, image: true, campusEmailVerifiedAt: true, campusVerifiedUntil: true } }, offeredRoom: { select: { roomNumber: true } } } satisfies Prisma.WaitlistEntryInclude
   const [live, past] = await Promise.all([
@@ -282,7 +260,6 @@ export const ownerWaitlistEntries = ownerProcedure.input(kosIdOnly).query(async 
   return [...ordered, ...past].map(shape)
 })
 
-/** owner.waitlist: the entry is looked up inside the (already authorized) kos, so a foreign entry id is NOT_FOUND. */
 export const ownerWaitlistRouter = router({
   remove: ownerProcedure.input(ownerWaitlistRemoveInput).mutation(async ({ ctx, input }): Promise<{ id: string }> => {
     return ctx.prisma.$transaction(async (tx) => {

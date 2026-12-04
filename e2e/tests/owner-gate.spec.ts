@@ -2,9 +2,6 @@ import type { Browser } from '@playwright/test'
 import { test, expect } from './fixtures'
 import { newOwnerWorld, newStudent, sql, trpcPost, trpcRaw, watch, expectHttpErrors } from './seams'
 
-// The owner gate: only a DISETUJUI owner may create a kos. Everyone else sees a banner per status and a disabled
-// (aria-disabled, still focusable) "Daftarkan kos" that says why and opens the documents dialog.
-
 test.skip(!!process.env.BASE_URL, 'needs the e2e hooks and database, which only the local e2e server provides')
 
 type Status = 'BELUM_KIRIM' | 'MENUNGGU' | 'DITOLAK' | 'DISETUJUI'
@@ -24,7 +21,6 @@ const NEW_KOS = {
   initialRooms: { count: 1, priceMonthly: 1_500_000 },
 }
 
-/** A signed-in owner with no kos, in the given verification status. */
 async function ownerWithStatus(browser: Browser, label: string, status: Status) {
   const owner = await newStudent(browser, { label })
   await trpcPost(owner.page, 'owner.becomeOwner', { phone: '081234567890' })
@@ -52,7 +48,7 @@ for (const status of ['BELUM_KIRIM', 'MENUNGGU', 'DITOLAK'] as const) {
       await expect(create).toHaveAccessibleDescription(BANNER[status].reason)
 
       await test.step('clicking it opens the documents dialog instead of a form', async () => {
-        await create.click({ force: true }) // aria-disabled counts as disabled for Playwright's actionability checks
+        await create.click({ force: true })
         await expect(page).toHaveURL(/dokumen=1/)
         await expect(page.getByRole('dialog')).toBeVisible()
         await expect(page.getByRole('dialog').getByText('Dokumen (bisa nanti)')).toBeVisible()
@@ -117,7 +113,6 @@ test('owner gate: an unapproved owner with an existing kos still sees and edits 
   const { page } = world
   watch(page, problems)
   try {
-    // Approved at creation, then pushed back to review: the kos they already made must not disappear.
     await sql(`UPDATE "OwnerProfile" SET "verificationStatus" = 'MENUNGGU' WHERE "userId" = $1`, [world.userId])
     await page.goto('/owner/kos')
     await expect(page.getByTestId('owner-status-banner')).toContainText('Dokumen sedang diperiksa')

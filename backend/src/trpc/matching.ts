@@ -1,4 +1,3 @@
-// Roommate matching router (T1, ADR 0022). One file per area so workers own them separately.
 import { router } from './trpc.ts'
 import { profileProcedures } from './matching/profile.ts'
 import { requestProcedures } from './matching/requests.ts'

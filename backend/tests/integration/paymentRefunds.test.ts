@@ -17,7 +17,6 @@ function fakeService(createRefund = vi.fn().mockResolvedValue(snap())) {
   return { createRefund, service: new PaymentService({ defaultProvider: provider }) }
 }
 
-/** An attempt whose money arrived too late: REFUND_PENDING with its queued refund row. */
 async function queued(over: { provider?: 'XENDIT' | 'MOCK'; paymentRequestId?: string | null; reason?: string } = {}) {
   const student = await newStudent()
   const room = await vacantRoom()
@@ -37,7 +36,6 @@ async function queued(over: { provider?: 'XENDIT' | 'MOCK'; paymentRequestId?: s
     },
   })
   const refund = await prisma.paymentRefund.create({
-    // The worker must see this fixture as due, independent of timestamp rounding or host/DB clock skew.
     data: { paymentId: payment.id, referenceId: `refund_${payment.id}`, amount: payment.amount, reason: over.reason ?? 'HOLD_EXPIRED', nextAttemptAt: new Date(0) },
   })
   return { payment, refund }
@@ -185,9 +183,8 @@ describe('refund webhooks', () => {
 
   it('is not undone by a worker that persists SUBMITTED after the webhook already won', async () => {
     const { payment } = await queued()
-    await postXenditWebhook(refundEvent('succeeded', payment)) // matched by reference_id before any submission
+    await postXenditWebhook(refundEvent('succeeded', payment))
     expect((await reload(payment.id)).payment.status).toBe('REFUNDED')
-    // The worker's late answer for the same refund must not regress the state.
     const { service } = fakeService()
     await prisma.paymentRefund.update({ where: { paymentId: payment.id }, data: { nextAttemptAt: new Date(Date.now() - 1000) } })
     await drainPaymentRefunds(prisma, service)

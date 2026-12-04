@@ -18,7 +18,7 @@ test('priority anonymous navigation samples', async ({browser}) => {
       new PerformanceObserver(list => {for(const e of list.getEntries()) (window as any).__lcp = e.startTime}).observe({type:'largest-contentful-paint',buffered:true})
     })
     await page.goto(`http://localhost:3100${route}`,{waitUntil:'load'})
-    await page.waitForTimeout(3000) // Fixed observation window for LCP; not a readiness oracle.
+    await page.waitForTimeout(3000)
     const data=await page.evaluate(() => { const nav=performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming; return {lcp:(window as any).__lcp, load:nav?.loadEventEnd, fcp:performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? null} })
     samples.push({profile,route,n:n+1,viewport:'1280x650',cache:'fresh context',...data})
     await context.close()

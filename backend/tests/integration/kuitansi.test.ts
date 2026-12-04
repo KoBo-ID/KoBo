@@ -10,7 +10,6 @@ beforeEach(() => resetDb(prisma))
 const code = async (p: Promise<unknown>) => ((await p.then(() => null, (e: unknown) => e)) as TRPCError | null)?.code
 const ownerUserOf = async (kosId: string) => (await prisma.ownerProfile.findFirstOrThrow({ where: { kos: { some: { id: kosId } } } })).userId
 
-/** A paid kuitansi: the demo student books and the owner marks invoice 1 paid (MANUAL). */
 async function paidReceipt() {
   const room = await vacantRoom()
   const booked = await approveApplication(DEMO_STUDENT_ID, room.id, { startDate: addDays(todayWIB(new Date()), 2), durationMonths: 3 })
@@ -99,7 +98,6 @@ describe('kuitansi.get', () => {
     })
     expect(await code(callerFor(student.id).kuitansi.get({ receiptNo: late.receiptNo }))).toBe('NOT_FOUND')
 
-    // Duplicate second payment on an already-PAID invoice also gets no receipt of its own.
     const { booked: paidBooked, ownerId } = await paidReceipt()
     const dup = await prisma.payment.create({
       data: { invoiceId: paidBooked.invoiceId, provider: 'XENDIT', status: 'PENDING', amount: paidBooked.invoice.amount, providerSessionId: 'ps_dup_kui', providerBusinessId: TEST_BUSINESS_ID },

@@ -1,4 +1,3 @@
-// `test` for the gap-* specs: the repo fixture plus an optional FAULT=<id> switch (see mutations/faults.ts). Without FAULT it is the repo fixture.
 import type { Browser, BrowserContext } from '@playwright/test'
 import { test as base, expect, loginAs } from '../tests/fixtures'
 import { applyFault } from './mutations/faults'
@@ -6,7 +5,6 @@ import { applyFault } from './mutations/faults'
 export { expect, loginAs }
 
 export const test = base.extend<{ faulty: void }>({
-  // Every context the test creates, including the extra ones made through browser.newContext (seams.newContext), gets the fault.
   faulty: [
     async ({ browser, context }, use) => {
       const fault = process.env.FAULT

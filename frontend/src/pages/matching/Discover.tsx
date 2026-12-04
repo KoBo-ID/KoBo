@@ -19,9 +19,8 @@ import { MATCH_BASE, todayWib, useInvalidateMatching, useMatchingProfile } from 
 import '../../styles/matching.css';
 
 const RADII = [1, 2, 3, 5, 8, 10, 15];
-const BUDGETS = Array.from({ length: 7 }, (_, i) => (i + 1) * 500_000); // up to PRICE_MAX (3.500.000)
+const BUDGETS = Array.from({ length: 7 }, (_, i) => (i + 1) * 500_000);
 
-/** The filters live in the URL: ?jarak=5&min=1000000&maks=2000000&pindah=2027-01-15&urut=jarak. */
 function readFilters(sp: URLSearchParams) {
   const raw = (k: string) => {
     const v = sp.get(k)?.trim();
@@ -82,7 +81,6 @@ const Filters: React.FC<{ params: URLSearchParams; set: (key: string, value: str
   </form>
 );
 
-/** The "invite a friend" hint for the cold start: native share where available, else copy. The link carries no profile id. */
 const InviteHint: React.FC = () => {
   const [copied, setCopied] = useState(false);
   const url = `${window.location.origin}${MATCH_BASE}`;
@@ -92,7 +90,7 @@ const InviteHint: React.FC = () => {
       if (navigator.share) { await navigator.share({ title: 'KoBo Teman Sekamar', text, url }); return; }
       await navigator.clipboard.writeText(url);
       setCopied(true);
-    } catch { /* cancelled or clipboard blocked: nothing to do */ }
+    } catch {  }
   };
   return (
     <>

@@ -5,11 +5,9 @@ import { Input } from '../ui/Input';
 import { Notice } from '../ui/Notice';
 import { messageForError } from '../../lib/errors';
 
-/** Email field plus a button that fires one auth-client call (resend verification, request a reset link). */
 export const EmailActionForm: React.FC<{
   submitLabel: string;
   successText: string;
-  /** Resolves to an auth-client error to show, or null on success. */
   send: (email: string) => Promise<unknown>;
 }> = ({ submitLabel, successText, send }) => {
   const [email, setEmail] = useState('');

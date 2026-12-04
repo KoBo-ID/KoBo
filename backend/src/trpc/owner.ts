@@ -44,12 +44,10 @@ export interface OwnerReview {
   ownerReply: { text: string; at: string | null } | null
 }
 
-/** A kos is only linked to a campus when one is this close; "700 km to the nearest campus" is noise. */
 export { NEAREST_CAMPUS_MAX_METERS }
 
 export interface OwnerPublicProfile {
   owner: OwnerPublic
-  /** The owner's kos as cards (same shape as kos.list), oldest first. */
   kos: KosCard[]
 }
 
@@ -70,12 +68,10 @@ export interface OwnerKos {
   floors: number | null
   yearBuilt: number | null
   buildingAreaM2: number | null
-  /** Structured facilities; rows saved before they existed are read from the flat arrays. */
   facilities: FacilityItem[]
   image: string | null
   nearestCampus: { id: string; shortName: string; meters: number | null } | null
   totalRooms: number
-  /** Rooms that are not vacant. */
   occupiedRooms: number
   rooms: BoardRoom[]
 }
@@ -85,7 +81,6 @@ export interface OwnerBoard {
   summary: BoardSummary
 }
 
-/** A tenancy that still holds its room: ACTIVE, or PENDING and not yet expired (an expired hold reads as vacant). */
 const live = (now: Date): Prisma.TenancyWhereInput => ({ OR: [{ status: 'ACTIVE' }, { status: 'PENDING', expiresAt: { gt: now } }] })
 
 function isUniqueViolation(e: unknown): boolean {
@@ -99,10 +94,6 @@ async function nearestCampus(prisma: PrismaClient, lat: number, lng: number): Pr
   return best ? { nearestCampusId: best.id, nearestCampusMeters: best.meters } : { nearestCampusId: null, nearestCampusMeters: null }
 }
 
-/**
- * After a kos is created or its pin moves: resolve its region and rebuild the "sekitar kos" snapshot. Best effort: the
- * catalogue is reference data that may be empty or mid-import, and a failure here must never block the owner's save.
- */
 async function locate(prisma: PrismaClient, kosId: string, lat: number, lng: number): Promise<void> {
   try {
     await stampKosRegion(prisma, kosId, { lat, lng })
@@ -122,23 +113,16 @@ const slugify = (name: string) =>
 
 const ROOM_TAKEN = 'Nomor kamar ini sudah dipakai di kos ini.'
 const PER_PERSON_NEEDS_SHARED = 'Harga per orang hanya untuk kamar yang bisa dihuni 2 orang atau lebih. Naikkan kapasitas kamar atau kosongkan harga per orang.'
-/** The per-person price only makes sense for a room that fits two or more people. */
 function assertOccupancy(maxOccupants: number, pricePerPerson: number | null | undefined): void {
   if (pricePerPerson != null && maxOccupants < 2) throw new TRPCError({ code: 'BAD_REQUEST', message: PER_PERSON_NEEDS_SHARED })
 }
 const OFFER_ACTIVE = 'Masih ada penawaran daftar tunggu aktif.'
 
 export const ownerRouter = router({
-  /**
-   * Self-serve owner onboarding: a signed-in user gets an OwnerProfile (spec section 3: "is owner" is exactly
-   * `ownerProfile != null`). Idempotent: the unique userId plus upsert makes a double click harmless.
-   * Demo accounts are pre-seeded and read-only, so they are refused.
-   */
   becomeOwner: authedProcedure.input(ownerRegisterInput).mutation(async ({ ctx, input }): Promise<{ ownerProfileId: string; approved: boolean }> => {
     const user = await ctx.prisma.user.findUnique({ where: { id: ctx.user.id }, select: { isDemo: true, emailVerified: true, email: true, ownerProfile: { select: { id: true, verificationStatus: true } } } })
     if (!user) throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Silakan masuk terlebih dahulu.' })
     if (user.isDemo) throw new TRPCError({ code: 'FORBIDDEN', message: 'Akun ini bersifat hanya-baca dan tidak dapat didaftarkan sebagai pemilik.' })
-    // Already an owner: idempotent, nothing is rewritten.
     if (user.ownerProfile) return { ownerProfileId: user.ownerProfile.id, approved: user.ownerProfile.verificationStatus === 'DISETUJUI' }
     if (!user.emailVerified) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Verifikasi email Anda terlebih dahulu sebelum mendaftar sebagai pemilik.' })
     limiterFor(ctx).check(`become-owner:${ctx.user.id}`, 3, HOUR, 'Terlalu banyak percobaan mendaftar sebagai pemilik. Coba lagi dalam satu jam.')
@@ -151,10 +135,8 @@ export const ownerRouter = router({
     return { ownerProfileId: profile.id, approved }
   }),
 
-  /** What /owner/:id renders. `id` is the OwnerProfile id (the same one Kos.ownerId points at). */
   publicProfile: publicProcedure.input(idInput).query(async ({ ctx, input }): Promise<OwnerPublicProfile> => {
     const owner = await ctx.prisma.ownerProfile.findUnique({ where: { id: input.id }, include: { user: true } })
-    // A-005: an owner KoBo has not approved (or revoked) is not public; only they themselves can open the page.
     if (owner && owner.verificationStatus !== 'DISETUJUI') {
       const session = await ctx.getSession()
       if (session?.user.id !== owner.userId) throw new TRPCError({ code: 'NOT_FOUND', message: 'Pemilik tidak ditemukan.' })
@@ -177,7 +159,6 @@ export const ownerRouter = router({
     }
   }),
 
-  /** The caller's kos with computed room status and counts (the workspace's property picker and KosManager). */
   myKos: ownerOnlyProcedure.query(async ({ ctx }): Promise<OwnerKos[]> => {
     const kos = await ctx.prisma.kos.findMany({
       where: { ownerId: ctx.ownerProfileId, archivedAt: null },
@@ -215,14 +196,12 @@ export const ownerRouter = router({
     })
   }),
 
-  /** The occupancy board of one kos plus the dashboard numbers. */
   board: ownerProcedure.input(kosIdOnly).query(async ({ ctx, input }): Promise<OwnerBoard> => {
     const now = new Date()
     const rooms = (await loadBoardRooms(ctx.prisma, [input.kosId], now)).get(input.kosId) ?? []
     return { rooms, summary: await loadBoardSummary(ctx.prisma, input.kosId, rooms, now) }
   }),
 
-  /** Every review of one kos, newest first (ReviewsManager). */
   reviews: ownerProcedure.input(kosIdOnly).query(async ({ ctx, input }): Promise<OwnerReview[]> => {
     const rows = await ctx.prisma.review.findMany({
       where: { tenancy: { room: { kosId: input.kosId } } },
@@ -243,7 +222,6 @@ export const ownerRouter = router({
     }))
   }),
 
-  /** The kos's photos in display order (the photo manager). */
   images: ownerProcedure.input(kosIdOnly).query(async ({ ctx, input }): Promise<OwnerImage[]> => {
     const rows = await ctx.prisma.kosImage.findMany({ where: { kosId: input.kosId }, orderBy: [{ order: 'asc' }, { id: 'asc' }] })
     return rows.map((i) => ({ id: i.id, url: i.url ?? ctx.storage.publicUrl(i.key!), order: i.order, width: i.width, height: i.height }))
@@ -264,17 +242,14 @@ export const ownerRouter = router({
   tenant: ownerTenantRouter,
 
   kos: router({
-    /** No kosId exists yet, so this needs an OwnerProfile rather than ownerProcedure. */
     create: ownerOnlyProcedure.input(kosCreateInput).mutation(async ({ ctx, input }): Promise<{ id: string }> => {
       if (!ctx.ownerVerified) throw new TRPCError({ code: 'FORBIDDEN', message: OWNER_UNVERIFIED_MESSAGE })
       const { imageUrl, initialRooms, facilities, ...rest } = input
-      // Demo accounts are reset nightly (demoReset), so the per-owner caps and the daily limit do not apply to them.
       if (!ctx.isDemo) {
         limiterFor(ctx).check(`kos-create:${ctx.user.id}`, 5, DAY, 'Terlalu banyak kos didaftarkan hari ini. Coba lagi besok.')
       }
       const fields = { ...rest, ...(facilities ? { facilities, ...amenityArrays(facilities) } : {}) }
       const campus = await nearestCampus(ctx.prisma, fields.lat, fields.lng)
-      // Rooms are spread over the declared floors; without a floor count the old rule (4 per floor) applies.
       const perFloor = initialRooms ? (rest.floors ? Math.ceil(initialRooms.count / rest.floors) : 4) : 4
       const rooms = initialRooms
         ? Array.from({ length: initialRooms.count }, (_, i) => {
@@ -291,10 +266,6 @@ export const ownerRouter = router({
         : []
       for (let attempt = 0; ; attempt++) {
         try {
-          // One transaction per attempt (a unique violation aborts it). The OwnerProfile row lock queues parallel creates of
-          // one owner, so the count below cannot go stale before the insert. FOR NO KEY UPDATE: it does not block the
-          // FOR KEY SHARE that inserting a Kos (FK to OwnerProfile) takes in other transactions. It is the first lock of
-          // this transaction; nothing else takes it, so it cannot deadlock with the Kos, Invoice or Tenancy locks.
           const created = await ctx.prisma.$transaction(async (tx) => {
             if (!ctx.isDemo) {
               await tx.$queryRaw`SELECT id FROM "OwnerProfile" WHERE id = ${ctx.ownerProfileId} FOR NO KEY UPDATE`
@@ -317,7 +288,6 @@ export const ownerRouter = router({
           await locate(ctx.prisma, created.id, fields.lat, fields.lng)
           return created
         } catch (e) {
-          // Only a slug collision can retry; a duplicate room number cannot happen with generated numbers.
           if (!isUniqueViolation(e) || attempt >= 2) throw e
         }
       }
@@ -330,17 +300,10 @@ export const ownerRouter = router({
       const moved = current.lat !== fields.lat || current.lng !== fields.lng
       const campus = moved ? await nearestCampus(ctx.prisma, fields.lat, fields.lng) : {}
       await ctx.prisma.kos.update({ where: { id: kosId }, data: { ...fields, ...campus } })
-      // A moved pin re-runs region, campus and the places snapshot (owner hides and additions are kept by placeId).
       if (moved) await locate(ctx.prisma, kosId, fields.lat, fields.lng)
       return { id: kosId }
     }),
 
-    /**
-     * Refused while anything is live; demo accounts never delete (spec section 5). A kos that ever had a tenancy is
-     * ARCHIVED (hidden from the marketplace, receipts and history kept) instead of deleted; a kos with no tenancy at all is
-     * deleted. The Kos row lock serialises this with approvals, applications and waitlist offers, which take it through
-     * advanceWaitlist, and the Tenancy -> Room foreign key is RESTRICT, so a racing delete fails instead of cascading.
-     */
     delete: ownerProcedure.input(kosIdOnly).mutation(async ({ ctx, input }): Promise<{ id: string; archived: boolean }> => {
       const user = await ctx.prisma.user.findUniqueOrThrow({ where: { id: ctx.user.id }, select: { isDemo: true } })
       if (user.isDemo) throw new TRPCError({ code: 'FORBIDDEN', message: 'Akun ini bersifat hanya-baca dan tidak dapat menghapus kos.' })
@@ -353,7 +316,6 @@ export const ownerRouter = router({
         if ((await tx.waitlistEntry.count({ where: { kosId: input.kosId, ...liveOffer(now) } })) > 0) throw new TRPCError({ code: 'CONFLICT', message: OFFER_ACTIVE })
         if ((await tx.tenancy.count({ where: { room: { kosId: input.kosId } } })) > 0) {
           await tx.kos.update({ where: { id: input.kosId }, data: { archivedAt: now } })
-          // A-002: the rooms go with it, and nobody keeps queueing for a kos that no longer exists (no more offers or emails).
           await tx.room.updateMany({ where: { kosId: input.kosId, archivedAt: null }, data: { archivedAt: now } })
           await tx.waitlistEntry.updateMany({ where: { kosId: input.kosId, status: { in: ['WAITING', 'OFFERED'] } }, data: { status: 'REMOVED', resolvedAt: now } })
           return { id: input.kosId, archived: true }
@@ -369,9 +331,6 @@ export const ownerRouter = router({
       if (!(await ctx.prisma.user.findUnique({ where: { id: ctx.user.id }, select: { isDemo: true } }))?.isDemo) limiterFor(ctx).check(`room-create:${ctx.user.id}`, 60, HOUR, 'Terlalu banyak kamar ditambahkan. Coba lagi dalam satu jam.')
       assertOccupancy(input.maxOccupants ?? 1, input.pricePerPersonMonthly)
       try {
-        // The Kos row lock comes first and is FOR UPDATE, the strength advanceWaitlist (ADR 0014) takes, so there is no
-        // lock upgrade inside the transaction. It queues parallel creates for one kos, so the count cannot go stale.
-        // A new room may be the one a waiting student has been queueing for.
         return await ctx.prisma.$transaction(async (tx) => {
           await tx.$queryRaw`SELECT id FROM "Kos" WHERE id = ${input.kosId} FOR UPDATE`
           if ((await tx.room.count({ where: { kosId: input.kosId, archivedAt: null } })) >= MAX_ROOMS_PER_KOS) {
@@ -387,17 +346,14 @@ export const ownerRouter = router({
       }
     }),
 
-    /** The room must belong to `kosId` (already proven to be the caller's); anything else is NOT_FOUND. */
     update: ownerProcedure.input(roomUpdateInput).mutation(async ({ ctx, input }): Promise<{ id: string }> => {
       const { kosId, roomId, ...fields } = input
       let count = 0
       try {
-        // A changed type can make the room match a queued preference.
         count = await ctx.prisma.$transaction(async (tx) => {
           const cur = await tx.room.findFirst({ where: { id: roomId, kosId }, select: { maxOccupants: true, pricePerPersonMonthly: true } })
           if (!cur) return 0
           const max = fields.maxOccupants ?? cur.maxOccupants
-          // Shrinking a room to one person drops its per-person price unless the same request sets one (which is refused).
           const data = fields.maxOccupants === 1 && fields.pricePerPersonMonthly === undefined ? { ...fields, pricePerPersonMonthly: null } : fields
           assertOccupancy(max, data.pricePerPersonMonthly === undefined ? cur.pricePerPersonMonthly : data.pricePerPersonMonthly)
           const res = await tx.room.updateMany({ where: { id: roomId, kosId }, data })
@@ -412,9 +368,7 @@ export const ownerRouter = router({
       return { id: roomId }
     }),
 
-    /** Same rule as kos.delete: a room with tenancy history is archived (hidden, history kept), an unused room is deleted. */
     delete: ownerProcedure.input(roomDeleteInput).mutation(async ({ ctx, input }): Promise<{ id: string; archived: boolean }> => {
-      // A-010: like kos.delete. A demo owner archiving a seeded room would otherwise outlive the nightly reset.
       const user = await ctx.prisma.user.findUniqueOrThrow({ where: { id: ctx.user.id }, select: { isDemo: true } })
       if (user.isDemo) throw new TRPCError({ code: 'FORBIDDEN', message: 'Akun ini bersifat hanya-baca dan tidak dapat menghapus kamar.' })
       return ctx.prisma.$transaction(async (tx) => {
@@ -437,7 +391,6 @@ export const ownerRouter = router({
   }),
 
   rules: router({
-    /** Replaces the kos' house rules. Ids are cuids, so `tier` carries the order shown on the public page. */
     set: ownerProcedure.input(rulesSetInput).mutation(async ({ ctx, input }): Promise<{ id: string }> => {
       const { kosId, groups } = input
       await ctx.prisma.$transaction([
@@ -458,7 +411,6 @@ export const ownerRouter = router({
   }),
 
   tenancy: router({
-    /** Previews past-due UNPAID arrears (dueDate <= todayWIB) and future unpaid months before ending a lease (SIM-001). */
     endPreview: ownerProcedure.input(tenancyEndPreviewInput).query(async ({ ctx, input }): Promise<TenancyEndPreview> => {
       const t = await ctx.prisma.tenancy.findFirst({
         where: { id: input.tenancyId, room: { kosId: input.kosId } },
@@ -491,16 +443,10 @@ export const ownerRouter = router({
       return { arrears, arrearsTotal: arrears.reduce((s, a) => s + a.amount, 0), futureUnpaidCount }
     }),
 
-    /**
-     * Move-out (ACTIVE) or cancelling a booking hold (PENDING). The room is free again, and any online payment
-     * still waiting on the tenancy is marked FAILED so a late webhook cannot revive it. Past-due UNPAID arrears
-     * on an ACTIVE lease are never silently dropped: the owner must explicitly KEEP or WAIVE them (SIM-001). Paid history stays.
-     */
     end: ownerProcedure.input(tenancyEndInput).mutation(async ({ ctx, input }): Promise<{ id: string }> => {
       return ctx.prisma.$transaction(async (tx) => {
         const t = await tx.tenancy.findFirst({ where: { id: input.tenancyId, room: { kosId: input.kosId } }, select: { id: true, roomId: true } })
         if (!t) throw new TRPCError({ code: 'NOT_FOUND', message: 'Sewa tidak ditemukan.' })
-        // Kos first (A-001), then the same order as settlement and recordManual: Invoices, their attempts, the Tenancy.
         await lockKos(tx, input.kosId)
         await tx.$queryRaw`SELECT id FROM "Invoice" WHERE "tenancyId" = ${t.id} ORDER BY id FOR UPDATE`
         await tx.payment.updateMany({
@@ -523,7 +469,7 @@ export const ownerRouter = router({
               const total = arrearsInvoices.reduce((s, i) => s + i.amount, 0)
               throw new TRPCError({
                 code: 'CONFLICT',
-                message: `Sewa ini masih memiliki tunggakan sebesar Rp ${total.toLocaleString('id-ID')}. Pilih apakah tunggakan tetap ditagih atau dihapus sebelum mengakhiri sewa.`, // COPY: reviewed (part 2)
+                message: `Sewa ini masih memiliki tunggakan sebesar Rp ${total.toLocaleString('id-ID')}. Pilih apakah tunggakan tetap ditagih atau dihapus sebelum mengakhiri sewa.`,
               })
             }
             if (input.arrears === 'WAIVE') {

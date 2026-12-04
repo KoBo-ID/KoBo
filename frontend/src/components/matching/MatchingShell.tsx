@@ -13,7 +13,6 @@ import '../../styles/matching.css';
 
 export type MatchingTab = 'cari' | 'permintaan' | 'pesan' | 'profil' | 'pengaturan';
 
-/** `short` is the label on phones (the full `label` stays for screen readers); the icon only shows on phones. */
 const TABS: { id: MatchingTab; to: string; label: string; short?: string; Icon: LucideIcon }[] = [
   { id: 'cari', to: MATCH_BASE, label: 'Cari', Icon: Search },
   { id: 'permintaan', to: `${MATCH_BASE}/permintaan`, label: 'Permintaan', Icon: Inbox },
@@ -25,7 +24,6 @@ const TABS: { id: MatchingTab; to: string; label: string; short?: string; Icon: 
 const EXPLAINER =
   'Cari teman sekamar sesama mahasiswa terverifikasi, dicocokkan lewat anggaran, lokasi, tanggal pindah, dan gaya hidup. Yang terlihat hanya nama tampilan dan rentang usia; nomor dan email tidak pernah dibagikan.';
 
-/** Explainer for a visitor who cannot use matching yet: signed out (log in) or not a verified student (verify). */
 export const MatchingGate: React.FC<{ kind: 'signed-out' | 'unverified' }> = ({ kind }) => {
   const { pathname, search } = useLocation();
   if (kind === 'signed-out') {
@@ -50,14 +48,6 @@ export const MatchingGate: React.FC<{ kind: 'signed-out' | 'unverified' }> = ({ 
   );
 };
 
-/**
- * Frame for every Teman Sekamar page: title, sub-navigation (Cari, Permintaan, Pesan with unread badge, Profil, Pengaturan)
- * and the access gate. Signed-out and unverified users get the explainer with a login / "Verifikasi status mahasiswa" CTA instead
- * of `children`. The gate is decided by one `matching.profile.get` call (cached, so pages may reuse `useMatchingProfile()`).
- *
- * Props: `active` highlights a tab; `title` is the h1 (and the tab title); `lead` an optional line under it; `children` the page.
- * Pages that are not a tab (detail, kos-together) pass `active` of the nearest tab.
- */
 export const MatchingShell: React.FC<{ active: MatchingTab; title: string; lead?: React.ReactNode; children: React.ReactNode }> = ({ active, title, lead, children }) => {
   useDocumentTitle(title);
   const { me, isLoading: sessionLoading } = useSession();

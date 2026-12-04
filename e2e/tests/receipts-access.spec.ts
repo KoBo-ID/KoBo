@@ -2,14 +2,11 @@ import type { Page } from '@playwright/test'
 import { test, expect } from './fixtures'
 import { heldRoom, newContext, newOwnerWorld, newStudent, sessionCompleted, sql, trpcPost, watch, webhook, expectHttpErrors, type HeldRoom } from './seams'
 
-// The kuitansi page: who may open a receipt, what it shows, how it prints, and the method label per payment provider.
-
 test.skip(!!process.env.BASE_URL, 'needs the e2e hooks and database, which only the local e2e server provides')
 
 const RECEIPT_NO = /^KB\/\d{4}\/\d{2}\/\d{4}$/
 const FIRST_INVOICE = 1_525_000
 
-/** A held room whose first invoice the owner recorded as cash. */
 async function paidByCash(browser: Parameters<typeof heldRoom>[0], label: string) {
   const held = await heldRoom(browser, { label })
   const receipt = await trpcPost<{ receiptNumber: number; receiptNo: string }>(held.owner.ctx, 'payment.recordManual', {
@@ -52,7 +49,6 @@ test('scenario 24: everyone else is refused or asked to sign in, and unknown or 
   const stranger = await newStudent(browser, { label: 'rcpt-stranger' })
   const otherOwner = await newOwnerWorld(browser, { label: 'rcpt-owner2', rooms: 1 })
   const visitor = await newContext(browser)
-  // A second world with an attempt that never paid: its number exists but is not a receipt.
   const unpaid = await heldRoom(browser, { label: 'rcpt-unpaid' })
   for (const p of [stranger.page, otherOwner.page, visitor.page, held.student.page]) watch(p, problems)
   try {
@@ -62,7 +58,6 @@ test('scenario 24: everyone else is refused or asked to sign in, and unknown or 
     for (const [who, page] of [['another student', stranger.page], ['another owner', otherOwner.page]] as const) {
       await test.step(`${who} is refused`, async () => {
         await page.goto(`/kuitansi/${receiptNumber}`)
-        // Audit 2026-11-24 (SIM-021): "not yours" and "does not exist" now read the same, so nothing leaks.
         await expect(page.getByRole('heading', { name: 'Kuitansi tidak ditemukan' })).toBeVisible()
         await expect(page.getByText('Kuitansi tidak ditemukan atau bukan milik akun ini.')).toBeVisible()
         await expect(page.getByRole('link', { name: 'Kembali ke Kos Saya' })).toBeVisible()
@@ -128,7 +123,7 @@ test('scenario 24: a paid receipt has the full kuitansi anatomy and prints witho
     await expect(paper.getByRole('heading', { level: 1, name: 'KUITANSI PEMBAYARAN SEWA' })).toBeVisible()
     await expect(paper.getByText('Telah terima dari')).toBeVisible()
     await expect(paper.getByText('Untuk pembayaran')).toBeVisible()
-    await expect(paper.getByText(/Rupiah$/).first()).toBeVisible() // terbilang
+    await expect(paper.getByText(/Rupiah$/).first()).toBeVisible()
     await expect(paper.getByText('Disahkan secara elektronik via KoBo')).toBeVisible()
 
     await test.step('fields are a description list', async () => {
@@ -171,7 +166,6 @@ test('scenario 24: an unpaid invoice has no receipt and says it appears after fu
 })
 
 const METHODS = [
-  // The generic MANUAL label never shows for owner-recorded payments: they always carry a method, so the page says "Tunai" or "Transfer bank".
   { provider: 'MANUAL', label: 'Tunai, dicatat oleh pemilik' },
   { provider: 'MOCK', label: 'Pembayaran online KoBo' },
   { provider: 'XENDIT', label: 'Pembayaran online terverifikasi (Xendit)' },

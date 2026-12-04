@@ -19,16 +19,11 @@ const optionStyle: React.CSSProperties = {
   cursor: 'pointer',
 };
 
-/**
- * Ending a lease that still has past-due months: the owner decides whether the debt stays on the board ("Tunggakan penyewa lama")
- * or is waived with a recorded reason. KEEP is preselected; the destructive option is never the default.
- */
 export const EndTenancyDialog: React.FC<{
   roomNumber: string;
   tenantName?: string | null;
   preview: TenancyEndPreview;
   busy: boolean;
-  /** An error or conflict message shown inside the dialog. */
   notice: string | null;
   onCancel: () => void;
   onConfirm: (choice: ArrearsChoice) => void;

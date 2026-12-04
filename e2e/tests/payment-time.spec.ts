@@ -5,10 +5,6 @@ import {
   tick, trpcPost, trpcRaw, watch, webhook, xendit, type HeldRoom,
 } from './seams'
 
-// Things that happen because time passes: the 24 hour hold lapses, money arrives too late, monthly invoices fall due, the owner ends a lease.
-// Time travel is by data (expireHold, shiftDueDates); worker passes are run on demand with tick(). Ticks are global, so every assertion
-// is about this test's own rows, and refund mode PENDING holds a refund in SUBMITTED so the background worker cannot race past it.
-
 test.skip(!!process.env.BASE_URL, 'needs the e2e hooks and database, which only the local e2e server provides')
 
 const bulan = (page: Page, n: number) => page.getByRole('row').filter({ hasText: `Bulan ${n} ·` })
@@ -18,7 +14,6 @@ const closeAll = (...ctxs: BrowserContext[]) => Promise.all(ctxs.map((c) => c.cl
 const outboxCount = async (to: string, template: string) => (await sql('SELECT id FROM "EmailOutbox" WHERE "to" = $1 AND template = $2', [to, template])).length
 const tenancyStatus = async (id: string) => (await sql<{ status: string }>('SELECT status FROM "Tenancy" WHERE id = $1', [id]))[0].status
 
-/** A demo student pays the first invoice through the API (the UI path is covered by payment-mock.spec.ts). */
 async function payFirstInvoice(held: HeldRoom) {
   const start = await trpcPost<{ paymentId: string }>(held.student.ctx, 'payment.start', { invoiceId: held.invoiceId })
   await trpcPost(held.student.ctx, 'payment.simulate', { paymentId: start.paymentId })
@@ -81,7 +76,6 @@ test('scenario 18: an unpaid hold lapses, the room is free on the board and a qu
   }
 })
 
-/** Real student starts paying (hosted checkout stubbed), then the hold lapses and the provider reports the money. */
 async function lateCompletedPayment(held: HeldRoom) {
   const { page, ctx } = held.student
   await stubXenditCheckout(ctx)
@@ -89,7 +83,7 @@ async function lateCompletedPayment(held: HeldRoom) {
   await page.getByRole('row').filter({ hasText: 'Bulan 1' }).getByRole('button', { name: 'Bayar Sekarang' }).click()
   await page.waitForURL(/^https:\/\/checkout-staging\.xendit\.co\//)
   const attempt = await latestPayment(held.invoiceId)
-  await xendit.refundMode(page, attempt.id, 'PENDING') // hold the refund in SUBMITTED so the 15 s worker cannot move it on
+  await xendit.refundMode(page, attempt.id, 'PENDING')
   await expireHold(held.tenancyId)
   const res = await webhook(page.request, sessionCompleted(attempt.id, attempt.amount))
   return { attempt, res }
@@ -122,7 +116,6 @@ test('scenario 19: money that arrives after the hold lapsed is refunded, never t
       await expect(card.getByText('Pembayaran diterima setelah masa tahan berakhir. Dana sedang dikembalikan.')).toBeVisible()
       await expect(card.getByRole('button', { name: /Bayar Sekarang|Lanjutkan Pembayaran/ })).toHaveCount(0)
       await expect(card.getByText('Sewa Aktif')).toHaveCount(0)
-      // A-011: a lapsed hold says why it ended, not a plain "Selesai", and shows no next due date.
       await expect(card.getByText('Masa Tahan Berakhir', { exact: true })).toBeVisible()
       await expect(card.getByText('Selesai', { exact: true })).toHaveCount(0)
       await expect(card.getByText('Tidak ditagih, masa tahan berakhir')).toBeVisible()
@@ -132,7 +125,6 @@ test('scenario 19: money that arrives after the hold lapsed is refunded, never t
       await openBoard(owner.page, owner.kosId)
       const row = boardRow(owner.page, room.roomNumber)
       await expect(row.getByText('Kosong', { exact: true })).toBeVisible()
-      // A-003: the board now shows the refund of the late money on the (empty) room; it has not failed, so no failure banner.
       await expect(row.getByTestId('payment-label')).toHaveCount(1)
       await expect(owner.page.getByText('Pengembalian dana gagal, perlu ditinjau')).toHaveCount(0)
     })
@@ -155,7 +147,6 @@ test('scenario 19: money that arrives after the hold lapsed is refunded, never t
       await expect.poll(async () => (await refundOf(attempt.id))?.status).toBe('SUCCEEDED')
       expect((await latestPayment(held.invoiceId)).status).toBe('REFUNDED')
       await student.page.reload()
-      // F-01: the card filter matches REFUNDED too, so the refunded card survives a reload with the refund reason and outcome.
       await expect(student.page.getByTestId('tenancy-card')).toHaveCount(1)
       await expect(student.page.getByText('Pembayaran diterima setelah masa tahan berakhir. Dana telah dikembalikan.')).toBeVisible()
       await student.page.getByRole('tab', { name: /Pengajuan Sewa/ }).click()
@@ -188,13 +179,11 @@ test('scenario 19: a refund the provider rejects leaves "Pengembalian dana gagal
     expect((await latestPayment(held.invoiceId)).status).toBe('REFUND_FAILED')
 
     await student.page.goto('/my-kos')
-    // Audit 2026-11-24 (SIM-003 / REV1-007): "Hubungi KoBo" is a real mailto link, and student/owner both report refund failure.
     const refundRow = student.page.getByTestId('tenancy-card').getByText('Pengembalian dana gagal diproses.')
     await expect(refundRow).toBeVisible()
     await expect(student.page.getByTestId('tenancy-card').getByRole('link', { name: 'Hubungi KoBo' })).toHaveAttribute('href', /^mailto:support@kobo\.rent\?subject=Pengembalian%20dana/)
     expect(await tenancyStatus(held.tenancyId)).not.toBe('ACTIVE')
 
-    // A-003: even after a hold lapses, a failed refund surfaces NEEDS_REVIEW on the board and in the Perlu tindakan tab.
     const roomNumber = owner.rooms[0].roomNumber
     await openBoard(owner.page, owner.kosId)
     const row = boardRow(owner.page, roomNumber)
@@ -233,7 +222,6 @@ test('scenario 20: after month 1 the months are in order, fall due, turn overdue
     })
 
     await test.step('three days before month 2 is due: Segera Jatuh Tempo / Jatuh tempo', async () => {
-      // Months are numbered by due date, so month 1 (paid) has to stay the oldest when the clock is moved on.
       await sql('UPDATE "Invoice" SET "dueDate" = "dueDate" - 60, "periodStart" = "periodStart" - 60 WHERE "tenancyId" = $1 AND status = $2', [held.tenancyId, 'PAID'])
       const [{ days }] = await sql<{ days: number }>(`SELECT ("dueDate"::date - (now() AT TIME ZONE 'Asia/Jakarta')::date) AS days FROM "Invoice" WHERE "tenancyId" = $1 AND status = 'UNPAID' ORDER BY "dueDate" LIMIT 1`, [held.tenancyId])
       await shiftDueDates(held.tenancyId, days - 2)
@@ -289,7 +277,7 @@ test('scenario 21: the owner ends an active lease: ENDED, unpaid months are not 
       await owner.page.getByRole('menuitem', { name: 'Akhiri Sewa' }).click()
       const confirm = owner.page.getByRole('alertdialog', { name: `Akhiri sewa Kamar ${room.roomNumber}` })
       await expect(confirm).toContainText(`Akhiri sewa Kamar ${room.roomNumber}`)
-      expect(await tenancyStatus(held.tenancyId)).toBe('ACTIVE') // nothing happens before confirming
+      expect(await tenancyStatus(held.tenancyId)).toBe('ACTIVE')
       await confirm.getByRole('button', { name: 'Batal' }).click()
       await expect(confirm).toHaveCount(0)
       expect(await tenancyStatus(held.tenancyId)).toBe('ACTIVE')

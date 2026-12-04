@@ -4,7 +4,6 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 
 export interface PresignedPut {
   url: string
-  /** Headers the browser MUST send with the PUT (they are part of the signature). */
   headers: Record<string, string>
 }
 
@@ -13,31 +12,20 @@ export interface HeadResult {
   contentLength: number
 }
 
-/** The storage port (spec section 9). Real implementation: Cloudflare R2. Tests and dev/e2e: the in-memory fake. */
 export interface Storage {
   kind: 'r2' | 'fake'
   presignPut(key: string, contentType: string, contentLength: number): Promise<PresignedPut>
   head(key: string): Promise<HeadResult | null>
-  /** The first `length` bytes of an object (null when it does not exist). Used to check the file signature, not just the declared type. */
   peek(key: string, length: number): Promise<Uint8Array | null>
   delete(key: string): Promise<void>
   publicUrl(key: string): string
-  /**
-   * Private bucket (KTM photos; keys under `private/`, never publicly readable). Real: R2_PRIVATE_* credentials sharing R2_ENDPOINT.
-   * The fake keeps a separate map.
-   */
   presignPrivatePut(key: string, contentType: string, contentLength: number): Promise<PresignedPut>
-  /** A short-lived read URL (60..300 seconds). */
   presignPrivateGet(key: string, expiresSeconds: number): Promise<string>
   headPrivate(key: string): Promise<HeadResult | null>
   peekPrivate(key: string, length: number): Promise<Uint8Array | null>
   deletePrivate(key: string): Promise<void>
 }
 
-/**
- * True when the leading bytes match the declared raster image type (JPEG, PNG, WebP, AVIF, HEIC/HEIF, BMP).
- * A signature check, not a decode: it stops HTML, SVG, scripts and executables declared as images.
- */
 export function hasImageSignature(contentType: string, bytes: Uint8Array): boolean {
   const ascii = (from: number, to: number) => String.fromCharCode(...bytes.slice(from, to))
   if (contentType === 'image/webp') return bytes.length >= 12 && ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP'
@@ -55,12 +43,9 @@ export function hasImageSignature(contentType: string, bytes: Uint8Array): boole
   return false
 }
 
-/** Presigned PUTs live this long; an upload is a few hundred KB so a minute is plenty. */
 export const PRESIGN_EXPIRES_SECONDS = 120
 
-/** Key prefix of every private (KTM) object. Private keys are never reachable through a public URL. */
 export const PRIVATE_PREFIX = 'private/'
-/** Private read URLs live 60..300 seconds. */
 export const PRIVATE_GET_MIN_SECONDS = 60
 export const PRIVATE_GET_MAX_SECONDS = 300
 
@@ -70,12 +55,10 @@ function isPrivateKey(key: string): boolean {
   return key.startsWith(PRIVATE_PREFIX) && !key.includes('..')
 }
 
-/** Throws unless the key is a private key (under private/, no `..`). Every private method calls it first. */
 export function assertPrivateKey(key: string): void {
   if (!isPrivateKey(key)) throw new Error('[storage] private key must start with private/')
 }
 
-/** Public URLs and public presigned PUTs must never name a private object. */
 function assertPublicKey(key: string): void {
   if (key.startsWith(PRIVATE_PREFIX)) throw new Error('[storage] private/ objects have no public URL or public presigned PUT')
 }
@@ -86,17 +69,12 @@ function assertPrivateGetExpiry(expiresSeconds: number): void {
   }
 }
 
-// ---------------------------------------------------------------------------
-// R2 (S3-compatible)
-// ---------------------------------------------------------------------------
-
 export interface R2Config {
   endpoint: string
   bucket: string
   accessKeyId: string
   secretAccessKey: string
   publicBaseUrl: string
-  /** The private bucket (KTM photos), same endpoint, its own credentials. Absent: every private method throws. */
   private?: { bucket: string; accessKeyId: string; secretAccessKey: string }
 }
 
@@ -201,41 +179,27 @@ export function createR2Storage(cfg: R2Config): Storage {
   }
 }
 
-// ---------------------------------------------------------------------------
-// In-memory fake
-// ---------------------------------------------------------------------------
-
-/** Path prefix of the dev-only upload route (mounted only while the fake is active). */
 export const DEV_UPLOAD_PREFIX = '/api/dev-uploads/'
-/** Path prefix of the dev-only private object route (mounted only while the fake is active). */
 export const DEV_PRIVATE_PREFIX = '/api/dev-private/'
 
 export interface FakeStorage extends Storage {
   kind: 'fake'
-  /** What a browser PUT to the presigned URL would store. */
   put(key: string, bytes: Uint8Array, contentType: string): void
   get(key: string): { bytes: Uint8Array; contentType: string } | undefined
   has(key: string): boolean
-  /** Checks the HMAC the fake presign put in the URL (key, type, length, expiry). */
   verifyUpload(key: string, q: { ct?: string; len?: string; exp?: string; sig?: string }): boolean
-  /** What a browser PUT to a private presigned URL would store. */
   putPrivate(key: string, bytes: Uint8Array, contentType: string): void
   getPrivate(key: string): { bytes: Uint8Array; contentType: string } | undefined
   hasPrivate(key: string): boolean
-  /** Checks the HMAC of a private presigned PUT (key, type, length, expiry) and that it has not expired. False for non-private keys. */
   verifyPrivateUpload(key: string, q: { ct?: string; len?: string; exp?: string; sig?: string }): boolean
-  /** Checks the HMAC of a private presigned GET (key, expiry) and that it has not expired (timing-safe). False for non-private keys. */
   verifyPrivateGet(key: string, q: { exp?: string; sig?: string }): boolean
 }
 
 export function createFakeStorage(): FakeStorage {
   const objects = new Map<string, { bytes: Uint8Array; contentType: string }>()
-  // Private objects live in their own map: the public get/has/head/peek never see them.
   const privateObjects = new Map<string, { bytes: Uint8Array; contentType: string }>()
-  // Per-instance secret: the fake's URLs are signed like a real presign, so an unsigned PUT can never write an object.
   const secret = randomBytes(32)
   const sign = (key: string, ct: string, len: string, exp: string) => createHmac('sha256', secret).update(`${key}\n${ct}\n${len}\n${exp}`).digest('hex')
-  // Same secret, different purpose prefixes: a public upload signature can never be replayed as a private one (or the reverse).
   const signPrivatePut = (key: string, ct: string, len: string, exp: string) =>
     createHmac('sha256', secret).update(`private-put\n${key}\n${ct}\n${len}\n${exp}`).digest('hex')
   const signPrivateGet = (key: string, exp: string) => createHmac('sha256', secret).update(`private-get\n${key}\n${exp}`).digest('hex')
@@ -329,14 +293,6 @@ export function createFakeStorage(): FakeStorage {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Selection
-// ---------------------------------------------------------------------------
-
-/**
- * R2 when every R2_* variable is set; otherwise the in-memory fake (dev/e2e) and a log line saying so.
- * The private bucket (R2_PRIVATE_*) shares R2_ENDPOINT. Half of it set is always an error.
- */
 export function storageFromEnv(env: NodeJS.ProcessEnv = process.env): Storage {
   const { R2_ENDPOINT, R2_PUBLIC_BUCKET, R2_PUBLIC_ACCESS_KEY_ID, R2_PUBLIC_SECRET_ACCESS_KEY, R2_PUBLIC_BASE_URL } = env
   const { R2_PRIVATE_BUCKET, R2_PRIVATE_ACCESS_KEY_ID, R2_PRIVATE_SECRET_ACCESS_KEY } = env
@@ -362,15 +318,12 @@ export function storageFromEnv(env: NodeJS.ProcessEnv = process.env): Storage {
         private: { bucket: R2_PRIVATE_BUCKET, accessKeyId: R2_PRIVATE_ACCESS_KEY_ID, secretAccessKey: R2_PRIVATE_SECRET_ACCESS_KEY },
       })
     }
-    // KTM photos cannot be stored without the private bucket, so production must not run without it silently.
     if (env.NODE_ENV === 'production' && env.ALLOW_FAKE_STORAGE !== '1') {
       throw new Error('[storage] R2_PRIVATE_* is not fully set in production. Set every R2_PRIVATE_* variable (or ALLOW_FAKE_STORAGE=1 for e2e only).')
     }
     console.log('[storage] R2_PRIVATE_* not set: private uploads (KTM photos) are disabled.')
     return createR2Storage(publicCfg)
   }
-  // The fake mounts an unauthenticated dev upload route, so production must never fall back to it
-  // silently. The e2e server runs with NODE_ENV=production and opts in explicitly.
   if (env.NODE_ENV === 'production' && env.ALLOW_FAKE_STORAGE !== '1') {
     throw new Error('[storage] R2_* is not fully set in production. Set every R2_PUBLIC_* variable (or ALLOW_FAKE_STORAGE=1 for e2e only).')
   }

@@ -7,11 +7,9 @@ import { XenditPaymentProvider } from './xendit.ts'
 export interface PaymentServiceOptions {
   defaultProvider: PaymentProvider
   mockProvider?: PaymentProvider
-  /** Credentials for POST /api/webhooks/xendit; null/absent leaves the route answering 404. */
   xenditWebhook?: XenditWebhookConfig | null
 }
 
-/** Owns provider selection; domain/payment state transitions are added in later tasks. */
 export class PaymentService {
   readonly defaultProvider: PaymentProvider
   readonly mockProvider: PaymentProvider

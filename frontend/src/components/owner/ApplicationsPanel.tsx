@@ -14,9 +14,7 @@ import { useAppStore } from '../../store/AppContext';
 const formatDate = (date: string) =>
   new Date(`${date}T00:00:00+07:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' });
 
-// SHEERID (dev/test only) is never named to owners: SheerID's VSA §3.2(e) bars passing its Result to third parties.
 const VIA_LABEL = { EMAIL: 'email kampus', MICROSOFT: 'akun Microsoft kampus', GOOGLE: 'akun Google kampus', KTM: 'KTM', SHEERID: 'verifikasi kampus' } as const;
-/** Program and semester for new applications; old rows only have the free-text occupation. */
 const detail = (a: { program: string | null; semester: number | null; occupation: string | null }) => {
   const parts = [a.program, a.semester ? `Semester ${a.semester}` : null].filter(Boolean);
   return parts.length ? parts.join(' · ') : (a.occupation ?? '');
@@ -48,7 +46,6 @@ export const ApplicationsPanel: React.FC<{ kosId: string }> = ({ kosId }) => {
   const target = confirming ? applications.data?.find((a) => a.id === confirming.applicationId) : undefined;
   const othersForRoom = target ? (applications.data ?? []).filter((a) => a.id !== target.id && a.room.id === target.room.id).length : 0;
 
-  // Focus goes back to the button that opened the dialog; if that row is gone (decided), to the section, then to <main>.
   const returnFocus = (key: string, decided: boolean) => {
     setTimeout(() => {
       const trigger = decided ? null : document.querySelector<HTMLElement>(`[data-app-action="${key}"]`);
@@ -62,7 +59,6 @@ export const ApplicationsPanel: React.FC<{ kosId: string }> = ({ kosId }) => {
     if (confirming) returnFocus(`${confirming.applicationId}:${confirming.decision}`, false);
     setConfirming(null);
   };
-  // Nothing waiting: the dashboard shows one all-clear line instead of an empty section.
   if (applications.isSuccess && count === 0) return null;
 
   return (
@@ -154,7 +150,6 @@ export const ApplicationsPanel: React.FC<{ kosId: string }> = ({ kosId }) => {
         <ul className="od-list">
           {applications.data.map((application) => (
             <li key={application.id} data-testid="owner-application" className="od-row">
-              {/* The name is the profile link; meta and request details read as one line each. */}
               <div className="od-row__main">
                 <button type="button" className="od-person" aria-label={`Lihat profil ${application.applicant.name}`} onClick={() => setProfileFor(application.id)}>
                   {application.applicant.name}

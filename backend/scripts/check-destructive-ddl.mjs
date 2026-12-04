@@ -1,9 +1,3 @@
-// Destructive-DDL gate (spec section 13). Fails CI when a migration.sql ADDED relative to the base ref
-// contains DROP / RENAME / SET NOT NULL / ALTER TYPE, unless the head commit message carries
-// "allow-destructive". Destructive changes ship one tag after the code stops using them.
-//
-// Env: BASE_REF  git ref to diff against (default: merge-base with origin/main, else HEAD~1)
-//      COMMIT_MESSAGE  override for the head commit message (tests)
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -17,13 +11,11 @@ const RULES = [
 ]
 
 function stripComments(sql) {
-  // Replace with same-length blanks of newlines preserved so line numbers survive.
   return sql
     .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
     .replace(/--[^\n]*/g, '')
 }
 
-/** @returns {{line: number, rule: string, text: string}[]} one entry per offending line */
 export function findDestructive(sql) {
   const out = []
   stripComments(sql)
@@ -44,7 +36,6 @@ function resolveBase() {
       git("rev-parse", "--verify", "--quiet", `${given}^{commit}`)
       return given
     } catch {
-      /* unknown ref (e.g. force-pushed before-sha): fall through */
     }
   }
   try {
@@ -57,11 +48,9 @@ function resolveBase() {
 function headMessages() {
   if (process.env.COMMIT_MESSAGE) return process.env.COMMIT_MESSAGE
   let msg = git('log', '-1', '--format=%B', 'HEAD')
-  // On pull_request events HEAD is a synthetic merge commit; the author's commit is its second parent.
   try {
     msg += '\n' + git('log', '-1', '--format=%B', 'HEAD^2')
   } catch {
-    /* not a merge commit */
   }
   return msg
 }

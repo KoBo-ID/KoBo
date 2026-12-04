@@ -18,12 +18,9 @@ const FAQ: { q: string; a: React.ReactNode }[] = [
   { q: 'Apakah data saya aman?', a: <>KoBo belum meminta KTP. Data yang kami simpan dan siapa yang dapat melihatnya dijelaskan di <Link to="/privasi" className="mhs-link">Kebijakan Privasi</Link> (draf).</> },
 ];
 
-/** "Cara kerja untuk mahasiswa" and the student FAQ. Static; no data fetched. */
 export const StudentFaq: React.FC = () => {
   const uid = useId();
   const [open, setOpen] = useState<Set<number>>(() => new Set());
-  // The rail plays once when it scrolls into view: a ball hops from step 1 to step 4, each dot filling as it arrives.
-  // Without IntersectionObserver or with reduced motion the rail stays in its finished state.
   const railRef = useRef<HTMLDivElement>(null);
   const [anim, setAnim] = useState(false);
   const [inView, setInView] = useState(false);

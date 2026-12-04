@@ -1,4 +1,3 @@
-// R3-A4: KTM flow with SheerID-like timing: 3-attempt limit, status extras, reject codes, decision emails, auto-review.
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'

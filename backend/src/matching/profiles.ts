@@ -1,4 +1,3 @@
-// Shared matching-profile helpers: row -> pure-score input, row -> API views, the discover visibility predicate.
 import { ageBand, anchorDistanceKm, matchBand, matchScore, todayWIB } from '@kobo/shared/domain'
 import type { MatchInput } from '@kobo/shared/domain'
 import type { MatchCandidate, MatchScoreView, MyMatchingProfile } from '@kobo/shared/types'
@@ -13,10 +12,8 @@ export const MAX_RADIUS_KM = 15
 export const DAY_MS = 86_400_000
 export const TOUCH_INTERVAL_MS = 3_600_000
 
-/** 'YYYY-MM-DD' of a @db.Date value (stored as UTC midnight). */
 export const dayString = (d: Date): string => d.toISOString().slice(0, 10)
 
-/** The pure-score input of a stored profile. */
 export function toMatchInput(p: MatchingProfile): MatchInput {
   return {
     gender: p.gender,
@@ -41,12 +38,6 @@ export function toMatchInput(p: MatchingProfile): MatchInput {
   }
 }
 
-/**
- * The visibility predicate: who may appear in someone else's discover (and be the target of a new request).
- * Active, not paused, not hidden by reports, seen within 30 days, move-in not past, and a currently verified student.
- * Demo profiles are visible only to demo viewers; when demo isolation is on, a demo viewer sees demo profiles and
- * accountless showcase seed profiles, otherwise any verified student.
- */
 export function visibleWhere(now: Date, viewerIsDemo: boolean): Prisma.MatchingProfileWhereInput {
   const verified: Prisma.UserWhereInput = {
     AND: [{ campusEmailVerifiedAt: { not: null } }, { OR: [{ campusVerifiedUntil: null }, { campusVerifiedUntil: { gt: now } }] }],
@@ -66,17 +57,14 @@ export function visibleWhere(now: Date, viewerIsDemo: boolean): Prisma.MatchingP
   }
 }
 
-/** Bumps lastActiveAt at most once per hour (stale-profile rule). */
 export async function touchActive(db: Db, userId: string, now = new Date()): Promise<void> {
   await db.matchingProfile.updateMany({ where: { userId, lastActiveAt: { lt: new Date(now.getTime() - TOUCH_INTERVAL_MS) } }, data: { lastActiveAt: now } })
 }
 
-/** S1: a profile younger than 24 hours can receive requests but not send them. */
 export const canSendRequests = (p: Pick<MatchingProfile, 'createdAt'>, now = new Date()): boolean => now.getTime() - p.createdAt.getTime() >= DAY_MS
 
 export const defaultKosType = (gender: MatchingProfile['gender']): MatchingProfile['kosType'] => (gender === 'LAKI_LAKI' ? 'PUTRA' : 'PUTRI')
 
-/** 0..100: share of the optional fields that differ from their defaults. */
 export function completeness(p: MatchingProfile): number {
   const checks = [
     p.intro.length > 0,
@@ -148,7 +136,6 @@ export interface Relation {
 }
 export const NO_RELATION: Relation = { relation: 'NONE', requestId: null, connectionId: null }
 
-/** The other side as the viewer may see it: profileId only, an age band, a rounded distance, no contact or exact data. */
 export function toCandidate(mine: MatchingProfile, other: MatchingProfile, campusNames: Map<string, string>, now: Date, rel: Relation = NO_RELATION): MatchCandidate {
   return {
     profileId: other.id,

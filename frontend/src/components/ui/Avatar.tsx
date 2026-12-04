@@ -7,7 +7,6 @@ interface AvatarProps {
   style?: React.CSSProperties;
 }
 
-/** Photo when there is one (and it loads), otherwise the first letter of the name on the brand tint. */
 export const Avatar: React.FC<AvatarProps> = ({ src, name, size, style }) => {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const base: React.CSSProperties = { width: `${size}px`, height: `${size}px`, borderRadius: '50%', flexShrink: 0, ...style };

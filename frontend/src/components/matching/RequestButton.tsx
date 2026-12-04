@@ -11,13 +11,6 @@ import '../../styles/matching.css';
 
 const MAX = 300;
 
-/**
- * Sends (or reflects the state of) a roommate request to one candidate.
- * Prop: `candidate` is a `MatchCandidate` from discover or detail; its `relation` decides what shows:
- * NONE -> "Ajak jadi teman sekamar" opens an inline composer (optional intro up to 300 characters with a live counter, contact info
- * refused client-side) and shows the server's refusal inline (cooldown, caps, 24 h rule); REQUEST_SENT -> status plus "Batalkan";
- * REQUEST_RECEIVED -> link to Permintaan; CONNECTED -> link to the chat. Refreshes all matching queries after a change.
- */
 export const RequestButton: React.FC<{ candidate: MatchCandidate }> = ({ candidate }) => {
   const trpc = useTRPC();
   const profile = useMatchingProfile();

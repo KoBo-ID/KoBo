@@ -2,18 +2,12 @@ import type { KosDetail } from '../../../backend/src/trpc/router';
 import type { Kos, Review } from '../types';
 import { kosCardToKos, walkMinutes } from './kosCard';
 
-/** "Maret 2024" from an ISO timestamp (UTC, so the label does not depend on the viewer's timezone). */
 export const formatMonthYear = (iso: string) =>
   new Date(iso).toLocaleDateString('id-ID', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
-/** "14 Agustus 2026" */
 export const formatLongDate = (iso: string) =>
   new Date(iso).toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' });
 
-/**
- * Adapts `kos.detail` to the legacy `Kos` shape that RoomPicker, StickyBookingSidebar, PoiRadar, RulesAccordion,
- * AmenitiesSection and VisitModal still take. Owner phone/avatar may be absent on the server; they become ''.
- */
 export function kosDetailToKos(d: KosDetail): Kos {
   const base = kosCardToKos(d);
   return {
@@ -68,7 +62,6 @@ export function kosDetailToKos(d: KosDetail): Kos {
   };
 }
 
-/** Server reviews in the legacy `Review` shape ReviewsSection renders. */
 export function reviewsToLegacy(d: KosDetail): Review[] {
   return d.reviews.map((r) => ({
     id: r.id,
@@ -77,7 +70,6 @@ export function reviewsToLegacy(d: KosDetail): Review[] {
     authorCampus: r.authorCampus ?? 'Penyewa KoBo',
     authorAvatar: r.authorAvatar ?? '',
     ratingOverall: r.rating,
-    // Per-review sub-ratings are not rendered; the section shows the kos-level means from `d.subRatings`.
     subRatings: { cleanliness: 0, wifi: 0, owner: 0, quietness: 0 },
     date: formatLongDate(r.createdAt),
     comment: r.comment,

@@ -19,7 +19,6 @@ describe('featured campuses', () => {
       expect(branch).toBeDefined()
       expect(group).toBeDefined()
       expect(TRUSTED_CAMPUS_IDS).toContain(id)
-      // Chip labels are short on purpose (e.g. "BINUS Syahdan"), so only require the group's short name.
       expect(label.startsWith(group!.shortName)).toBe(true)
     }
   })

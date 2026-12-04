@@ -16,7 +16,6 @@ import {
 } from './matching.ts'
 
 const ANGGREK = { lat: -6.2017, lng: 106.7826 }
-/** One degree of latitude in km, close enough: the tests assert on the rounded result. */
 const KM_PER_DEG = 111.195
 
 const bebas = { sleep: 'BEBAS', tidiness: 'BEBAS', smoking: 'BEBAS', guests: 'BEBAS', noise: 'BEBAS', social: 'BEBAS', study: 'BEBAS', ac: 'BEBAS', expenses: 'BEBAS' } as const
@@ -140,10 +139,6 @@ describe('gender and room', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// Property tests
-// ---------------------------------------------------------------------------
-
 const arbBudget = fc.tuple(fc.integer({ min: 5, max: 30 }), fc.integer({ min: 0, max: 20 })).map(([lo, span]) => ({ budgetMin: lo * 100_000, budgetMax: (lo + span) * 100_000 }))
 const arbDay = fc.integer({ min: 0, max: 200 }).map((n) => new Date(Date.UTC(2026, 0, 1 + n)).toISOString().slice(0, 10))
 const arbInput: fc.Arbitrary<MatchInput> = fc
@@ -210,10 +205,8 @@ describe('matchScore properties', () => {
     )
   })
   it('widening a range that already contains the other never raises the budget part', () => {
-    // Widening only inside the overlap can raise the Jaccard (A 0-10 vs B 5-20, widen B to 2-20), so the property is stated for the cases where overlap stays put.
     fc.assert(
       fc.property(arbBudget, arbBudget, fc.integer({ min: 0, max: 10 }), fc.integer({ min: 0, max: 10 }), (a, b, left, right) => {
-        // B inside A: any widening of A keeps the overlap at |B| and grows the union.
         const inner = { budgetMin: Math.max(a.budgetMin, Math.min(a.budgetMax, b.budgetMin)), budgetMax: Math.min(a.budgetMax, Math.max(a.budgetMin, b.budgetMax)) }
         const wide = { budgetMin: a.budgetMin - left * 100_000, budgetMax: a.budgetMax + right * 100_000 }
         expect(budgetFraction(wide, inner)).toBeLessThanOrEqual(budgetFraction(a, inner) + 1e-12)

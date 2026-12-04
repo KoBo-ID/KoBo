@@ -1,7 +1,5 @@
 import { test, expect } from './safe-fixtures'
 
-// The catalogue is not loaded in the e2e database, so the two region procedures are answered here; kos.search is the real
-// server and must receive the region code, never a point.
 const BANTEN = { code: '36', level: 1, name: 'Banten', kind: 'provinsi', parentCode: null, lat: -6.45, lng: 106.1, path: 'Banten' }
 const OUTLINE = {
   code: '36',
@@ -25,7 +23,6 @@ test('searching a province filters by its region code and outlines it, with no r
   await expect(page.getByText('kos di Banten')).toBeVisible()
   await expect(page.getByText(/dalam radius/)).toHaveCount(0)
 
-  // Outline drawn (one interactive-less path), and no dashed radius circle.
   await expect(page.locator('.leaflet-overlay-pane path')).toHaveCount(1)
   await expect(page.locator('.leaflet-overlay-pane path[stroke-dasharray]')).toHaveCount(0)
 

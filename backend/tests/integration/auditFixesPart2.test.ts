@@ -120,7 +120,6 @@ describe('[SIM-027] waitlist aheadOffer', () => {
     expect(Object.keys(st.mine!.aheadOffer!)).toEqual(['expiresAt'])
     const mine = await q.b.waitlist.mine()
     expect(mine.find((e) => e.id === q.eb.id)?.aheadOffer?.expiresAt).toBe(offered.offerExpiresAt!.toISOString())
-    // The offeree's own entry has no aheadOffer.
     expect((await q.a.waitlist.mine()).find((e) => e.id === q.ea.id)?.aheadOffer).toBeNull()
 
     await prisma.waitlistEntry.update({ where: { id: q.ea.id }, data: { offerExpiresAt: new Date(Date.now() - 60_000) } })

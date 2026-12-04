@@ -9,18 +9,16 @@ const readDismissed = () => {
   try { return sessionStorage.getItem(KEY) === '1'; } catch { return false; }
 };
 
-/** Thin banner for signed-in, non-owner, non-demo, unverified students. Dismissal lasts the browser session. */
 export const VerifyBanner: React.FC = () => {
   const { me } = useSession();
   const needs = useNeedsVerification();
   const { pathname } = useLocation();
   const [dismissed, setDismissed] = useState(readDismissed);
-  // The profile page already is the verification form, and /masuk is a form of its own.
   if (!needs || dismissed || pathname.startsWith('/profile') || pathname.startsWith('/masuk')) return null;
   const pending = me?.studentVerification.state === 'PENDING';
   const rejected = me?.studentVerification.state === 'REJECTED';
   const dismiss = () => {
-    try { sessionStorage.setItem(KEY, '1'); } catch { /* storage unavailable */ }
+    try { sessionStorage.setItem(KEY, '1'); } catch {  }
     setDismissed(true);
   };
   return (

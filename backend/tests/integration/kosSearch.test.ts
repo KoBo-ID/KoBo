@@ -63,7 +63,7 @@ describe('kos.search', () => {
     expect(near.length).toBeGreaterThan(0)
     for (const k of near) expect(k.distanceMeters!).toBeLessThanOrEqual(5000)
     const all = await caller.kos.search({})
-    expect(near.length).toBeLessThan(all.length) // the Depok / Bandung kos fall outside
+    expect(near.length).toBeLessThan(all.length)
     const far = await caller.kos.search(BANDUNG)
     expect(far.every((k) => k.city === 'Bandung')).toBe(true)
     expect(await caller.kos.search({ lat: 0, lng: 0 })).toEqual([])
@@ -86,7 +86,6 @@ describe('kos.search', () => {
     expect(res.every((k) => k.priceMonthlyStart! <= cap)).toBe(true)
     expect(res.length).toBe(all.filter((k) => k.priceMonthlyStart! <= cap).length)
 
-    // A kos above the slider range must still show at the default.
     const target = all[0]
     await prisma.room.updateMany({ where: { kosId: target.id }, data: { priceMonthly: PRICE_MAX + 500_000 } })
     expect((await caller.kos.search({})).map((k) => k.id)).toContain(target.id)

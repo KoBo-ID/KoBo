@@ -1,9 +1,3 @@
-// Dev tool, NOT CI: timing of the catalogue queries against a database loaded with a large catalogue (scratch database only).
-//
-//   DATABASE_URL=postgresql://...scratch... npm run catalog:perf -w backend
-//
-// Prints p50/p95 over 200 calls each for placesNear, regionLookup (distinct points, cache cold), campus.search and kos.search by regionCode,
-// and the process memory after the run. Refuses to run against a database that looks like the app's (name contains "kobo" but not "scratch").
 import '../src/env.ts'
 import { createPrisma } from '../src/db/client.ts'
 import { requireEnv } from '../src/env.ts'
@@ -34,7 +28,6 @@ async function time<T>(label: string, make: (i: number) => Promise<T>): Promise<
   console.log(label.padEnd(34), JSON.stringify(stats(ms)))
 }
 const rnd = (a: number, b: number) => a + Math.random() * (b - a)
-// Dense box (Jabodetabek) for the places and region lookups.
 const dense = () => ({ lat: rnd(-6.45, -5.95), lng: rnd(106.5, 107.2) })
 
 try {

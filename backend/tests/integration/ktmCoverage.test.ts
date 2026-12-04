@@ -1,4 +1,3 @@
-// C-08: KTM WebP confirm, ktmPresign rate limit, APPROVED retention, deleted-document review, students:review CLI.
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'

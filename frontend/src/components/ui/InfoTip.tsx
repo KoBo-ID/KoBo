@@ -3,16 +3,10 @@ import { Info } from 'lucide-react';
 import { Popover } from './Popover';
 
 interface InfoTipProps {
-  /** The field the tip explains; becomes the button's accessible name ("Info: Potongan diskon mahasiswa"). */
   label: string;
   children: React.ReactNode;
 }
 
-/**
- * The (i) next to a field label. Opens on tap, click or Enter, closes with Escape or an outside press, and works without
- * hover, so it is not a touch dead end. Keep the text to one or two sentences; anything needed to finish the form belongs
- * in the field's visible hint instead.
- */
 export const InfoTip: React.FC<InfoTipProps> = ({ label, children }) => (
   <Popover
     role="dialog"

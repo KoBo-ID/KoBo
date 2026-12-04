@@ -11,10 +11,6 @@ import { formatVisitDate, useOwnerVisits, VISIT_SLOT_LABEL } from '../../lib/vis
 
 const STATUS_LABEL = { SCHEDULED: 'Terjadwal', COMPLETED: 'Selesai', CANCELLED: 'Dibatalkan' } as const;
 
-/**
- * Survey visits with "Tandai selesai" (owner.visit.complete). Only scheduled visits stay active; completed and
- * cancelled ones move to a collapsed "Riwayat" (count only until expanded).
- */
 export const VisitsPanel: React.FC<{ kosId: string }> = ({ kosId }) => {
   const trpc = useTRPC();
   const qc = useQueryClient();
@@ -34,7 +30,6 @@ export const VisitsPanel: React.FC<{ kosId: string }> = ({ kosId }) => {
   const rows = all.filter((v) => v.status === 'SCHEDULED');
   const history = all.filter((v) => v.status !== 'SCHEDULED');
 
-  // Nothing scheduled and no history: no section at all (errors still show).
   if (rows.length === 0 && history.length === 0 && !visits.isError && !complete.isError) return null;
 
   return (
@@ -49,8 +44,6 @@ export const VisitsPanel: React.FC<{ kosId: string }> = ({ kosId }) => {
       {rows.length > 0 && (
         <ul className="od-list">
           {rows.map((v) => {
-            // Same urgency language as "Telat N hari": a survey today is bold, one whose day passed without
-            // being marked done is flagged in the overdue colour.
             const daysPast = diffDays(v.date, today);
             return (
               <li key={v.id} data-testid="owner-visit" className="od-row">

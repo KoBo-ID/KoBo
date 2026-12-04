@@ -11,7 +11,6 @@ const DAY = 24 * 3600_000
 
 type Kind = 'active' | 'ended-paid' | 'ended-unpaid' | 'pending-live' | 'pending-expired'
 
-/** A tenancy for `userId` in a fresh vacant room, in the requested lifecycle state. */
 async function tenancyFor(userId: string, kind: Kind, nth = 0) {
   const room = await vacantRoom(nth)
   const now = Date.now()
@@ -109,7 +108,6 @@ describe('review.create', () => {
     const r2 = await callerFor(DEMO_STUDENT_ID).review.create(input(b.tenancy.id))
     expect((await prisma.review.findUniqueOrThrow({ where: { id: r2.id } })).verifiedStudent).toBe(true)
 
-    // Losing verification later does not rewrite history.
     await prisma.user.update({ where: { id: DEMO_STUDENT_ID }, data: { campusEmailVerifiedAt: null } })
     expect((await prisma.review.findUniqueOrThrow({ where: { id: r2.id } })).verifiedStudent).toBe(true)
   })

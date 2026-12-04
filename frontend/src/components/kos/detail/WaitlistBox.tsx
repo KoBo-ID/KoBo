@@ -10,7 +10,6 @@ import { aheadOfferNotice, formatTimeLeft, roomTypeLabel, useNow, useWaitlistAct
 import { formatRupiah } from '../../../lib/format';
 const ANY = '__any__';
 
-/** "Anda di antrean #3" card with the way out. */
 export const QueuedCard: React.FC<{ entry: MyWaitlistEntry }> = ({ entry }) => {
   const { leave, busy } = useWaitlistActions();
   const aheadNotice = aheadOfferNotice(entry);
@@ -40,7 +39,6 @@ export const QueuedCard: React.FC<{ entry: MyWaitlistEntry }> = ({ entry }) => {
   );
 };
 
-/** "Kamar 105 ditawarkan untuk Anda" banner with a live countdown. */
 export const OfferBanner: React.FC<{ entry: MyWaitlistEntry; onBook: (roomId: string) => void }> = ({ entry, onBook }) => {
   const { decline, busy } = useWaitlistActions();
   const now = useNow();
@@ -101,13 +99,10 @@ export const OfferBanner: React.FC<{ entry: MyWaitlistEntry; onBook: (roomId: st
 interface JoinCardProps {
   kosId: string;
   status: WaitlistStatusResult;
-  /** The type to preselect (null = any). */
   initialType: string | null;
-  /** Shown when the kos is not full: the student came here from a full type. */
   onBack?: () => void;
 }
 
-/** "Kamar Penuh": type select and the join button. Signed-out visitors get the auth modal first. */
 export const JoinCard: React.FC<JoinCardProps> = ({ kosId, status, initialType, onBack }) => {
   const { me } = useSession();
   const { openAuthModal } = useAppStore();

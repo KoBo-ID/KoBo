@@ -1,5 +1,3 @@
-// X-01 guard: production runs backend/src with Node's strip-only type stripping (no tsx).
-// TS-only syntax (parameter properties, enums, namespaces) crashes the server at import.
 import { execFileSync } from 'node:child_process'
 import { readdirSync, readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
@@ -9,7 +7,6 @@ import { describe, expect, it } from 'vitest'
 
 const backendDir = fileURLToPath(new URL('../..', import.meta.url))
 const srcDir = join(backendDir, 'src')
-// The production image runs the operator CLIs with plain node too (E-05), so scripts/ must be strip-only clean as well.
 const scriptsDir = join(backendDir, 'scripts')
 
 function sourceFiles(dir: string): string[] {

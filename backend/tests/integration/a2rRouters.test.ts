@@ -7,7 +7,6 @@ import { isDuplicatePendingError } from '../../src/trpc/application.ts'
 import { approveApplication, caller, callerFor, DEMO_STUDENT_ID, newStudent, prisma } from '../helpers.ts'
 import { err, makeKos, occupy, startIn } from './gap-helpers.ts'
 
-// Only Date is faked: faking timers would hang pg.
 const at = (iso: string) => vi.setSystemTime(new Date(iso))
 
 beforeEach(async () => {

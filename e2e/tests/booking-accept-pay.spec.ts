@@ -18,10 +18,6 @@ import {
   xendit,
 } from './seams'
 
-// Full unbroken multi-actor E2E journeys across the real user workflow:
-//   Kos Detail -> Ajukan Sewa (/checkout) -> Pemilik Kos Accepts (/owner/dashboard) -> Student Pays (Xendit) -> Active Tenancy & Kuitansi
-// Every test constructs an isolated owner, kos, rooms, and student(s) in separate BrowserContexts so parallel workers never collide.
-
 test.skip(!!process.env.BASE_URL, 'needs the e2e hooks and database, which only the local e2e server provides')
 
 const PASSWORD = 'Sandi-rahasia-123'
@@ -38,8 +34,8 @@ test('full workflow: kos detail -> ajukan sewa -> owner accepts -> Xendit checko
   const RENT = 1_500_000
   const DISCOUNT = 100_000
   const APP_FEE = 25_000
-  const FIRST_INVOICE = RENT + APP_FEE - DISCOUNT // 1.425.000
-  const LEASE_TOTAL = FIRST_INVOICE + 2 * RENT // 4.425.000 (3 months)
+  const FIRST_INVOICE = RENT + APP_FEE - DISCOUNT
+  const LEASE_TOTAL = FIRST_INVOICE + 2 * RENT
 
   const owner = await newOwnerWorld(browser, { label: 'e2e-full-own', rooms: 2, price: RENT, discount: DISCOUNT })
   const student = await newStudent(browser, { label: 'e2e-full-stu', campus: true })
@@ -60,8 +56,6 @@ test('full workflow: kos detail -> ajukan sewa -> owner accepts -> Xendit checko
       await expect(student.page.locator('.room-picker__option')).toContainText('2 dari 2 kamar tersedia')
 
       await student.page.getByRole('group', { name: 'Durasi sewa' }).getByRole('button', { name: '3 Bulan' }).click()
-      // Wait for async campus.myDiscountStatus to settle before asserting the discounted total.
-      // Audit 2026-11-24: the signed-in eligible price now also reads "Harga Anda: Rp ... (Diskon Kampus Mitra)", so name the line.
       await expect(student.page.getByTestId('sidebar-price-eligible')).toContainText('Diskon Kampus Mitra')
       await expect.poll(async () => digits(await student.page.getByTestId('sidebar-lease-total').textContent())).toBe(LEASE_TOTAL)
 
@@ -91,7 +85,6 @@ test('full workflow: kos detail -> ajukan sewa -> owner accepts -> Xendit checko
       await expect(appCard).toContainText('Menunggu Pemilik')
       await expect(appCard).toContainText(`Kamar ${room.roomNumber}`)
 
-      // Application must create zero money or hold records.
       expect(await sql('SELECT id FROM "Tenancy" WHERE "roomId" = $1', [room.id])).toHaveLength(0)
       expect(await sql('SELECT i.id FROM "Invoice" i JOIN "Tenancy" t ON t.id = i."tenancyId" WHERE t."roomId" = $1', [room.id])).toHaveLength(0)
     })
@@ -120,7 +113,6 @@ test('full workflow: kos detail -> ajukan sewa -> owner accepts -> Xendit checko
       await expect(r.getByText('Dipesan', { exact: true })).toBeVisible()
       await expect(r.getByTestId('payment-label')).toHaveCount(0)
 
-      // Verify atomic DB obligation: 1 PENDING tenancy (~24h), 1 UNPAID invoice snapshot, 0 payments.
       const [t] = await sql<{ id: string; status: string; agreedMonthlyRent: number; hours: number }>(
         `SELECT id, status, "agreedMonthlyRent", extract(epoch FROM ("expiresAt" - now())) / 3600 AS hours
            FROM "Tenancy" WHERE "roomId" = $1`,
@@ -149,7 +141,6 @@ test('full workflow: kos detail -> ajukan sewa -> owner accepts -> Xendit checko
     })
 
     await test.step('4. Owner hikes room rent mid-hold; student starts Xendit checkout -> owner sees AWAITING_ONLINE lockout', async () => {
-      // Hike live room price before settlement to prove Months 2 & 3 use the agreedMonthlyRent snapshot.
       await trpcPost(owner.ctx, 'owner.room.update', {
         kosId: owner.kosId,
         roomId: room.id,
@@ -178,17 +169,15 @@ test('full workflow: kos detail -> ajukan sewa -> owner accepts -> Xendit checko
       expect(attempt).toMatchObject({ provider: 'XENDIT', status: 'PENDING', amount: FIRST_INVOICE })
       paymentId = attempt.id
 
-      // Explicit reload on owner board (board polls every 45s) -> manual payment must be locked while online attempt is live.
       await owner.page.reload()
       const r = boardRow(owner.page, room.roomNumber)
       await expect(r.getByTestId('payment-label')).toHaveText('Penyewa sedang membayar online')
       await expect(owner.page.getByRole('button', { name: `Tandai Lunas Kamar ${room.roomNumber}` })).toBeDisabled()
 
-      // Student returns with ?result=success -> client MUST wait and NOT claim payment before webhook.
       await student.page.getByRole('link', { name: 'Bayar (simulasi)' }).click()
       await student.page.waitForURL(/\/my-kos\?payment=.*&result=success/)
       await expect(invoiceRow(student.page, 1).getByRole('status')).toHaveText('Memeriksa status secara otomatis…')
-      await expect(invoiceRow(student.page, 1)).toContainText('Menunggu konfirmasi') // SIM-016: replaces "Belum dibayar" while the returned payment is awaited
+      await expect(invoiceRow(student.page, 1)).toContainText('Menunggu konfirmasi')
       await expect(invoiceRow(student.page, 1)).not.toContainText('Lunas')
     })
 
@@ -197,14 +186,12 @@ test('full workflow: kos detail -> ajukan sewa -> owner accepts -> Xendit checko
       const firstDelivery = await webhook(student.page.request, payload)
       expect(firstDelivery).toEqual({ status: 200, json: { ok: true, result: 'SETTLED' } })
 
-      // Identical redelivery is deduped by fingerprint; a newer timestamp hits settlement's DUPLICATE guard.
       const dupFingerprint = await webhook(student.page.request, payload)
       expect(dupFingerprint).toEqual({ status: 200, json: { ok: true, result: 'DUPLICATE_DELIVERY' } })
       const newerPayload = { ...payload, data: { ...payload.data, updated: new Date(Date.now() + 60_000).toISOString() } }
       const dupSettle = await webhook(student.page.request, newerPayload)
       expect(dupSettle).toEqual({ status: 200, json: { ok: true, result: 'DUPLICATE' } })
 
-      // No page.reload(): InvoicePaymentActions polls payment.status every 3s, refreshes booking.mine, and clears query params.
       const card = student.page.getByTestId('tenancy-card').filter({ hasText: owner.kosName })
       await expect(card).toHaveAttribute('data-status', 'ACTIVE', { timeout: 15_000 })
       await expect(student.page).toHaveURL(/\/my-kos$/)
@@ -215,7 +202,6 @@ test('full workflow: kos detail -> ajukan sewa -> owner accepts -> Xendit checko
       await expect(invoiceRow(student.page, 1).getByRole('button', { name: /Bayar Sekarang|Lanjutkan Pembayaran|Periksa Status/ })).toHaveCount(0)
       await expect(invoiceRow(student.page, 1).getByRole('link', { name: RECEIPT_NO })).toBeVisible()
 
-      // Months 2 & 3 must reflect the locked Rp 1.500.000 rent (NOT the Rp 2.100.000 hike) with no fee/discount.
       await expect(invoiceRow(student.page, 2)).toContainText('1.500.000')
       await expect(invoiceRow(student.page, 2)).toContainText('Belum dibayar')
       await expect(invoiceRow(student.page, 3)).toContainText('1.500.000')
@@ -224,13 +210,11 @@ test('full workflow: kos detail -> ajukan sewa -> owner accepts -> Xendit checko
     })
 
     await test.step('6. Owner board, dual-side Kuitansi, email outbox, and kos detail availability all match', async () => {
-      // Owner board reflects verified Xendit settlement.
       await owner.page.reload()
       const r = boardRow(owner.page, room.roomNumber)
       await expect(r.getByText('Lunas', { exact: true })).toBeVisible()
       await expect(r.getByTestId('payment-label')).toHaveText('Pembayaran terverifikasi')
 
-      // Student opens Kuitansi.
       await student.page.getByRole('link', { name: 'Lihat Kuitansi Resmi' }).click()
       await expect(student.page.getByTestId('kuitansi-no')).toHaveText(RECEIPT_NO)
       const receiptNo = (await student.page.getByTestId('kuitansi-no').textContent())!
@@ -239,14 +223,12 @@ test('full workflow: kos detail -> ajukan sewa -> owner accepts -> Xendit checko
       await expect(student.page.getByRole('term').filter({ hasText: 'Diskon Kampus Mitra' })).toBeVisible()
       await expect(student.page.getByRole('link', { name: 'Kembali ke Kos Saya' })).toHaveAttribute('href', '/my-kos')
 
-      // Owner opens the exact same Kuitansi from the board.
       await r.getByRole('link', { name: `Lihat kuitansi Kamar ${room.roomNumber}` }).click()
       await expect(owner.page.getByTestId('kuitansi-no')).toHaveText(receiptNo)
       await expect(owner.page.getByText('LUNAS', { exact: true })).toBeVisible()
       await expect(owner.page.getByText('Pembayaran online terverifikasi (Xendit)')).toBeVisible()
       await expect(owner.page.getByRole('link', { name: 'Kembali ke Papan Okupansi' })).toHaveAttribute('href', '/owner/dashboard')
 
-      // Both settlement emails exist in EmailOutbox (status agnostic so the 15s outbox worker never races this check).
       await expect
         .poll(async () => (await sql('SELECT id FROM "EmailOutbox" WHERE "to" = $1 AND template = $2', [student.email, 'payment-received'])).length)
         .toBe(1)
@@ -254,7 +236,6 @@ test('full workflow: kos detail -> ajukan sewa -> owner accepts -> Xendit checko
         .poll(async () => (await sql('SELECT id FROM "EmailOutbox" WHERE "to" = $1 AND template = $2', [owner.email, 'payment-received-owner'])).length)
         .toBe(1)
 
-      // Public kos detail reflects the occupied room (2 -> 1 vacant).
       await student.page.goto(`/kos/${owner.kosId}`)
       await expect(student.page.locator('.room-picker__option')).toContainText('1 dari 2 kamar tersedia')
     })
@@ -294,7 +275,6 @@ test('full workflow recovery: signed-out visitor -> sign-in redirect -> apply ->
       await form.getByLabel('Kata Sandi', { exact: true }).fill(PASSWORD)
       await form.getByRole('button', { name: 'Masuk ke Akun' }).click()
 
-      // Redirects back to the exact checkout URL with the selected room intact.
       await expect(visitor.page).toHaveURL(new RegExp(`/checkout/${owner.kosId}\\?room=${room.id}`))
       await expect(visitor.page.getByText(account.email)).toBeVisible()
 
@@ -326,7 +306,6 @@ test('full workflow recovery: signed-out visitor -> sign-in redirect -> apply ->
       const attempt = await latestPayment(invoiceId)
       paymentId = attempt.id
 
-      // Cancel returns to /my-kos?payment=...&result=cancel -> clears URL & shows Lanjutkan Pembayaran immediately with no lockout.
       await visitor.page.getByRole('link', { name: 'Batalkan' }).click()
       await expect(visitor.page).toHaveURL(/\/my-kos$/)
       await expect(visitor.page.getByText(/Pembayaran dibatalkan/)).toBeVisible()
@@ -344,22 +323,18 @@ test('full workflow recovery: signed-out visitor -> sign-in redirect -> apply ->
       await visitor.page.getByRole('link', { name: 'Bayar (simulasi)' }).click()
       await visitor.page.waitForURL(/\/my-kos\?payment=.*&result=success/)
       await expect(invoiceRow(visitor.page, 1).getByRole('status')).toHaveText('Memeriksa status secara otomatis…')
-      // Audit 2026-11-24 (SIM-016): while waiting for a returned payment the row status reads "Menunggu konfirmasi", not "Belum dibayar".
       await expect(invoiceRow(visitor.page, 1)).toContainText('Menunggu konfirmasi')
       await expect(invoiceRow(visitor.page, 1)).not.toContainText('Belum dibayar')
 
-      // No webhook is sent: simulate provider COMPLETED + age past 10m grace period + background sweep tick.
       await xendit.session(visitor.page, paymentId, 'COMPLETED')
       await ageAttempt(paymentId, 11)
       await tick(visitor.page, 'sweep')
 
-      // Live 3s poll transitions UI automatically to ACTIVE + Lunas without manual reload.
       const card = visitor.page.getByTestId('tenancy-card').filter({ hasText: owner.kosName })
       await expect(card).toHaveAttribute('data-status', 'ACTIVE', { timeout: 15_000 })
       await expect(invoiceRow(visitor.page, 1)).toContainText('Lunas')
       await expect(visitor.page).toHaveURL(/\/my-kos$/)
 
-      // Owner board shows Lunas + verified, and the kos detail now shows 0 vacant + waitlist join card.
       await owner.page.goto(`/owner/dashboard?kos=${owner.kosId}`)
       const r = boardRow(owner.page, room.roomNumber)
       await expect(r.getByText('Lunas', { exact: true })).toBeVisible()

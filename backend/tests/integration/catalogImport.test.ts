@@ -181,7 +181,7 @@ describe('importCampuses', () => {
       expect(after.emailDomains).toEqual(seeded.emailDomains)
       expect(after.lat).toBe(seeded.lat)
       expect(after.wikidataId).toBe('Q99')
-      expect(after.derivedFromOsm).toBe(false) // a seeded KoBo row stays KoBo's even when an OSM id is attached
+      expect(after.derivedFromOsm).toBe(false)
       expect(after.gateLat).toBeCloseTo(seeded.lat + 0.001, 6)
     } finally {
       await prisma.campus.update({ where: { id: seeded.id }, data: { dataVersion: null, wikidataId: null, gateLat: null, gateLng: null, coordMethod: null, osmId: null, kind: null, aliases: [] } })

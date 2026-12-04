@@ -21,7 +21,6 @@ const CORE = {
   smoking: 'TIDAK_MEROKOK_TOLERAN' as const,
 }
 
-// canSendRequests is on the runtime view (S1) but not yet on the shared MyMatchingProfile type.
 const can = (p: unknown) => (p as { canSendRequests: boolean }).canSendRequests
 
 async function student(over: { isDemo?: boolean } = {}) {

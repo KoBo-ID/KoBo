@@ -1,7 +1,6 @@
 import { test, expect } from './fixtures'
 import { ownIp } from './accounts'
 
-// Every UI sign-in goes through better-auth's per-IP limiter; without its own address each test would share one bucket.
 test.beforeEach(({ page }) => ownIp(page))
 
 test('demo owner button signs in and lands on the owner dashboard @postdeploy', async ({ page }) => {
@@ -23,12 +22,10 @@ test('demo student signs in, sees their account in the navbar, and can sign out'
 
   await page.getByRole('button', { name: 'Menu Pengguna' }).click()
   await expect(page.getByText('Dimas Pratama', { exact: true })).toBeVisible()
-  // Scoped to the account header in the menu: other copy on the page also says "Mahasiswa terverifikasi".
   await expect(page.getByText('Dimas Pratama', { exact: true }).locator('xpath=..').getByText('Mahasiswa Terverifikasi')).toBeVisible()
   await page.getByRole('button', { name: 'Keluar' }).click()
   await expect(page.getByRole('button', { name: 'Masuk', exact: true })).toBeVisible()
 
-  // The session is really gone server-side: a reload stays signed out.
   await page.reload()
   await expect(page.getByRole('button', { name: 'Masuk', exact: true })).toBeVisible()
 })
@@ -51,7 +48,6 @@ test('demo Teman Sekamar pair buttons sign into Nadia and Clara pre-connected ch
   await expect(pageB).toHaveURL(/\/teman-sekamar\/pesan\/match-conn-demo-teman$/)
   await expect(pageB.getByRole('heading', { level: 2, name: 'Nadia' })).toBeVisible()
 
-  // Both see the seeded shared shortlist and can open Cari kos bersama.
   await pageA.getByRole('link', { name: 'Cari kos bersama' }).click()
   await expect(pageA).toHaveURL(/\/teman-sekamar\/kos\/match-conn-demo-teman$/)
   await expect(pageA.getByText('Kost Cempaka Anggrek Premium').first()).toBeVisible()
@@ -88,7 +84,6 @@ test('wrong password shows an inline Indonesian error', async ({ page, problems 
   await dialog.getByLabel('Kata Sandi', { exact: true }).fill('salah-salah-1')
   await dialog.getByRole('button', { name: 'Masuk ke Akun' }).click()
   await expect(dialog.getByRole('alert')).toContainText('Email atau kata sandi salah')
-  // The browser logs the 401 as a console error; it is the expected outcome here, so drain it.
   expect(problems.filter((p) => p.includes('401'))).toHaveLength(1)
   problems.splice(0)
 })

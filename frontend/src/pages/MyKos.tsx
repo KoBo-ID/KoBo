@@ -36,7 +36,6 @@ const ListSkeleton: React.FC<{ label: string; rows?: number }> = ({ label, rows 
   </div>
 );
 
-/** 'YYYY-MM-DD' (a WIB calendar day) as "5 Oktober 2026". */
 const formatDate = (d: string) =>
   new Date(`${d}T00:00:00+07:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' });
 
@@ -45,7 +44,6 @@ const formatEndedWIB = (iso: string) =>
 
 const formatExpiryWIB = (iso: string) => formatDateTimeWIB(iso);
 
-/** True once the lease end day (a WIB calendar day) has arrived. */
 const leaseOver = (d: string) => d <= todayWIB(new Date());
 
 type Tone = 'paid' | 'due' | 'overdue' | 'muted' | 'primary';
@@ -58,7 +56,6 @@ const TENANCY_BADGE: Record<string, { label: string; tone: Tone }> = {
   vacant: { label: 'Selesai', tone: 'muted' },
 };
 
-/** A tenancy that is over, by why (A-011). A normal move-out keeps the plain "Selesai". */
 const END_BADGE: Record<NonNullable<MyTenancy['endCause']>, { label: string; tone: Tone }> = {
   HOLD_LAPSED: { label: 'Masa Tahan Berakhir', tone: 'muted' },
   CANCELLED_BY_OWNER: { label: 'Dibatalkan Pemilik', tone: 'muted' },
@@ -83,7 +80,6 @@ const Fact: React.FC<{ label: string; value: string; strong?: boolean }> = ({ la
   </div>
 );
 
-/** The ordered path a student follows. The step that matches the current tab is highlighted. */
 const LIFECYCLE = [
   { label: 'Survey gratis', text: 'Lihat kamar langsung sebelum memutuskan.' },
   { label: 'Pengajuan sewa', text: 'Pemilik meninjau dan menerima atau menolak.' },
@@ -116,10 +112,8 @@ const MkEmpty: React.FC<{ icon: React.ReactNode; title: string; body: React.Reac
   </div>
 );
 
-/** count: a string once known, null while it is still loading (skeleton), undefined when signed out (no bubble). */
 type TabDef = { id: TabId; icon: React.ReactNode; name: string; count: string | null | undefined };
 
-/** Underline tabs with one sliding indicator and roving focus (arrows, Home, End). */
 const MkTabs: React.FC<{ tabs: TabDef[]; active: TabId | null; onSelect: (id: TabId) => void }> = ({ tabs, active, onSelect }) => {
   const listRef = useRef<HTMLDivElement>(null);
   const [bar, setBar] = useState<{ x: number; w: number } | null>(null);
@@ -141,13 +135,11 @@ const MkTabs: React.FC<{ tabs: TabDef[]; active: TabId | null; onSelect: (id: Ta
     return () => ro.disconnect();
   }, [active, countKey]);
 
-  // Enable the slide only after the first paint, so the indicator does not fly in from the left.
   useEffect(() => {
     const id = requestAnimationFrame(() => setReady(true));
     return () => cancelAnimationFrame(id);
   }, []);
 
-  // Keep the selected tab in view when the list scrolls sideways on a narrow screen.
   useEffect(() => {
     if (!mounted.current) {
       mounted.current = true;
@@ -203,7 +195,6 @@ const MkTabs: React.FC<{ tabs: TabDef[]; active: TabId | null; onSelect: (id: Ta
   );
 };
 
-/** One 6px bar per invoice. Visual only: the invoice table below is the accessible source of truth. */
 const MonthTimeline: React.FC<{ t: MyTenancy; nextId?: string }> = ({ t, nextId }) => (
   <div className="mk-timeline" aria-hidden="true">
     <div className="mk-timeline__bars">
@@ -228,7 +219,6 @@ export const MyKos: React.FC = () => {
   const qc = useQueryClient();
   const { me, isLoading: sessionLoading } = useSession();
   const [searchParams, setSearchParams] = useSearchParams();
-  // From the gateway return URL. Only used to start a short wait; the server decides what actually happened.
   const returnedPayment = searchParams.get('payment');
   const rawResult = searchParams.get('result');
   const returnedResult: 'success' | 'cancel' | null = rawResult === 'success' || rawResult === 'cancel' ? rawResult : null;
@@ -244,10 +234,9 @@ export const MyKos: React.FC = () => {
   const mine = useQuery({ ...trpc.booking.mine.queryOptions(), enabled: !!me });
   const applicationQuery = useQuery({ ...trpc.application.mine.queryOptions(), enabled: !!me });
   const visitsQuery = useQuery({ ...trpc.visit.mine.queryOptions(), enabled: !!me });
-  const waitlistQuery = useMyWaitlist(); // same query WaitlistSection reads, so no extra request
+  const waitlistQuery = useMyWaitlist();
   const visits = me ? (visitsQuery.data ?? []) : [];
   const scheduledCount = visits.filter((v) => v.status === 'SCHEDULED').length;
-  // Signed out: no count bubble. Signed in: the number once its query answered, else null (an inline skeleton), never "(0)".
   const countLabel = (q: { isSuccess: boolean }, n: number): string | null | undefined => (!me && !sessionLoading ? undefined : me && q.isSuccess ? String(n) : null);
   const [cancelTarget, setCancelTarget] = useState<{ id: string; kos: string; date: string; slot: string } | null>(null);
   const cancelVisit = useMutation(
@@ -259,12 +248,8 @@ export const MyKos: React.FC = () => {
       },
     }),
   );
-  // Lapsed holds and abandoned (never paid) tenancies are noise, not rentals.
-  // A lapsed hold that took a late payment stays visible, so the tenant can see the refund instead of silence.
-  // 'REFUND' (no underscore) so a finished REFUNDED stays visible after reload, not only REFUND_PENDING / REFUND_FAILED.
   const refunding = (t: MyTenancy) => t.invoices.some((i) => i.latestPayment?.status.startsWith('REFUND'));
   const allTenancies = me ? (mine.data ?? []) : [];
-  // An ended tenancy that still has an overdue invoice stays listed: the arrears must not vanish (SIM-001).
   const rentals = allTenancies.filter(
     (t) =>
       t.status === 'ACTIVE' ||
@@ -282,11 +267,8 @@ export const MyKos: React.FC = () => {
     return rentals.some((t) => t.kos.id === a.kos.id && t.room.roomNumber === a.room.roomNumber && (t.status === 'ACTIVE' || t.derivedStatus === 'booking'));
   };
   const applications = me ? (applicationQuery.data ?? []) : [];
-  // What an approved application says depends on what became of its tenancy: still waiting for payment, paid and
-  // later ended, or never paid within the 24 hours (the room is released and the tenancy is no longer live).
   const approvedNote = (a: { tenancyId?: string | null; kos: { id: string }; room: { roomNumber: string } }) => {
     if (liveCardFor(a)) return 'Pengajuan diterima. Bayar tagihan pertama di tab Kamar yang Disewa sebelum batas waktunya.';
-    // Every tenancy counts here, not only the visible rentals: an unpaid booking the owner cancelled is hidden from the rentals tab.
     let cause: MyTenancy['endCause'] = null;
     if (a.tenancyId) {
       cause = allTenancies.find((t) => t.id === a.tenancyId)?.endCause ?? null;
@@ -298,11 +280,8 @@ export const MyKos: React.FC = () => {
     if (cause === 'CANCELLED_BY_OWNER') return 'Pengajuan diterima, tetapi pemilik membatalkan pemesanan sebelum tagihan pertama dibayar.';
     return 'Pengajuan diterima, tetapi tagihan pertama tidak dibayar dalam 24 jam, jadi kamar dilepas. Ajukan lagi bila kamar masih tersedia.';
   };
-  // Until the user picks a tab, land on the furthest stage that has content (the tabs follow the rental path).
-  // The waitlist lives on the rentals tab, so a student with a queue entry lands there; so does a failed booking.mine, whose error is shown there.
   const hasWaitlist = me ? (waitlistQuery.data ?? []).length > 0 : false;
   const defaultTab: TabId = rentals.length > 0 || hasWaitlist || mine.isError ? 'rentals' : applications.length > 0 ? 'applications' : 'visits';
-  // While any query is still answering, no tab is chosen yet, so the page does not flip from one tab to another.
   const settling = !chosenTab && !!me && (mine.isPending || applicationQuery.isPending || visitsQuery.isPending || waitlistQuery.isPending);
   const activeTab: TabId | null = chosenTab ?? (settling ? null : defaultTab);
 
@@ -318,7 +297,6 @@ export const MyKos: React.FC = () => {
       { replace: true },
     );
 
-  // Returning from a cancelled gateway session clears the query params immediately and avoids any polling lockout.
   useEffect(() => {
     if (returnedResult !== 'cancel') return;
     const cancelKey = returnedPayment ?? '__cancel__';
@@ -330,7 +308,6 @@ export const MyKos: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [returnedResult, returnedPayment]);
 
-  // A return link that matches no active rental invoice, or an invoice that is already settled, must not linger in the URL.
   useEffect(() => {
     if (!returnedPayment || returnedResult === 'cancel' || mine.isPending || !mine.isSuccess) return;
     const inv = rentals
@@ -344,10 +321,9 @@ export const MyKos: React.FC = () => {
       clearPaymentParams();
       return;
     } else {
-      return; // still pending with ?result=success: InvoicePaymentActions waits and clears it
+      return;
     }
     clearPaymentParams();
-    // Runs when the return flag or the first answer arrives; addToast / setSearchParams change identity and would repeat the toast.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [returnedPayment, returnedResult, mine.isPending, mine.isSuccess]);
 
@@ -378,7 +354,6 @@ export const MyKos: React.FC = () => {
       <section id="mk-panel" role="tabpanel" aria-labelledby={activeTab ? `mk-tab-${activeTab}` : undefined} className="mk-panel">
         <div key={activeTab ?? 'settling'} className="mk-panel__body mk-panel-enter">
           {settling && <ListSkeleton label="Memuat Kos Saya" />}
-          {/* Tab 1: tenancies from the server (booking.mine) */}
           {activeTab === 'rentals' && (
             <>
               {!me && !sessionLoading && (
@@ -396,10 +371,8 @@ export const MyKos: React.FC = () => {
 
               {rentals.map((t) => {
                 const badge = (t.endCause && END_BADGE[t.endCause]) || TENANCY_BADGE[t.derivedStatus] || TENANCY_BADGE.paid;
-                // A tenancy that is over has no "next" bill, whatever its unpaid invoices say.
                 const over = t.endCause !== null;
                 const nextInvoice = over ? undefined : t.invoices.find((i) => i.status === 'UNPAID');
-                // Ended with arrears: the debt stays visible on the card (SIM-001).
                 const arrears = t.status === 'ENDED' ? t.invoices.filter((i) => i.billingState === 'OVERDUE').reduce((sum, i) => sum + i.amount, 0) : 0;
                 const hasArrears = arrears > 0;
                 const cardBadge = hasArrears ? { label: 'Selesai · Ada tunggakan', tone: 'overdue' as Tone } : badge;
@@ -449,7 +422,6 @@ export const MyKos: React.FC = () => {
                       {t.invoices.map((inv, i) => {
                         const bl = billingStateLabel(inv.billingState, { dueDate: inv.dueDate, today, endCause: t.endCause, status: inv.status });
                         const returnedHere = returnedPayment && (inv.activePayment?.id === returnedPayment || inv.latestPayment?.id === returnedPayment) ? returnedPayment : undefined;
-                        // Back from checkout and not yet confirmed by the server: say so instead of "Belum dibayar" (SIM-016).
                         const confirming = !!returnedHere && returnedResult === 'success' && inv.status !== 'PAID';
                         return (
                           <div key={inv.id} role="row" className="invoice-row" style={{ borderTop: i ? '1px solid var(--border-subtle)' : undefined }}>
@@ -546,7 +518,6 @@ export const MyKos: React.FC = () => {
             </>
           )}
 
-          {/* Tab 2: rental applications (application.mine) */}
           {activeTab === 'applications' && (
             <>
               {!me && !sessionLoading && (
@@ -610,7 +581,6 @@ export const MyKos: React.FC = () => {
             </>
           )}
 
-          {/* Tab 3: free visits from the server (visit.mine) */}
           {activeTab === 'visits' && (
             <>
               {cancelVisit.isError && <Notice tone="error">{messageForError(cancelVisit.error)}</Notice>}

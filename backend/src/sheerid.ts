@@ -1,17 +1,3 @@
-/**
- * SheerID student verification: DEV / TEST ONLY.
- *
- * Legal status (2026-11-18, .orchestration/web-research/all-campus-verification/sheerid-implementation.md):
- * real students' data must not go to SheerID until every go-live gate is green, because:
- * - from 16 Jan 2027 PP 33/2026 Pasal 173 limits consent-based transfers abroad;
- * - SheerID's VSA licenses Results for discount offers only (§3.1(b)), and bars showing them to third parties (§3.2(e)).
- * So sheerIdEnv() refuses NODE_ENV=production outright, the feature is off unless SHEERID_ENABLED=1, and the SheerID
- * program must stay in Test Mode (fake names, SheerID's sample documents).
- *
- * KoBo stores no personal data from SheerID: the student fills SheerID's hosted form, KoBo keeps only the opaque
- * verificationId and the outcome, reads status with a token WITHOUT the Customer PII role, and purges the person's
- * data at SheerID as soon as a final result is known.
- */
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { STUDENT_VERIFICATION_MAX_DAYS } from '@kobo/shared/domain'
 import type { PrismaClient } from './db/client.ts'
@@ -27,14 +13,9 @@ export interface SheerIdConfig {
   programId: string
   clientId: string
   clientSecret: string
-  /** Secret Token for X-SheerID-Signature; null = webhook route answers 404 (local dev polls instead). */
   webhookSecret: string | null
 }
 
-/**
- * Off unless SHEERID_ENABLED=1. Refused in production (see the file header). When enabled, SHEERID_PROGRAM_ID,
- * SHEERID_CLIENT_ID and SHEERID_CLIENT_SECRET are all required; SHEERID_WEBHOOK_SECRET is optional.
- */
 export function sheerIdEnv(env: NodeJS.ProcessEnv = process.env): SheerIdConfig | null {
   if (env.SHEERID_ENABLED !== '1') return null
   if (env.NODE_ENV === 'production') {
@@ -56,12 +37,10 @@ export interface SheerIdVerificationState {
   errorIds: string[]
 }
 
-/** The network edge. Injected so tests never call SheerID. */
 export interface SheerIdClient {
   createVerification(): Promise<{ verificationId: string }>
   getVerification(verificationId: string): Promise<SheerIdVerificationState>
   purgePersonData(verificationId: string): Promise<void>
-  /** SheerID's hosted form for this verification; the browser is sent here. */
   formUrl(verificationId: string): string
 }
 
@@ -74,14 +53,12 @@ export class SheerIdError extends Error {}
 
 type FetchFn = typeof fetch
 
-/** OAuth client-credentials token (30-day lifetime), cached until 5 minutes before expiry. */
 export class HttpSheerIdClient implements SheerIdClient {
   private token: { value: string; expiresAt: number } | null = null
   private readonly cfg: SheerIdConfig
   private readonly fetchFn: FetchFn
   private readonly now: () => number
 
-  // Plain fields, not TS parameter properties: Node's strip-only mode rejects those (X-01).
   constructor(cfg: SheerIdConfig, fetchFn: FetchFn = fetch, now: () => number = Date.now) {
     this.cfg = cfg
     this.fetchFn = fetchFn
@@ -144,7 +121,6 @@ export function sheerIdServiceFromEnv(env: NodeJS.ProcessEnv = process.env): She
   return cfg ? { client: new HttpSheerIdClient(cfg), webhookSecret: cfg.webhookSecret } : null
 }
 
-/** X-SheerID-Signature = lowercase hex HMAC-SHA256 of the raw body with the Secret Token; compared in constant time. */
 export function verifySheerIdSignature(rawBody: string, header: string | undefined, secret: string): boolean {
   if (!header) return false
   const expected = Buffer.from(createHmac('sha256', secret).update(rawBody, 'utf8').digest('hex'), 'utf8')
@@ -160,11 +136,6 @@ export function outcomeOf(step: string): Exclude<SheerIdOutcome, 'UNKNOWN'> {
   return 'PENDING'
 }
 
-/**
- * Reads the verification at SheerID and records a final result once. Safe to call from the webhook and the
- * return-page refresh at the same time: only the call that flips the row out of PENDING applies the verification.
- * After a final result the person's data at SheerID is purged (best effort; purgedAt stays null on failure).
- */
 export async function settleSheerId(prisma: PrismaClient, client: SheerIdClient, verificationId: string, now: Date = new Date()): Promise<SheerIdOutcome> {
   const row = await prisma.sheerIdVerification.findUnique({ where: { verificationId }, select: { id: true, userId: true, campusId: true, status: true, purgedAt: true } })
   if (!row) return 'UNKNOWN'

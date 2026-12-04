@@ -33,7 +33,6 @@ interface CallerOptions {
   paymentService?: PaymentService
   geocoder?: Geocoder
   limiter?: RateLimiter
-  /** SheerID (dev/test only). Absent = off, like an unset SHEERID_ENABLED. */
   sheerid?: SheerIdService | null
 }
 
@@ -42,28 +41,23 @@ function contextFor(userId: string | null, options: CallerOptions = {}): Context
   return { prisma, auth, storage, paymentService: options.paymentService ?? paymentService, geocoder: options.geocoder ?? new NoGeocoder(), limiter: options.limiter, sheerid: options.sheerid ?? null, headers: new Headers(), resHeaders: new Headers(), getSession: async () => session }
 }
 
-/** tRPC caller with no session. */
 export const caller = makeCaller(contextFor(null))
 
-/** tRPC caller authenticated as the given user id (the session lookup is stubbed, no cookies involved). */
 export function callerFor(userId: string, options: CallerOptions = {}) {
   return makeCaller(contextFor(userId, options))
 }
 
-// better-auth's limiter is process-global and keyed by (ip, path), so every test client gets a fresh IP.
 let ipCounter = 0
 export const nextIp = () => `10.${(ipCounter >> 16) & 255}.${(ipCounter >> 8) & 255}.${ipCounter++ & 255}`
 
 export interface ReqOptions {
   method?: string
   body?: unknown
-  /** Value for cf-connecting-ip (the only header better-auth trusts for the client address). */
   ip?: string
   cookie?: string
   headers?: Record<string, string>
 }
 
-/** Fire a request straight into the Hono app (no sockets). */
 export function request(path: string, opts: ReqOptions = {}): Promise<Response> {
   const headers: Record<string, string> = { origin: baseURL, 'cf-connecting-ip': opts.ip ?? nextIp(), ...opts.headers }
   if (opts.cookie) headers.cookie = opts.cookie
@@ -72,7 +66,6 @@ export function request(path: string, opts: ReqOptions = {}): Promise<Response> 
   return Promise.resolve(app.request(path, { method: opts.method ?? (body === undefined ? 'GET' : 'POST'), headers, body }))
 }
 
-/** "name=value; name2=value2" cookie header from a response's Set-Cookie headers. */
 export function cookieFrom(res: Response): string {
   return res.headers
     .getSetCookie()
@@ -81,7 +74,6 @@ export function cookieFrom(res: Response): string {
     .join('; ')
 }
 
-/** The path+query of a link stored in an outbox payload, ready for app.request. */
 export function pathOf(url: string): string {
   const u = new URL(url)
   return u.pathname + u.search
@@ -92,14 +84,12 @@ export async function lastEmail(template: string, to?: string) {
   return rows[0] ? { ...rows[0], payload: rows[0].payload as { url: string; name: string; code: string } } : undefined
 }
 
-/** Verify a freshly registered account with the 6-digit code from its newest verify-email mail. Returns the raw response (sets the session cookie). */
 export async function verifyEmailWithCode(email: string, ip = nextIp()) {
   const mail = await lastEmail('verify-email', email)
   if (!mail) throw new Error('no verification email queued')
   return request('/api/auth/email-otp/verify-email', { ip, body: { email, otp: mail.payload.code } })
 }
 
-/** Register a password account and verify it with the emailed code. Returns a signed-in session cookie. */
 export async function registerAndSignIn(email: string, password = 'Sandi-rahasia-123', name = 'Penguji') {
   const up = await request('/api/auth/sign-up/email', { body: { name, email, password } })
   if (up.status !== 200) throw new Error(`sign-up failed: ${up.status} ${await up.text()}`)
@@ -127,7 +117,6 @@ export async function me(cookie?: string) {
   }
 }
 
-/** POST a Xendit callback straight into the app; `token: null` omits the x-callback-token header. */
 export async function postXenditWebhook(body: unknown, opts: { token?: string | null } = {}): Promise<Response> {
   const raw = typeof body === 'string' ? body : JSON.stringify(body)
   const headers: Record<string, string> = { 'content-type': 'application/json' }
@@ -136,7 +125,6 @@ export async function postXenditWebhook(body: unknown, opts: { token?: string | 
   return Promise.resolve(app.request('/api/webhooks/xendit', { method: 'POST', headers, body: raw }))
 }
 
-/** A payment_session.completed/expired callback body for an attempt row. */
 export function sessionWebhook(
   type: 'completed' | 'expired',
   p: { id: string; amount: number; providerSessionId: string | null },
@@ -160,7 +148,6 @@ export function sessionWebhook(
   }
 }
 
-/** Settle a MOCK attempt the way the in-app simulator does (normalized event straight into settlement). */
 export const settleMock = async (paymentId: string) => {
   const payment = await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } })
   return applyPaymentEventTx(prisma, { provider: 'MOCK', expectedBusinessId: MOCK_BUSINESS_ID }, mockCompletedEvent(payment, new Date()))
@@ -170,7 +157,6 @@ export const DEMO_STUDENT_ID = 'user-demo-student'
 export const DEMO_TEMAN_A_ID = 'user-demo-teman-a'
 export const DEMO_TEMAN_B_ID = 'user-demo-teman-b'
 
-/** A room with no live (ACTIVE, or PENDING and unexpired) tenancy and no PENDING row at all. */
 export async function vacantRoom(nth = 0) {
   const rooms = await prisma.room.findMany({
     where: { tenancies: { none: { status: { in: ['ACTIVE', 'PENDING'] } } } },
@@ -183,7 +169,6 @@ export async function vacantRoom(nth = 0) {
 }
 
 let userSeq = 0
-/** A fresh student with no history (seed pool users already carry ENDED tenancies). */
 export async function newStudent() {
   const n = ++userSeq
   return prisma.user.create({ data: { id: `test-student-${n}`, name: `Tester ${n}`, email: `tester-${n}@kobo.test`, emailVerified: true } })
@@ -195,7 +180,6 @@ interface ApprovalFixtureOptions {
   note?: string
 }
 
-/** Exercise the real application workflow; direct booking is intentionally not part of the public API. */
 export async function approveApplication(userId: string, roomId: string, options: ApprovalFixtureOptions = {}) {
   const room = await prisma.room.findUniqueOrThrow({
     where: { id: roomId },
@@ -223,7 +207,6 @@ export async function approveApplication(userId: string, roomId: string, options
   return { applicationId: application.id, tenancyId: tenancy.id, invoiceId: invoice.id, tenancy, invoice, room }
 }
 
-/** Transitional fixture for settlement tests until payment.start owns attempt creation in Task 5. */
 export async function createPendingMockPayment(invoiceId: string) {
   const invoice = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: { amount: true } })
   const sessionId = `mock_session_${randomUUID()}`
@@ -232,12 +215,10 @@ export async function createPendingMockPayment(invoiceId: string) {
   })
 }
 
-/** A valid CASH recordManual input for an invoice (amount read from the database, as the owner would re-type it). */
 export async function cash(kosId: string, invoiceId: string, over: Record<string, unknown> = {}) {
   const invoice = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: { amount: true } })
   return { kosId, invoiceId, method: 'CASH' as const, confirmedAmount: invoice.amount, ...over }
 }
 
-/** Let any online attempt on the invoice lapse so an owner can record a manual payment. */
 export const lapseAttempts = (invoiceId: string) =>
   prisma.payment.updateMany({ where: { invoiceId, status: { in: ['CREATING', 'PENDING'] } }, data: { expiresAt: new Date(Date.now() - 1000) } })

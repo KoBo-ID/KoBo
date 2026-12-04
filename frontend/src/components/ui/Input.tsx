@@ -6,7 +6,6 @@ export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> 
   label?: string;
   error?: string;
   helperText?: string;
-  /** Shown in an (i) popover next to the label, for context that is not needed to fill the field. */
   info?: React.ReactNode;
   iconLeft?: React.ReactNode;
   iconRight?: React.ReactNode;
@@ -29,7 +28,6 @@ export const Input: React.FC<InputProps> = ({
   const autoId = useId();
   const inputId = id || autoId;
   const noteId = `${inputId}-note`;
-  // Every password field gets a show/hide toggle on the right unless the caller supplies its own icon.
   const isPassword = props.type === 'password' && !iconRight;
   const [revealed, setRevealed] = useState(false);
 

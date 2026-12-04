@@ -10,16 +10,10 @@ const LEGEND_ORDER: RoomStatus[] = ['paid', 'due', 'overdue', 'booking', 'vacant
 interface OwnerOverviewProps {
   summary: BoardSummary;
   kosId?: string;
-  /** Jump the room board to the rooms with this status. */
   onShowStatus: (status: RoomStatus) => void;
-  /** Open "Perlu tindakan" at the former tenants' arrears. */
   onShowFormerArrears: () => void;
 }
 
-/**
- * Three tiles: money collected, money overdue, and the building. Only figures the board query returns.
- * Occupancy is a proportional bar, so it stays the same size for 1 room or 100. The status counts jump to the room board, which holds the per-room and per-floor detail.
- */
 export const OwnerOverview: React.FC<OwnerOverviewProps> = ({ summary, kosId, onShowStatus, onShowFormerArrears }) => {
   const { collectedThisMonth, expectedThisMonth, overdueAmount, counts, totalRooms, occupiedRooms, waitlistCount, formerTenantArrearsTotal } = summary;
   const collectedPct = expectedThisMonth > 0 ? Math.min(100, Math.round((collectedThisMonth / expectedThisMonth) * 100)) : 0;

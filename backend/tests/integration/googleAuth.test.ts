@@ -9,7 +9,6 @@ import { NoGeocoder } from '../../src/geocode.ts'
 import { PaymentService } from '../../src/payment/service.ts'
 import { MockPaymentProvider } from '../../src/payment/mock.ts'
 
-// Fake client ids: nothing here talks to Google. The sign-in call only builds the authorization URL.
 const google = { clientId: 'fake-client-id.apps.googleusercontent.com', clientSecret: 'fake-secret' }
 const googleAuth = createAuth({ prisma, baseURL, secret, google })
 

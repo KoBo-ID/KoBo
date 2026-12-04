@@ -9,13 +9,10 @@ interface Props {
   label: string
   placeholder: string
   onChange: (value: string) => void
-  /** Wait this long after the last keystroke before calling onChange, so a busy parent does not re-render per key. Picks and clears are never delayed. */
   liftDelayMs?: number
   onSubmitText: (value: string) => void
   onPickCampus: (branch: CampusBranch) => void
-  /** Province, regency, district or village from the region catalogue. Omit to leave regions out of the list. */
   onPickRegion?: (region: { code: string; name: string }) => void
-  /** A campus outside the built-in list (catalogue campuses), picked by its point. */
   onPickPoint?: (point: { label: string; lat: number; lng: number }) => void
   onClear?: () => void
   className?: string
@@ -34,7 +31,6 @@ const normalize = (text: string) => text.toLowerCase().normalize('NFD').replace(
 
 export const CampusSearchField: React.FC<Props> = ({ value: valueProp, label, placeholder, onChange: onChangeProp, liftDelayMs = 0, onSubmitText, onPickCampus, onPickRegion, onPickPoint, onClear, className, style }) => {
   const root = useRef<HTMLDivElement>(null)
-  // The typed text lives here; the parent hears about it after liftDelayMs. An outside change to `value` wins.
   const [value, setValue] = useState(valueProp)
   const lifted = useRef(valueProp)
   const liftTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -68,12 +64,9 @@ export const CampusSearchField: React.FC<Props> = ({ value: valueProp, label, pl
   const regionsQ = useQuery({ ...trpc.region.search.queryOptions({ q: debounced, limit: 12 }), enabled: remoteOn && !!onPickRegion })
   const campusesQ = useQuery({ ...trpc.campus.search.queryOptions({ q: debounced, limit: 12 }), enabled: remoteOn && !!onPickPoint })
   const localNames = new Set(results.flatMap(({ group }) => [normalize(group.name), normalize(group.shortName)]))
-  // Short list, biggest first: provinces and cities before districts (villages never), universities and institutes before small
-  // schools, and names that start with what was typed before names that merely contain it.
   const q = normalize(debounced)
   const matchTier = (name: string, short?: string) => (normalize(name).startsWith(q) ? 0 : short && normalize(short).startsWith(q) ? 1 : normalize(name).split(' ').some((w) => w.startsWith(q)) ? 2 : 3)
   const SMALL_SCHOOL = /(stikes|stie|stmik|stia|stai|stkip|amik|akademi|akbid|akper|sekolah tinggi)/
-  // Names that only contain the text mid-word ("Jatibanteng" for "banten") are noise.
   const regionRows = (regionsQ.data ?? []).filter((r) => r.level <= 3 && matchTier(r.name) < 3)
   const bigRegions = regionRows.filter((r) => r.level <= 2)
   const shownRegions = (bigRegions.length >= 2 ? bigRegions : regionRows).slice().sort((x, y) => matchTier(x.name) - matchTier(y.name) || x.level - y.level).slice(0, 4)
@@ -83,7 +76,6 @@ export const CampusSearchField: React.FC<Props> = ({ value: valueProp, label, pl
     .sort((x, y) => x.rank - y.rank)
     .slice(0, 3)
     .map(({ c }) => c)
-  // At most four rows in all: the curated campuses first, then the rest split between regions and other campuses.
   const room = Math.max(0, MAX_ROWS - results.length)
   const nCampuses = Math.min(shownCampuses.length, room - Math.min(shownRegions.length, Math.ceil(room / 2)))
   const nRegions = Math.min(shownRegions.length, room - nCampuses)

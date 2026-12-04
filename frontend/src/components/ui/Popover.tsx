@@ -9,33 +9,15 @@ interface TriggerProps {
 }
 
 interface PopoverProps {
-  /** Renders the trigger. Spread the supplied props onto a <button>. */
   trigger: (props: TriggerProps) => React.ReactNode;
-  /** Panel contents. `close` dismisses the panel and returns focus to the trigger. */
   children: (api: { close: () => void }) => React.ReactNode;
-  /** Which edge the panel aligns to. Defaults to 'right'. */
   align?: 'left' | 'right';
-  /** Semantic role of the panel. 'menu' for a list of actions, 'dialog' for a form. */
   role?: 'dialog' | 'menu';
-  /** Accessible name for the panel. */
   label?: string;
-  /** Extra classes on the panel, e.g. 'kobo-menu'. */
   panelClassName?: string;
-  /** Extra classes on the anchor. The anchor is inline-flex by default, so a
-   *  trigger with width:100% sizes to the anchor's own content, not its
-   *  column - pass 'kobo-popover-anchor--block' to make it fill instead. */
   anchorClassName?: string;
 }
 
-/**
- * Anchored popover panel.
- *
- * Owns its own open state and the three behaviours an anchored overlay must
- * have to be usable without a mouse: Escape closes it, an outside pointer
- * press closes it, and closing returns focus to the trigger that opened it.
- *
- * Positioning and appearance come from `.kobo-popover` in styles/components.css.
- */
 export const Popover: React.FC<PopoverProps> = ({
   trigger,
   children,
@@ -52,12 +34,9 @@ export const Popover: React.FC<PopoverProps> = ({
 
   const close = useCallback(() => {
     setOpen(false);
-    // Return focus to the trigger so keyboard users do not lose their place.
     triggerRef.current?.focus();
   }, []);
 
-  // A panel wider than the room beside its trigger (a narrow phone) is nudged back inside the viewport.
-  // `translate` is separate from the entrance animation's `transform`, so the two do not fight.
   useLayoutEffect(() => {
     const panel = panelRef.current;
     if (!open || !panel) return;
@@ -95,8 +74,6 @@ export const Popover: React.FC<PopoverProps> = ({
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node;
       if (panelRef.current?.contains(target) || triggerRef.current?.contains(target)) return;
-      // Outside press: dismiss without stealing focus back, so the click lands
-      // where the user aimed it.
       setOpen(false);
     };
 

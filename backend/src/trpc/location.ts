@@ -20,11 +20,9 @@ export interface RegionView {
 
 const regionSelect = { code: true, level: true, name: true, kind: true, parentCode: true, lat: true, lng: true } as const
 
-/** Escapes LIKE wildcards so a typed "%" or "_" is literal. */
 const likeEscape = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`)
 
 export const regionRouter = router({
-  /** Provinces when no parent is given, else the next level down. Public and cacheable. */
   children: publicProcedure.input(regionChildrenInput).query(async ({ ctx, input }): Promise<RegionView[]> => {
     return ctx.prisma.region.findMany({
       where: input.parentCode ? { parentCode: input.parentCode } : { level: 1 },
@@ -34,7 +32,6 @@ export const regionRouter = router({
     })
   }),
 
-  /** One region with its chain of ancestors (for breadcrumbs and "kos di <kecamatan>" pages). */
   get: publicProcedure.input(regionLookupInput).query(async ({ ctx, input }): Promise<{ region: RegionView; ancestors: RegionView[] } | null> => {
     const parts = input.code.split('.')
     const chain = parts.map((_, i) => parts.slice(0, i + 1).join('.'))
@@ -44,7 +41,6 @@ export const regionRouter = router({
     return { region, ancestors: chain.slice(0, -1).map((c) => rows.find((r) => r.code === c)).filter((r): r is RegionView => !!r) }
   }),
 
-  /** The polygon and bbox of one province, regency or district, for the map outline. Fetched lazily, only by the map. */
   outline: publicProcedure.input(regionLookupInput).query(async ({ ctx, input }) => {
     const r = await ctx.prisma.region.findUnique({ where: { code: input.code }, select: { code: true, name: true, kind: true, lat: true, lng: true, minLat: true, maxLat: true, minLng: true, maxLng: true, polygon: true } })
     if (!r || r.minLat === null || r.maxLat === null || r.minLng === null || r.maxLng === null) return null
@@ -58,7 +54,6 @@ export const regionRouter = router({
     }
   }),
 
-  /** Typeahead by name with the administrative prefix tolerated ("kota jakarta barat", "kec. kelapa dua"). */
   search: publicProcedure.input(regionSearchInput).query(async ({ ctx, input }): Promise<(RegionView & { path: string })[]> => {
     const norm = normalizeRegionName(input.q)
     if (norm.length < 2) return []
@@ -92,7 +87,6 @@ export interface CampusView {
 }
 
 export const campusRouter = router({
-  /** Nationwide campus typeahead from our own tables: ILIKE prefix on name and short name, plus aliases. */
   search: publicProcedure.input(campusSearchInput).query(async ({ ctx, input }): Promise<CampusView[]> => {
     const q = likeEscape(input.q.toLowerCase())
     const scopeFilter =
@@ -111,7 +105,6 @@ export const campusRouter = router({
       LIMIT ${input.limit}`)
   }),
 
-  /** Campuses inside a map box, nearest to its centre first (the search map's campus pins). */
   inBox: publicProcedure.input(campusBoxInput).query(async ({ ctx, input }): Promise<CampusView[]> => {
     const cLat = (input.minLat + input.maxLat) / 2
     const cLng = (input.minLng + input.maxLng) / 2
@@ -124,7 +117,6 @@ export const campusRouter = router({
       LIMIT ${input.limit}`)
   }),
 
-  /** The active "Kampus Mitra" list (public: the checkout, kos form and FAQ name the partner campuses). */
   affiliations: publicProcedure.query(async ({ ctx }): Promise<{ campusId: string; label: string; shortName: string }[]> => {
     const rows = await ctx.prisma.campusAffiliation.findMany({ where: { active: true }, orderBy: { label: 'asc' }, take: 500 })
     const campuses = await ctx.prisma.campus.findMany({ where: { id: { in: rows.map((r) => r.campusId) } }, select: { id: true, shortName: true }, take: 500 })
@@ -132,7 +124,6 @@ export const campusRouter = router({
     return rows.map((r) => ({ campusId: r.campusId, label: r.label, shortName: short.get(r.campusId) ?? r.label }))
   }),
 
-  /** Whether the signed-in student's verified campus is a partner campus (for the checkout row and Profile). */
   myDiscountStatus: authedProcedure.query(async ({ ctx }): Promise<{ campusId: string | null; campusName: string | null; affiliated: boolean; verified: boolean }> => {
     const user = await ctx.prisma.user.findUnique({ where: { id: ctx.user.id }, select: { campusEmailVerifiedAt: true, campusVerifiedUntil: true, verifiedCampusId: true } })
     if (!user) return { campusId: null, campusName: null, affiliated: false, verified: false }
@@ -149,7 +140,6 @@ export interface CatalogStatus {
   counts: { regions: number; places: number; campuses: number }
 }
 
-/** Operators only: the emails in CATALOG_ADMIN_EMAILS. Not public, the catalogue is never exposed as a dump. */
 export const catalogRouter = router({
   status: authedProcedure.query(async ({ ctx }): Promise<CatalogStatus> => {
     const allowed = parseList(process.env.CATALOG_ADMIN_EMAILS).map((e) => e.toLowerCase())
@@ -167,7 +157,6 @@ export const catalogRouter = router({
     }
   }),
 
-  /** Static for the /lisensi page: the sources the catalogue is built from and how each must be credited. */
   licenses: publicProcedure.query(() => LICENSES),
 })
 
@@ -182,5 +171,4 @@ export const LICENSES = {
   notes: ['Jarak adalah garis lurus, bukan rute. Waktu tempuh adalah perkiraan.', 'Data tempat dapat tidak lengkap; pemilik kos dapat menambah atau menyembunyikan tempat.'],
 } as const
 
-// Exported for the router tests (the zod shape of a path segment).
 export const regionCodeSchema = z.string().regex(/^\d{2}(\.\d{2}){0,2}(\.\d{4})?$/)

@@ -1,4 +1,3 @@
-// Helpers for the gap-* e2e specs. They reuse tests/seams.ts and tests/accounts.ts and add only what those do not offer.
 import type { Browser, Page } from '@playwright/test'
 import { expect } from '../tests/fixtures'
 import { signUpVerified } from '../tests/accounts'
@@ -6,7 +5,6 @@ import { newContext, sql, trpcPost } from '../tests/seams'
 
 export * from '../tests/seams'
 
-/** A real owner (approved, no kos yet) in its own browser context. */
 export async function signUpVerifiedOwner(browser: Browser, label: string) {
   const { ctx, page } = await newContext(browser)
   const email = await signUpVerified(page, label)
@@ -16,7 +14,6 @@ export async function signUpVerifiedOwner(browser: Browser, label: string) {
   return { ctx, page, email, userId }
 }
 
-/** Every button and link that has no text, aria-label, title or labelled image: a control a screen reader cannot name. */
 export async function unnamedControls(page: Page) {
   return page.evaluate(() => {
     const nameOf = (el: Element) => {

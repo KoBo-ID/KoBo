@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
 import { daysOverdue, deriveRoomStatus, type RoomStatusInput } from './roomStatus.ts'
 
-const NOW = new Date('2026-10-15T05:00:00Z') // 2026-10-15 12:00 WIB
+const NOW = new Date('2026-10-15T05:00:00Z')
 const active = (due: string | null, now = NOW): RoomStatusInput => ({
   occupancy: 'OCCUPIED',
   tenancy: { status: 'ACTIVE', expiresAt: null },
@@ -43,7 +43,7 @@ describe('deriveRoomStatus', () => {
   })
   it('due far in the future is paid', () => {
     expect(deriveRoomStatus(active('2026-10-30'))).toBe('paid')
-    expect(deriveRoomStatus(active('2026-10-19'))).toBe('paid') // today < due-3 (10-16)
+    expect(deriveRoomStatus(active('2026-10-19'))).toBe('paid')
   })
   it('exactly 3 days before due is due', () => {
     expect(deriveRoomStatus(active('2026-10-18'))).toBe('due')

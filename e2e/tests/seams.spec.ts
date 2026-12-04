@@ -7,7 +7,6 @@ test('every worker tick answers ok', async ({ request }) => {
   for (const worker of ['sweep', 'refunds', 'waitlist', 'outbox'] satisfies TickWorker[]) {
     await expect(tick(request, worker), worker).resolves.not.toBeUndefined()
   }
-  // Bad bodies are refused, not crashed on.
   const bad = await request.post('/api/__e2e/tick', { data: { worker: 'nope' } })
   expect(bad.status()).toBe(400)
 })
@@ -23,12 +22,10 @@ test('a real student pays through the stubbed hosted checkout and is only Lunas 
     await expect(row).toContainText('Belum dibayar')
     await row.getByRole('button', { name: 'Bayar Sekarang' }).click()
 
-    // Redirected to the (stubbed) hosted checkout, which is a known host.
     await page.waitForURL(/^https:\/\/checkout-staging\.xendit\.co\//)
     const attempt = await latestPayment(held.invoiceId)
     expect(attempt).toMatchObject({ provider: 'XENDIT', status: 'PENDING' })
 
-    // Following its success link must not, by itself, claim payment.
     await page.getByRole('link', { name: 'Bayar (simulasi)' }).click()
     await page.waitForURL(/\/my-kos\?payment=/)
     const back = page.getByRole('row').filter({ hasText: 'Bulan 1' })
@@ -36,7 +33,6 @@ test('a real student pays through the stubbed hosted checkout and is only Lunas 
     await expect(back).not.toContainText('Lunas')
     expect((await latestPayment(held.invoiceId)).status).toBe('PENDING')
 
-    // The provider tells KoBo about the payment.
     const result = await webhook(page.request, sessionCompleted(attempt.id, attempt.amount))
     expect(result).toEqual({ status: 200, json: { ok: true, result: 'SETTLED' } })
     expect(await latestPayment(held.invoiceId)).toMatchObject({ status: 'PAID' })
@@ -49,7 +45,6 @@ test('a real student pays through the stubbed hosted checkout and is only Lunas 
     await expect(page.getByRole('row').filter({ hasText: 'Bulan 1' })).toContainText('Lunas')
     await expect(page.getByRole('row').filter({ hasText: 'Bulan 1' }).getByRole('button', { name: 'Bayar Sekarang' })).toHaveCount(0)
 
-    // Redelivery is recognised, not applied twice.
     expect((await webhook(page.request, sessionCompleted(attempt.id, attempt.amount))).json.result).toBe('DUPLICATE')
   } finally {
     await held.owner.ctx.close()

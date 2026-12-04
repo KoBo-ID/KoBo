@@ -1,11 +1,3 @@
-// Operator tool: approve a registered owner so they can add kos and their kos appear publicly.
-//
-//   npm run owners:approve -w backend -- list              (owners not yet approved, oldest first)
-//   npm run owners:approve -w backend -- <email>           (approve)
-//   npm run owners:approve -w backend -- revoke <email>    (hide their kos again, status back to BELUM_KIRIM)
-//
-// Normal path is the document review (owners:review). This is the manual override. Check ownershipType and the owner's
-// documents first: PENGELOLA_KUASA needs a surat kuasa.
 import '../src/env.ts'
 import { createPrisma } from '../src/db/client.ts'
 import { requireEnv } from '../src/env.ts'

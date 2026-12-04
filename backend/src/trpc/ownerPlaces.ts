@@ -6,7 +6,6 @@ import { attachPlaces, loadNearby } from '../placeCatalog.ts'
 import { DAY, limiterFor } from '../rateLimit.ts'
 import { ownerProcedure, router } from './trpc.ts'
 
-/** Owner-added places may sit this far from the kos at most; farther is not "nearby". */
 const OWNER_PLACE_MAX_METERS = 3000
 export const MAX_OWNER_PLACES = 30
 export const REFRESH_PER_DAY = 5
@@ -17,10 +16,8 @@ export interface OwnerPlaceRow {
   category: string
   categoryLabel: string
   distanceM: number | null
-  /** catalogue = OSM-derived row, owner = added by this owner. */
   origin: 'catalogue' | 'owner'
   hidden: boolean
-  /** Only for origin = owner. */
   status: string | null
   sourceLabel: string
 }
@@ -28,7 +25,6 @@ export interface OwnerPlaceRow {
 const NO_CONTACT = 'Nama atau catatan tidak boleh memuat nomor telepon atau tautan.'
 
 export const ownerPlacesRouter = router({
-  /** Everything the owner can act on: the shown snapshot, hidden places and their own pending/rejected additions. */
   list: ownerProcedure.input(ownerPlaceKosInput).query(async ({ ctx, input }): Promise<OwnerPlaceRow[]> => {
     const [snap, owned] = await Promise.all([
       ctx.prisma.kosPlace.findMany({ where: { kosId: input.kosId }, orderBy: [{ category: 'asc' }, { rank: 'asc' }] }),
@@ -67,7 +63,6 @@ export const ownerPlacesRouter = router({
     return { ok: true }
   }),
 
-  /** Lands as `pending`: invisible to the public until an operator approves it (scripts/approve-places.ts). */
   add: ownerProcedure.input(ownerPlaceAddInput).mutation(async ({ ctx, input }): Promise<{ id: string; status: 'pending' }> => {
     if (isPhoneLike(input.name) || isUrlLike(input.name) || (input.note && (isPhoneLike(input.note) || isUrlLike(input.note)))) {
       throw new TRPCError({ code: 'BAD_REQUEST', message: NO_CONTACT })
@@ -84,7 +79,6 @@ export const ownerPlacesRouter = router({
     return { id: row.id, status: 'pending' }
   }),
 
-  /** Removes an owner-added place (any status). Catalogue places are hidden, never deleted. */
   remove: ownerProcedure.input(ownerPlaceRefInput).mutation(async ({ ctx, input }): Promise<{ ok: true }> => {
     const res = await ctx.prisma.$transaction(async (tx) => {
       const gone = await tx.ownerPlace.deleteMany({ where: { id: input.placeId, kosId: input.kosId } })
@@ -95,12 +89,10 @@ export const ownerPlacesRouter = router({
     return { ok: true }
   }),
 
-  /** Rebuilds the snapshot from the current catalogue; owner hides and approved additions are kept. */
   refresh: ownerProcedure.input(ownerPlaceKosInput).mutation(async ({ ctx, input }): Promise<{ catalogVersion: string; rows: number }> => {
     limiterFor(ctx).check(`owner-place-refresh:${input.kosId}`, REFRESH_PER_DAY, DAY, `Pembaruan sekitar kos dibatasi ${REFRESH_PER_DAY} kali per hari.`)
     return ctx.prisma.$transaction((tx) => attachPlaces(tx, input.kosId))
   }),
 
-  /** The public view the owner sees as a preview. */
   preview: ownerProcedure.input(ownerPlaceKosInput).query(({ ctx, input }) => loadNearby(ctx.prisma, input.kosId)),
 })

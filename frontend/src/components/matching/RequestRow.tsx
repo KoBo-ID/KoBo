@@ -17,11 +17,6 @@ const STATUS_LABEL = (status: PartnerRequestStatusName, direction: 'sent' | 'rec
   }
 };
 
-/**
- * One request in Permintaan. Props: `request` (PartnerRequestView); `busy` disables the buttons while any mutation runs;
- * `onAccept` / `onDecline` (received, PENDING) and `onCancel` (sent, PENDING) get the request id.
- * A received request whose `blockedByCap` is set shows "Akhiri satu koneksi dulu" with a link to Pesan and no Terima button.
- */
 export const RequestRow: React.FC<{
   request: PartnerRequestView;
   busy: boolean;

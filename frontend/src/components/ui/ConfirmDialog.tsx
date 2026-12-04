@@ -2,7 +2,6 @@ import React from 'react';
 import { Button } from './Button';
 import { Modal } from './Modal';
 
-/** In-app replacement for window.confirm: focus-trapped, keyboard friendly, and styled like the rest of the app. */
 export const ConfirmDialog: React.FC<{
   title: string;
   message: React.ReactNode;

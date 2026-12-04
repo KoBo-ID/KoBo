@@ -7,13 +7,11 @@ import { applyVerification, countedRejectionWhere, KTM_MAX_ATTEMPTS } from './ve
 export { KTM_MAX_ATTEMPTS }
 
 const DAY = 86_400_000
-/** KTM photos are kept this long after a decision, then purged by the retention job. */
 export const KTM_RETENTION_DAYS = 30
 const SHOW_URL_SECONDS = 120
 
 export class ReviewError extends Error {}
 
-/** Reject codes and the Indonesian reason (with what to do next) the student sees. */
 export const KTM_REJECT_REASONS = {
   FOTO_BURAM: 'Foto kurang jelas. Ambil ulang tanpa blur atau pantulan cahaya.',
   NAMA_TIDAK_SESUAI: 'Nama atau NIM di KTM tidak sama dengan yang Anda isi. Periksa isian lalu unggah ulang.',
@@ -59,7 +57,6 @@ export interface ShownDocument {
   url: string
 }
 
-/** Operator-only: a 120 s read URL for the card photo. */
 export async function showDocument(prisma: PrismaClient, storage: Storage, id: string): Promise<ShownDocument> {
   const d = await prisma.studentDocument.findUnique({ where: { id }, include: { user: { select: { name: true, email: true } } } })
   if (!d || d.deletedAt) throw new ReviewError('Dokumen tidak ditemukan atau sudah dihapus.')
@@ -68,7 +65,6 @@ export async function showDocument(prisma: PrismaClient, storage: Storage, id: s
   return { id: d.id, status: d.status, name: d.user.name, email: d.user.email, campus: campus?.name ?? null, nim: d.nim, nameOnCard: d.nameOnCard, createdAt: d.createdAt, url }
 }
 
-/** `YYYY-MM-DD` to the last millisecond of that day in WIB (UTC+7). */
 function endOfDayWib(day: string): Date {
   return new Date(`${day}T23:59:59.999+07:00`)
 }
@@ -88,7 +84,6 @@ export async function approveDocument(
   return prisma.$transaction(async (tx) => {
     const d = await tx.studentDocument.findUnique({ where: { id } })
     if (!d) throw new ReviewError('Dokumen tidak ditemukan.')
-    // Conditional update: a concurrent decision or a withdraw leaves count 0.
     const res = await tx.studentDocument.updateMany({
       where: { id, status: 'PENDING', deletedAt: null },
       data: { status: 'APPROVED', decidedAt: now, reviewer: opts.reviewer, validUntil: new Date(`${opts.validUntil}T00:00:00.000Z`), deleteAfter: new Date(now.getTime() + KTM_RETENTION_DAYS * DAY) },
@@ -103,7 +98,6 @@ export async function approveDocument(
   })
 }
 
-/** `reason` is a reject code (KTM_REJECT_REASONS) or, for backward compatibility, free text. `note` is appended to a code's copy. */
 export async function rejectDocument(prisma: PrismaClient, id: string, opts: { reviewer: string; reason: string; note?: string }, now: Date = new Date()): Promise<{ userId: string; attempt: number }> {
   const raw = opts.reason.trim()
   if (!raw) throw new ReviewError('Alasan penolakan wajib diisi.')
@@ -124,7 +118,6 @@ export async function rejectDocument(prisma: PrismaClient, id: string, opts: { r
   })
 }
 
-/** Operator: gives a student a fresh set of KTM attempts. Old rejections stay as rows (and in the photo retention), but stop counting. */
 export async function resetKtmAttempts(prisma: PrismaClient, userId: string): Promise<number> {
   const rows = await prisma.studentDocument.findMany({ where: countedRejectionWhere(userId), select: { id: true, reviewer: true } })
   for (const r of rows) await prisma.studentDocument.update({ where: { id: r.id }, data: { reviewer: `reset:${r.reviewer}` } })

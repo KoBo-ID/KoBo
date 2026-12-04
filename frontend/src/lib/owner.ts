@@ -8,23 +8,16 @@ import { messageForError } from './errors';
 
 export type OwnershipType = 'PEMILIK' | 'PENGELOLA_KUASA' | 'LAINNYA';
 
-/**
- * The server refuses `owner.kos.create` with FORBIDDEN and a message starting with this text
- * (copied from OWNER_UNVERIFIED_MESSAGE in backend/src/trpc/trpc.ts, which is not importable from the browser).
- */
 export const OWNER_UNVERIFIED_PREFIX = 'Akun pemilik belum terverifikasi';
 export const isOwnerUnverifiedError = (message: string | null | undefined): boolean => !!message && message.startsWith(OWNER_UNVERIFIED_PREFIX);
 
-/** Query param that opens the documents dialog in OwnerLayout (`?dokumen=1`). */
 export const DOCS_PARAM = 'dokumen';
 
-// The declared role comes from `ownerVerification.status.ownershipType`; this copy only covers the moment before that query loads.
 const TYPE_KEY = 'kobo.ownerType';
 export function rememberOwnershipType(t: OwnershipType | undefined): void {
   try {
     if (t) localStorage.setItem(TYPE_KEY, t);
   } catch {
-    /* storage blocked: the docs step falls back to PEMILIK */
   }
 }
 export function recalledOwnershipType(): OwnershipType {
@@ -32,19 +25,16 @@ export function recalledOwnershipType(): OwnershipType {
     const v = localStorage.getItem(TYPE_KEY);
     if (v === 'PEMILIK' || v === 'PENGELOLA_KUASA' || v === 'LAINNYA') return v;
   } catch {
-    /* ignore */
   }
   return 'PEMILIK';
 }
 
-/** "Daftarkan diri sebagai pemilik": owner.becomeOwner, then refresh the session. The caller decides where to go next. */
 export function useBecomeOwner() {
   const trpc = useTRPC();
   const { refreshSession } = useAuthActions();
   const [error, setError] = useState<string | null>(null);
   const mutation = useMutation(trpc.owner.becomeOwner.mutationOptions());
 
-  /** Resolves true once registered, false with `error` set otherwise. */
   const becomeOwner = async (phone: string, ownershipType?: OwnershipType): Promise<boolean> => {
     setError(null);
     try {
@@ -61,7 +51,6 @@ export function useBecomeOwner() {
   return { becomeOwner, isPending: mutation.isPending, error };
 }
 
-/** Whether new kos may be created, the reason when not, and a way to open the documents dialog. */
 export function useOwnerGate() {
   const { me } = useSession();
   const [params, setParams] = useSearchParams();
@@ -86,7 +75,6 @@ export function useOwnerGate() {
   return { status, approved, reason: approved ? null : reason, openDocs, closeDocs, docsOpen: params.get(DOCS_PARAM) === '1' };
 }
 
-/** Owner document state (SLA text, per-document status). Enabled only for owners who are not yet approved. */
 export function useOwnerVerification() {
   const trpc = useTRPC();
   const { me } = useSession();

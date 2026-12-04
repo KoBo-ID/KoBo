@@ -5,7 +5,6 @@ export interface DetailNavItem {
   label: string;
 }
 
-/** Desktop-only in-page navigation (CSS hides it below the two-column breakpoint). The active link follows scroll. */
 export const DetailSectionNav: React.FC<{ items: DetailNavItem[] }> = ({ items }) => {
   const [active, setActive] = useState(items[0]?.id ?? '');
   const key = items.map((item) => item.id).join(',');
@@ -13,7 +12,6 @@ export const DetailSectionNav: React.FC<{ items: DetailNavItem[] }> = ({ items }
   useEffect(() => {
     if (typeof IntersectionObserver === 'undefined') return;
     const targets = key.split(',').map((id) => document.getElementById(id)).filter((el): el is HTMLElement => !!el);
-    // A section counts as current while it crosses the band 20%..35% from the top of the viewport.
     const observer = new IntersectionObserver(
       (entries) => {
         const current = entries.filter((entry) => entry.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];

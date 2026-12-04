@@ -32,7 +32,6 @@ import { useTRPC } from '../../lib/trpc';
 import { useOwnerGate } from '../../lib/owner';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 
-/** 'YYYY-MM-DD' (a WIB calendar day) as "5 Oktober 2026". */
 const formatLongDate = (d: string | null) =>
   d ? new Date(`${d}T00:00:00+07:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' }) : '-';
 
@@ -40,7 +39,6 @@ const CHANGED_NOTICE = 'Tagihan penyewa berubah. Periksa lagi sebelum mengakhiri
 const isConflict = (e: unknown) => (e as { data?: { code?: string } } | null)?.data?.code === 'CONFLICT';
 
 const START_STEPS =['Daftarkan kos', 'Tambah kamar dan harga', 'Terima pengajuan sewa'];
-
 
 const DashboardSkeleton: React.FC = () => (
   <div className="app-container owner-page" role="status" aria-live="polite" aria-label="Memuat papan okupansi">
@@ -77,7 +75,6 @@ export const OwnerDashboard: React.FC = () => {
   const gate = useOwnerGate();
   const trpc = useTRPC();
   const board = useQuery({ ...trpc.owner.board.queryOptions({ kosId: selectedKos?.id ?? '' }), enabled: !!selectedKos,
-    // Online payments settle by webhook: refresh while the tab is visible (React Query pauses hidden tabs by default).
     refetchInterval: 45_000,
     refetchIntervalInBackground: false,
   });
@@ -85,7 +82,6 @@ export const OwnerDashboard: React.FC = () => {
   const applications = useQuery({ ...trpc.application.ownerList.queryOptions({ kosId: selectedKos?.id ?? '' }), enabled: !!selectedKos });
   const { busyRoomId, markPaid, endTenancy, previewEnd } = useRoomActions(selectedKos?.id);
   const { addToast } = useAppStore();
-  // Two views of one set of queries: the overview (money, building, room board) and the inbox of things to act on.
   const [searchParams, setSearchParams] = useSearchParams();
   const tab: 'ringkasan' | 'tindakan' = searchParams.get('tab') === 'tindakan' ? 'tindakan' : 'ringkasan';
   const setTab = (next: 'ringkasan' | 'tindakan') =>
@@ -113,7 +109,6 @@ export const OwnerDashboard: React.FC = () => {
     if (confirmingRoom) confirmRef.current?.focus();
   }, [confirmingRoom]);
 
-  // "Lihat tunggakan" on the Ringkasan tile: once the Perlu tindakan tab has rendered, bring the section into view.
   useEffect(() => {
     if (!scrollToFormer || tab !== 'tindakan') return;
     const el = document.getElementById('former-arrears-title');
@@ -155,7 +150,6 @@ export const OwnerDashboard: React.FC = () => {
   if (board.isError) {
     return <ErrorState message="Gagal memuat papan kamar." onRetry={() => void board.refetch()} />;
   }
-  // Wait for the visits too so the page lands in its final layout. A failed visits query does not block it.
   if (!board.data || visits.isPending || applications.isPending) return <DashboardSkeleton />;
 
   const { rooms, summary } = board.data;
@@ -163,14 +157,12 @@ export const OwnerDashboard: React.FC = () => {
     .filter((r) => r.status === 'overdue' || r.status === 'due')
     .sort((a, b) => b.daysOverdue - a.daysOverdue);
 
-  // An ACTIVE tenancy past its lease end: nothing ends it by itself, so the owner is asked to extend or end it.
   const leaseEndedRooms = rooms.filter((r) => r.leaseEnded && r.tenancyId);
 
   const needsReview = rooms.filter((r) => r.payment?.state === 'NEEDS_REVIEW');
 
   const OK_PLAIN = 'Sewa diakhiri. Kamar kembali kosong.';
 
-  /** Fetches what ending would leave unpaid, then opens the bar (nothing owed) or the dialog (arrears). A booking cancel is always the bar. */
   const askEnd = async (room: BoardRoom) => {
     if (!room.tenancyId) return;
     lastTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -196,7 +188,6 @@ export const OwnerDashboard: React.FC = () => {
     const result = await endTenancy(room.id, room.tenancyId, { okMessage: OK_PLAIN });
     if (result.ok) return;
     if (isConflict(result.error)) {
-      // Arrears appeared after the preview: show them instead of ending silently.
       const fresh = await previewEnd(room.id, room.tenancyId, { quiet: true });
       if (fresh && fresh.arrearsTotal > 0) {
         setEndNotice(CHANGED_NOTICE);
@@ -227,7 +218,6 @@ export const OwnerDashboard: React.FC = () => {
         return;
       }
       if (fresh) {
-        // Nothing is owed any more: fall back to the plain bar.
         setEndDialog(null);
         setConfirmFuture(fresh.futureUnpaidCount > 0);
         setConfirmingRoom(room);
@@ -258,7 +248,6 @@ export const OwnerDashboard: React.FC = () => {
   const showStatus = (status: RoomStatus) => {
     setStatusFilter(status);
     document.getElementById('room-board-title')?.scrollIntoView({ block: 'start' });
-    // Land keyboard focus on the filter that is now applied.
     requestAnimationFrame(() => document.querySelector<HTMLElement>('[aria-label="Filter status kamar"] [aria-pressed="true"]')?.focus({ preventScroll: true }));
   };
   const confirmVerb = confirmingRoom?.status === 'booking' ? 'Batalkan booking' : 'Akhiri sewa';

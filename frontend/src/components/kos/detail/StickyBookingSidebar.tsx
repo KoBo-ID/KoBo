@@ -20,15 +20,12 @@ interface StickyBookingSidebarProps {
   onSelectLeaseMonths: (months: number) => void;
   onGoToCheckout: () => void;
   onOpenSurveyModal: () => void;
-  /** Daftar tunggu state of this kos. */
   waitlist: {
     status: WaitlistStatusResult | undefined;
-    /** Set when the student picked a full type in the room list (null = any type). */
     joinType: string | null | undefined;
     onBookOffer: (roomId: string) => void;
     onBackToBooking: () => void;
   };
-  /** Server verdict: demo and real accounts are kept apart, so no booking actions are offered. */
   demoBlocked?: boolean;
 }
 
@@ -53,7 +50,6 @@ export const StickyBookingSidebar: React.FC<StickyBookingSidebarProps> = ({
   const navigate = useNavigate();
   const trpc = useTRPC();
   const { me } = useSession();
-  // A PENDING request for this kos replaces "Ajukan Sewa" with its status (the list is cached app-wide).
   const myApplications = useQuery({ ...trpc.application.mine.queryOptions(), enabled: !!me && !demoBlocked });
   const hasPendingApplication = !!myApplications.data?.some((a) => a.kos.id === kos.id && a.status === 'PENDING');
   const discountStatus = useMyDiscountStatus();
@@ -71,7 +67,6 @@ export const StickyBookingSidebar: React.FC<StickyBookingSidebarProps> = ({
   };
   const quote = leaseQuote(quoteInput);
 
-  // Daftar tunggu: an offer to me wins, then my queue place, then the join form (full kos, or a full type picked in the list).
   const { status } = waitlist;
   const mine = demoBlocked ? null : (status?.mine ?? null);
   const offerEntry = mine?.status === 'OFFERED' ? mine : null;
@@ -80,12 +75,8 @@ export const StickyBookingSidebar: React.FC<StickyBookingSidebarProps> = ({
   const showJoin = !demoBlocked && !!status && !offerEntry && !queuedEntry && (full || waitlist.joinType !== undefined);
   const showBooking = !showJoin && !(queuedEntry && full);
 
-  // Phones: once the booking box has scrolled out of view, a thin bar keeps the price and both actions in reach.
-  // CSS shows it only below the two-column breakpoint (`.booking-phone-bar`).
   const asideRef = useRef<HTMLElement>(null);
   const [boxOffscreen, setBoxOffscreen] = useState(false);
-  // Sticky offset: normally just under the header; when the card is taller than the window the offset goes negative so
-  // the card's bottom (both actions) pins to the window bottom while the top scrolls away. No inner scrollbar, no hidden line.
   const [stickyTop, setStickyTop] = useState<string>('var(--sticky-top)');
   useEffect(() => {
     const el = asideRef.current;
@@ -115,9 +106,6 @@ export const StickyBookingSidebar: React.FC<StickyBookingSidebarProps> = ({
     return () => observer.disconnect();
   }, [phoneBarEligible]);
 
-  /* Height budget @1280x650 (worst case: discounted kos, 3 months, unverified hint). The sticky window is
-     650 - 72 header - 24 offset = 554px. The box shows every payment line, so on windows shorter than 800px CSS lets it scroll
-     with the page instead of squeezing it (see `.booking-sidebar` in components.css). */
   return (
     <>
     <aside
@@ -156,9 +144,8 @@ export const StickyBookingSidebar: React.FC<StickyBookingSidebarProps> = ({
         )}
 
         {showBooking && (<>
-        {/* Rent headline: the number people compare across kos. */}
         <div>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.35rem', flexWrap: 'wrap' /* G2-12: '/ bulan' wraps at 200% text */ }}>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.35rem', flexWrap: 'wrap'  }}>
             <span style={{ fontSize: '1.65rem', fontWeight: 800, lineHeight: 1.1, color: 'var(--text-main)', letterSpacing: '-0.02em', whiteSpace: 'nowrap' }}>
               {formatRupiah(selectedRoom.priceMonthly)}
             </span>
@@ -179,7 +166,6 @@ export const StickyBookingSidebar: React.FC<StickyBookingSidebarProps> = ({
           )}
         </div>
 
-        {/* Lease duration */}
         <div role="group" aria-label="Durasi sewa" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.5rem' }}>
           {[1, 3, 12].map((m) => (
             <button
@@ -204,8 +190,6 @@ export const StickyBookingSidebar: React.FC<StickyBookingSidebarProps> = ({
           ))}
         </div>
 
-        {/* Payment lines: always visible. Left out next to a daftar tunggu offer (the banner is the action and checkout
-            shows the total). */}
         {!offerEntry && (
         <div className="booking-lines">
           <div className="booking-lines__rows">
@@ -244,7 +228,6 @@ export const StickyBookingSidebar: React.FC<StickyBookingSidebarProps> = ({
         )}
         </>)}
 
-        {/* Strict CTA Visual Hierarchy: Exactly ONE Dominant Primary CTA (with an offer, the banner's "Ajukan Sewa" is it) */}
         {demoBlocked ? (
           <p data-testid="sidebar-demo-blocked" style={{ margin: 0, fontSize: 'var(--step--1)', color: 'var(--text-muted)' }}>
             Tidak tersedia untuk akun Anda
@@ -278,7 +261,6 @@ export const StickyBookingSidebar: React.FC<StickyBookingSidebarProps> = ({
             </Button>
           )}
 
-          {/* Subordinate Secondary Action: Ghost/Outline at Medium Size */}
           <Button
             variant="outline"
             size="md"

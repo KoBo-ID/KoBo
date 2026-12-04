@@ -16,10 +16,6 @@ export const FeaturedKos: React.FC<FeaturedKosProps> = ({ onOpenSurvey }) => {
   const trpc = useTRPC();
   const { data, isPending, isError, refetch } = useQuery(trpc.kos.list.queryOptions());
   const kosList = React.useMemo(() => (data ?? []).map(kosCardToKos), [data]);
-  // One full row of 4 on desktop; a 5th card would sit orphaned on row two.
-  // One kos per city first, so the row shows KoBo's spread rather than four
-  // listings from the same neighbourhood; falls back to list order when there
-  // are fewer than four cities.
   const featuredKos = React.useMemo(() => {
     const seen = new Set<string>();
     const spread = kosList.filter((k) => !seen.has(k.city) && seen.add(k.city));

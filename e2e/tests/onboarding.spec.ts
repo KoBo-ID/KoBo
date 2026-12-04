@@ -41,7 +41,6 @@ test('sign-up shows the code step; a wrong code is refused, the emailed code ver
 
   await input.fill(real)
   await dialog.getByRole('button', { name: 'Verifikasi', exact: true }).click()
-  // The account is made and the email verified: sign-up moves on to the (skippable) student verification step.
   await expect(page).toHaveURL(/langkah=3/)
   await expect(page.getByRole('heading', { level: 1, name: 'Verifikasi status mahasiswa' })).toBeVisible()
 })
@@ -98,7 +97,6 @@ test('forgot password shows a confirmation, and the emailed link sets a new pass
   await page.getByLabel('Kata Sandi Baru', { exact: true }).fill('Sandi-baru-456')
   await page.getByLabel('Ulangi Kata Sandi Baru').fill('Sandi-baru-456')
   await page.getByRole('button', { name: 'Simpan Kata Sandi Baru' }).click()
-  // Audit 2026-11-24: no dead-end "Kata sandi diperbarui" page any more; the reset goes straight back to /masuk with a toast.
   await expect(page.getByText('Kata sandi diperbarui. Silakan masuk.')).toBeVisible()
   await expect(page).toHaveURL(/\/masuk/)
 })
@@ -115,7 +113,6 @@ test('campus-email form shows for a real student and rejects a domain that is no
   await page.getByLabel('Email Kampus').fill('budi@gmail.com')
   await page.getByRole('button', { name: 'Kirim kode' }).click()
   await expect(page.getByRole('alert')).toContainText('belum terdaftar')
-  // The browser logs the 400 as a console error; it is the expected outcome here.
   expect(problems.filter((p) => p.includes('400'))).toHaveLength(1)
   problems.splice(0)
 })
@@ -149,7 +146,6 @@ test('a signed-in student can register as an owner from /owner/login and reach t
   await signUpVerified(page, 'pemilik')
   await page.goto('/owner/login')
   await page.getByRole('button', { name: 'Daftarkan diri sebagai pemilik' }).click()
-  // Registering is the "Data pemilik" step of the stepped sign-up, entered at step 3 with the account already made.
   await expect(page).toHaveURL(/\/masuk\?peran=pemilik&langkah=3/)
   const form = page.locator('main')
   await form.getByLabel('Nomor WhatsApp').fill('abc')
@@ -160,7 +156,6 @@ test('a signed-in student can register as an owner from /owner/login and reach t
   await expect(page).toHaveURL(/langkah=4/)
   await form.getByRole('button', { name: 'Nanti saja' }).click()
   await form.getByRole('button', { name: 'Ke dashboard' }).click()
-  // A new owner can look around, but kos can only be registered once the documents are approved.
   await expect(page).toHaveURL(/\/owner\/dashboard$/)
   await expect(page.getByTestId('owner-status-banner')).toContainText('Lengkapi dokumen untuk mulai mendaftarkan kos')
   await expect(page.getByRole('heading', { name: 'Papan okupansi', level: 1 })).toBeVisible()
@@ -179,7 +174,6 @@ test('mobile /masuk keeps Kembali and the brand, stacks the demo buttons, and ne
   const student = await page.getByRole('button', { name: 'Masuk sebagai Mahasiswa' }).boundingBox()
   const owner = await page.getByRole('button', { name: 'Masuk sebagai Pemilik' }).boundingBox()
   expect(student && owner).toBeTruthy()
-  // Stacked or side by side, the two boxes must not intersect, and both stay inside the 390px viewport.
   const apart = student!.y + student!.height <= owner!.y + 1 || owner!.y + owner!.height <= student!.y + 1 || student!.x + student!.width <= owner!.x + 1 || owner!.x + owner!.width <= student!.x + 1
   expect(apart, 'demo buttons overlap').toBe(true)
   for (const b of [student!, owner!]) expect(b.x >= 0 && b.x + b.width <= 390, 'demo button outside the viewport').toBe(true)

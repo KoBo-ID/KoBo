@@ -6,7 +6,6 @@ import { authedProcedure, ownerProcedure, router, studentProcedure } from './trp
 
 export interface MyVisit {
   id: string
-  /** 'YYYY-MM-DD' (WIB calendar day). */
   date: string
   timeSlot: 'PAGI' | 'SIANG'
   status: 'SCHEDULED' | 'COMPLETED' | 'CANCELLED'
@@ -34,7 +33,6 @@ const ALREADY_SCHEDULED = 'Anda sudah punya jadwal survey aktif di kos ini.'
 const NOT_SCHEDULED = 'Survey ini sudah selesai atau dibatalkan.'
 
 export const visitRouter = router({
-  /** One SCHEDULED visit per student per kos (a partial unique index backs the check). The date must be after today in WIB. */
   create: studentProcedure.input(visitCreateInput).mutation(async ({ ctx, input }): Promise<{ id: string }> => {
     const parsed = new Date(`${input.date}T00:00:00Z`)
     const real = isCalendarDay(input.date) && isoDay(parsed) === input.date
@@ -45,7 +43,6 @@ export const visitRouter = router({
     if (!kos) throw new TRPCError({ code: 'NOT_FOUND', message: 'Kos tidak ditemukan.' })
     if (kos.owner.userId === ctx.user.id) throw new TRPCError({ code: 'FORBIDDEN', message: 'Anda tidak bisa menjadwalkan survey di kos Anda sendiri.' })
     await assertDemoIsolation(ctx.prisma, ctx.user, kos.id)
-    // S-4: a SCHEDULED visit whose day has passed never resolves on its own; it would block the one-active-visit rule (and its unique index) forever.
     await ctx.prisma.visit.updateMany({
       where: { userId: ctx.user.id, kosId: kos.id, status: 'SCHEDULED', date: { lt: new Date(`${todayWIB(new Date())}T00:00:00Z`) } },
       data: { status: 'CANCELLED' },
@@ -63,7 +60,6 @@ export const visitRouter = router({
     }
   }),
 
-  /** The caller's visits, newest date first. */
   mine: authedProcedure.query(async ({ ctx }): Promise<MyVisit[]> => {
     const rows = await ctx.prisma.visit.findMany({
       where: { userId: ctx.user.id },
@@ -73,7 +69,6 @@ export const visitRouter = router({
     return rows.map((v) => ({ id: v.id, date: isoDay(v.date), timeSlot: v.timeSlot, status: v.status, notes: v.notes, kos: v.kos }))
   }),
 
-  /** Own visits only, and only while still SCHEDULED. */
   cancel: authedProcedure.input(visitIdInput).mutation(async ({ ctx, input }): Promise<{ id: string }> => {
     const visit = await ctx.prisma.visit.findUnique({ where: { id: input.visitId }, select: { userId: true } })
     if (!visit || visit.userId !== ctx.user.id) throw new TRPCError({ code: 'FORBIDDEN', message: 'Anda hanya dapat membatalkan survey Anda sendiri.' })
@@ -83,7 +78,6 @@ export const visitRouter = router({
   }),
 })
 
-/** owner.visits: every visit of one kos with the student's contact, soonest first. */
 export const ownerVisits = ownerProcedure.input(kosIdOnly).query(async ({ ctx, input }): Promise<OwnerVisit[]> => {
   const rows = await ctx.prisma.visit.findMany({
     where: { kosId: input.kosId },
@@ -93,7 +87,6 @@ export const ownerVisits = ownerProcedure.input(kosIdOnly).query(async ({ ctx, i
   return rows.map((v) => ({ id: v.id, date: isoDay(v.date), timeSlot: v.timeSlot, status: v.status, notes: v.notes, student: v.user }))
 })
 
-/** owner.visit: the visit is looked up inside the (already authorized) kos, so a foreign visit id is NOT_FOUND. */
 export const ownerVisitRouter = router({
   complete: ownerProcedure.input(visitCompleteInput).mutation(async ({ ctx, input }): Promise<{ id: string }> => {
     const visit = await ctx.prisma.visit.findFirst({ where: { id: input.visitId, kosId: input.kosId }, select: { id: true } })

@@ -1,5 +1,3 @@
-// Per-procedure outcome counts from a proxy log (and optionally a backend-instrumentation log).
-// Usage: node e2e/gap/analyze.mjs <proxy.jsonl> [backend.jsonl] > out.csv
 import fs from 'node:fs'
 const procs = fs.readFileSync('notes/gap-tests/inventory/procedures.csv', 'utf8').split('\n').slice(1).filter(Boolean).map((l) => l.split(',')[0])
 const stats = Object.fromEntries(procs.map((p) => [p, { ok: 0, denied: 0, invalid: 0, other: 0 }]))

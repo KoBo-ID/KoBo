@@ -1,8 +1,3 @@
-// Operator tool for refunds that automation cannot finish. Read docs/ in deploy/XENDIT_RUNBOOK.md section 6 first.
-//
-//   npm run refunds:admin -w backend -- list
-//   npm run refunds:admin -w backend -- resolve <refundId> succeeded|failed     (after checking the provider dashboard)
-//   npm run refunds:admin -w backend -- requeue <refundId> --confirm-not-refunded
 import '../src/env.ts'
 import { createPrisma } from '../src/db/client.ts'
 import { requireEnv } from '../src/env.ts'

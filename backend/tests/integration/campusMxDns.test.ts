@@ -1,4 +1,3 @@
-// C-09: the real DNS MX resolver (node:dns is mocked; no network).
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const resolveMx = vi.hoisted(() => vi.fn())

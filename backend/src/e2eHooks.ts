@@ -11,12 +11,6 @@ import { PaymentService } from './payment/service.ts'
 import { XenditError } from './payment/xendit.ts'
 import { advanceAllWaitlists } from './waitlist.ts'
 
-/*
- * Test/e2e only. Everything here is wired solely when env.ts e2eHooksEnabled() allows it (ALLOW_E2E_HOOKS=1 plus
- * PAYMENT_PROVIDER=mock, a loopback database and, in production mode, ALLOW_MOCK_PAYMENTS=1). Real users then go through the full
- * XENDIT pipeline (attempts, webhook, reconcile, refunds) against FakeXenditProvider instead of the network; demo users stay MOCK.
- */
-
 export const E2E_CALLBACK_TOKEN = 'e2e-callback-token'
 export const E2E_BUSINESS_ID = 'kobo-e2e-business'
 
@@ -25,16 +19,11 @@ export type FakeRefundMode = 'SUCCEEDED' | 'PENDING' | 'FAILED' | 'ERROR'
 
 const REQUEST_PREFIX = 'pr_e2e_'
 
-/** Network-free stand-in for Xendit. Ids embed the KoBo Payment.id so a test can build matching webhook bodies. */
 export class FakeXenditProvider implements PaymentProvider {
   readonly kind = 'XENDIT' as const
-  // Explicit field, not a parameter property: Node's strip-only TypeScript mode rejects those.
   private readonly prisma: Pick<PrismaClient, 'payment'>
-  /** What getSession reports per payment (default ACTIVE). Set by POST /api/__e2e/xendit/session. */
   readonly sessions = new Map<string, FakeSessionState>()
-  /** How createRefund answers per payment (default SUCCEEDED). Set by POST /api/__e2e/xendit/refund. */
   readonly refundModes = new Map<string, FakeRefundMode>()
-  /** Invoices whose next createCheckout fails once with a provider outage. Set by POST /api/__e2e/xendit/outage. */
   readonly failCheckout = new Set<string>()
 
   constructor(prisma: Pick<PrismaClient, 'payment'>) {
@@ -51,7 +40,6 @@ export class FakeXenditProvider implements PaymentProvider {
       providerSessionId: `ps_e2e_${id}`,
       providerPaymentRequestId: null,
       providerBusinessId: E2E_BUSINESS_ID,
-      // A real Xendit host so the frontend's checkout allow-list accepts it; specs stub the host and follow the return links.
       checkoutUrl: `https://checkout-staging.xendit.co/e2e/${id}?success=${encodeURIComponent(input.successReturnUrl)}&failure=${encodeURIComponent(input.failureReturnUrl)}`,
       expiresAt: input.expiresAt,
     }
@@ -85,7 +73,6 @@ export class FakeXenditProvider implements PaymentProvider {
 export interface E2eHooks {
   provider: FakeXenditProvider
   paymentService: PaymentService
-  /** Collects the WhatsApp messages the notify tick would send; read through POST /api/__e2e/whatsapp. */
   whatsapp: FakeWhatsApp
 }
 
@@ -99,7 +86,6 @@ export function createE2eHooks(prisma: PrismaClient): E2eHooks {
   return { provider, paymentService, whatsapp: new FakeWhatsApp() }
 }
 
-/** Single entry for index.ts (dynamic import, only when env.ts e2eHooksEnabled() allowed it): the fake payment service plus the route mount. */
 export function wireE2e(prisma: PrismaClient): { paymentService: PaymentService; mount: (app: Hono) => void } {
   const hooks = createE2eHooks(prisma)
   return { paymentService: hooks.paymentService, mount: (app) => mountE2eHooks(app, prisma, hooks) }
@@ -110,10 +96,6 @@ const sessionBody = z.object({ paymentId: z.string().min(1), state: z.enum(['ACT
 const refundBody = z.object({ paymentId: z.string().min(1), mode: z.enum(['SUCCEEDED', 'PENDING', 'FAILED', 'ERROR']) })
 const outageBody = z.object({ invoiceId: z.string().min(1) })
 
-/**
- * Mounted by createApp before the /api/* 404, only when hooks exist. No authentication: the env guard is the protection.
- * Each route takes JSON and answers { ok: true, ... } or 400 { ok: false, error }.
- */
 export function mountE2eHooks(app: Hono, prisma: PrismaClient, hooks: E2eHooks): void {
   const route = <T extends z.ZodType>(path: string, schema: T, run: (body: z.infer<T>) => Promise<unknown> | unknown) =>
     app.post(path, async (c) => {
@@ -122,7 +104,6 @@ export function mountE2eHooks(app: Hono, prisma: PrismaClient, hooks: E2eHooks):
       return c.json({ ok: true, result: (await run(parsed.data)) ?? null })
     })
 
-  // Runs one background worker once, on demand. Global: it also touches other specs' rows, so assert only your own ids.
   route('/api/__e2e/tick', tickBody, ({ worker, now }) => {
     const at = now ? new Date(now) : new Date()
     if (worker === 'sweep') return sweepStalePayments(prisma, hooks.paymentService, { limit: 500, now: at })

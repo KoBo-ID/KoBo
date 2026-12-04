@@ -1,10 +1,6 @@
 import type { Page, Route } from '@playwright/test'
 import { test, expect, loginAs } from './fixtures'
 
-// The e2e server runs the mock provider, so the hosted Xendit redirect cannot happen for real. These tests stub the
-// tRPC responses the checkout UI depends on and prove the UI's own rules: safe redirects, waiting, and never trusting
-// the `?result=success` return flag.
-
 const trpc = (data: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: { data } }) })
 const iso = (ms: number) => new Date(Date.now() + ms).toISOString()
 
@@ -28,7 +24,7 @@ const tenancy = (invoice: Record<string, unknown>) => [
     startDate: '2026-11-01',
     durationMonths: 3,
     expiresAt: iso(6 * 3600_000),
-    endCause: null, // MyKos treats anything but null as an ended tenancy ("Tidak ditagih, ..."), so the fixture must say it is live
+    endCause: null,
     kos: { id: 'kos-1', name: 'Kos Uji Bayar', address: 'Jl. Uji', image: null, ownerName: 'Pemilik', ownerPhone: null },
     room: { id: 'room-1', roomNumber: 'A1', floor: 1, type: 'Standar', priceMonthly: 1_000_000 },
     invoices: [
@@ -87,7 +83,6 @@ test('returning with result=success only waits, then offers Periksa Status; it n
   })
   await page.goto('/my-kos?payment=pay-1&result=success')
   await expect(page.getByText('Memeriksa status secara otomatis…')).toBeVisible()
-  // Audit 2026-11-24 (SIM-016): the row status reads "Menunggu konfirmasi" in place of "Belum dibayar" without duplicating the wording.
   await expect(page.getByText('Menunggu konfirmasi', { exact: true })).toBeVisible()
   await expect(page.getByText('Belum dibayar')).toHaveCount(0)
   await page.clock.fastForward(65_000)

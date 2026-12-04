@@ -1,8 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BuildingPoster } from './BuildingPoster';
 
-// Gate runs BEFORE the dynamic import, so mobile / reduced-motion / no-WebGL
-// visitors download ZERO bytes of three.
 function shouldLoad3D(): boolean {
   if (typeof window === 'undefined') return false;
   if (window.innerWidth < 768) return false;
@@ -22,7 +20,6 @@ export const HeroScene: React.FC = () => {
   const [armed, setArmed] = useState(false);
   const [live, setLive] = useState(false);
 
-  // Effect 1: arm once the stage is near the viewport.
   useEffect(() => {
     const el = host.current;
     if (!el || !shouldLoad3D()) return;
@@ -39,7 +36,6 @@ export const HeroScene: React.FC = () => {
     return () => io.disconnect();
   }, []);
 
-  // Effect 2: fetch three and run the imperative scene.
   useEffect(() => {
     const el = host.current;
     if (!armed || !el) return;
@@ -53,7 +49,6 @@ export const HeroScene: React.FC = () => {
         });
       })
       .catch(() => {
-        /* chunk failed: poster stays */
       });
     return () => {
       cancelled = true;

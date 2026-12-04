@@ -1,8 +1,5 @@
 import React, { createContext, useCallback, useContext, useState } from 'react';
 
-// UI state only. Everything that is data (kos, bookings, visits, the signed-in user) comes from the server
-// through tRPC + TanStack Query; persona is derived from the session, never stored here.
-
 export interface ToastNotification {
   id: string;
   type: 'success' | 'info' | 'warning' | 'error';
@@ -10,11 +7,9 @@ export interface ToastNotification {
 }
 
 interface AppContextType {
-  // Global sign-in dialog.
   authModalOpen: boolean;
   openAuthModal: () => void;
   closeAuthModal: () => void;
-  // Toasts
   toasts: ToastNotification[];
   addToast: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
   removeToast: (id: string) => void;

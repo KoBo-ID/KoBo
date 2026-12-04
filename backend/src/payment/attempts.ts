@@ -32,7 +32,6 @@ function returnUrls(paymentId: string) {
   return { successReturnUrl: `${base}&result=success`, failureReturnUrl: `${base}&result=cancel` }
 }
 
-/** Closes attempts that can no longer complete: lapsed sessions and CREATING rows whose provider call was lost. */
 export async function expireStaleAttempts(tx: Prisma.TransactionClient, invoiceId: string, now: Date): Promise<void> {
   await tx.payment.updateMany({ where: { invoiceId, provider: { in: ONLINE }, status: 'PENDING', expiresAt: { lte: now } }, data: { status: 'EXPIRED' } })
   await tx.payment.updateMany({
@@ -41,7 +40,6 @@ export async function expireStaleAttempts(tx: Prisma.TransactionClient, invoiceI
   })
 }
 
-/** A live attempt is CREATING/PENDING and not past its expiry; a null expiry counts as live. */
 export const hasLiveAttempt = (tx: Prisma.TransactionClient, invoiceId: string, now: Date) =>
   tx.payment.findFirst({
     where: { invoiceId, provider: { in: ONLINE }, status: { in: LIVE }, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
@@ -50,10 +48,6 @@ export const hasLiveAttempt = (tx: Prisma.TransactionClient, invoiceId: string, 
 
 type Phase1 = { existing: LiveAttempt } | { created: { id: string; amount: number; expiresAt: Date } }
 
-/**
- * Opens (or reuses) the single live online attempt for an invoice. Phase 1 decides under the invoice row lock (the same
- * lock recordManual takes); phase 2 calls the provider outside any transaction, so a slow gateway never holds a lock.
- */
 export async function startPaymentAttempt(
   prisma: PrismaClient,
   provider: PaymentProvider,
@@ -61,7 +55,6 @@ export async function startPaymentAttempt(
   invoiceId: string,
   now = new Date(),
 ): Promise<StartPaymentResult> {
-  // A margin over the provider's own check, which uses a later clock reading.
   const minWindow = provider.kind === 'XENDIT' ? MIN_XENDIT_CHECKOUT_WINDOW_MS + 30_000 : MIN_MOCK_WINDOW_MS
   const liveWhere = { invoiceId, provider: { in: ONLINE }, status: { in: LIVE } }
 
@@ -73,7 +66,7 @@ export async function startPaymentAttempt(
       if (!invoice) throw new TRPCError({ code: 'NOT_FOUND', message: 'Tagihan tidak ditemukan.' })
       if (invoice.status === 'PAID') throw new TRPCError({ code: 'CONFLICT', message: 'Tagihan ini sudah lunas.' })
       if (invoice.status === 'WAIVED') {
-        throw new TRPCError({ code: 'CONFLICT', message: 'Tagihan ini sudah dihapus oleh pemilik kos.' }) // COPY: reviewed (part 2)
+        throw new TRPCError({ code: 'CONFLICT', message: 'Tagihan ini sudah dihapus oleh pemilik kos.' })
       }
 
       await expireStaleAttempts(tx, invoiceId, now)
@@ -95,7 +88,6 @@ export async function startPaymentAttempt(
       return { created: { id: payment.id, amount: payment.amount, expiresAt } }
     })
   } catch (e) {
-    // A concurrent writer won the partial unique index: hand back its attempt instead of a 500.
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
       const existing = await prisma.payment.findFirst({ where: liveWhere, select: liveSelect })
       if (existing) return resultFor(existing)
@@ -130,7 +122,6 @@ export async function startPaymentAttempt(
     return { kind: 'DEMO', paymentId: id, expiresAt: session.expiresAt }
   } catch (e) {
     if (e instanceof TRPCError) throw e
-    // Unknown outcome (timeout/5xx): the Session may exist; the webhook recovers it via reference_id = Payment.id.
     if (e instanceof XenditError && e.outcomeUnknown) return { kind: 'PROCESSING', paymentId: id }
     const failureCode = e instanceof XenditError ? e.code : 'PROVIDER_ERROR'
     await prisma.payment.updateMany({ where: { id, status: 'CREATING' }, data: { status: 'FAILED', failureCode } })

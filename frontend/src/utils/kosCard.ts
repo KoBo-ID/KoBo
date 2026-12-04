@@ -7,13 +7,8 @@ const rb = (n: number) => `Rp ${Math.round(n / 1000)}rb`;
 
 export const studentDiscountLabel = (amount: number) => (amount > 0 ? `${DISCOUNT_LABEL} ${rb(amount)}` : '');
 
-/** Walking time at ~80 m/min, never below one minute. */
 export const walkMinutes = (meters: number | null) => Math.max(1, Math.round((meters ?? 0) / 80));
 
-/**
- * Adapts a server card (`kos.list` / `kos.search`) to the legacy `Kos` shape ListingCard renders.
- * Detail-only fields (rooms, rules, owner...) stay empty; Detail uses `kosDetailToKos` instead.
- */
 export function kosCardToKos(c: KosCard): Kos {
   const campus = CAMPUSES.find((x) => x.id === c.nearestCampusId);
   return {
@@ -37,7 +32,7 @@ export function kosCardToKos(c: KosCard): Kos {
     studentDiscountAmount: c.studentDiscountAmount,
     studentDiscountLabel: studentDiscountLabel(c.studentDiscountAmount),
     isDemoListing: c.isDemoListing,
-    applicationFee: 0, // cards do not carry the fee; kosDetailToKos supplies it
+    applicationFee: 0,
     images: c.images,
     privateAmenities: [],
     sharedAmenities: [],

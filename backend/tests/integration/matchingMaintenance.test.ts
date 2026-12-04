@@ -4,7 +4,6 @@ import { renderEmail } from '../../src/emailTemplates.ts'
 import { resetDb } from '../../src/db/seed.ts'
 import { prisma } from '../helpers.ts'
 
-// The clock is pinned to a fixed instant; every fixture is placed relative to it.
 const NOW = new Date('2027-03-10T10:00:00Z')
 const MIN = 60_000
 const HOUR = 3_600_000
@@ -67,7 +66,6 @@ const digests = () => prisma.emailOutbox.findMany({ where: { template: 'matching
 beforeEach(async () => {
   await resetDb(prisma)
   await prisma.emailOutbox.deleteMany({})
-  // The pinned clock is months after the seed, so the seeded demo request and chat would count as expired/unread. Start clean.
   await prisma.partnerConnection.deleteMany({})
   await prisma.partnerRequest.deleteMany({})
 })
@@ -130,7 +128,6 @@ describe('runMatchingMaintenance: digest', () => {
     expect(mail.subject).toContain('Ada pesan baru dari Andi')
     expect(mail.text + mail.html).not.toContain('rahasia')
 
-    // A newer message arrives; at +5 h 30 min the 6 h window since the first digest is still open, at +6 h 1 min it is not.
     await prisma.partnerMessage.create({ data: { connectionId: conn.id, senderId: a.id, body: 'lagi', createdAt: at(1 * HOUR) } })
     expect((await runMatchingMaintenance(prisma, at(5 * HOUR + 30 * MIN))).digests).toBe(0)
     expect((await runMatchingMaintenance(prisma, at(6 * HOUR + 1 * MIN))).digests).toBe(1)
@@ -215,7 +212,6 @@ describe('runMatchingMaintenance: purge', () => {
     expect(await prisma.partnerMessage.count({ where: { connectionId: old.id } })).toBe(0)
     expect(await prisma.partnerMessage.count({ where: { connectionId: recent.id } })).toBe(1)
     expect(await prisma.partnerMessage.count({ where: { connectionId: live.id } })).toBe(1)
-    // The connection row itself stays (it is the audit trail for reports and the frozen shortlist).
     expect(await prisma.partnerConnection.count({ where: { id: old.id } })).toBe(1)
   })
 

@@ -7,16 +7,11 @@ import { Button } from '../ui/Button';
 interface FacilityEditorProps {
   scope: FacilityScope;
   value: FacilityItem[];
-  /** Receives the whole list (both scopes); this editor only touches the items of its own scope. */
   onChange: (next: FacilityItem[]) => void;
 }
 
 const sameItem = (a: FacilityItem, label: string, scope: FacilityScope) => a.scope === scope && a.label.toLowerCase() === label.toLowerCase();
 
-/**
- * Facilities of one scope: tap a suggestion to list it, add your own, and say for each whether it is included or paid, with a
- * short note ("100 Mbps", "15 motor"). Nothing is pre-selected: an empty list stays empty until the owner chooses.
- */
 export const FacilityEditor: React.FC<FacilityEditorProps> = ({ scope, value, onChange }) => {
   const baseId = useId();
   const groups = FACILITY_GROUPS.filter((g) => g.scope === scope && g.id !== 'LAINNYA');

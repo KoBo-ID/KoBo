@@ -2,9 +2,6 @@ import { deflateSync } from 'node:zlib'
 import { test, expect, loginAs } from './fixtures'
 import { wibDate } from './seams'
 
-// Slice 11: reviews (tenant writes, owner replies), photo upload (client-side resize -> presigned PUT -> confirm)
-// and the room edit action. No hard-coded counts: every assertion is relative to what the test just did.
-
 type Room = { id: string; roomNumber: string; status: string; type: string }
 type OwnerKos = { id: string; name: string; rooms: Room[] }
 
@@ -31,7 +28,6 @@ function chunk(type: string, data: Buffer) {
   crc.writeUInt32BE(crc32(body))
   return Buffer.concat([len, body, crc])
 }
-/** A small valid RGB PNG (a diagonal gradient), generated so the repo carries no binary fixture. */
 function makePng(width: number, height: number): Buffer {
   const ihdr = Buffer.alloc(13)
   ihdr.writeUInt32BE(width, 0)
@@ -50,12 +46,10 @@ test('a paying tenant reviews their kos, it appears on Detail, and the owner rep
   const baseURL = test.info().project.use.baseURL as string
   const origin = new URL(baseURL).origin
 
-  // The demo owner's kos with a vacant room.
   const ownerCtx = await browser.newContext({ baseURL })
   const ownerPage = await ownerCtx.newPage()
   await loginAs(ownerPage, 'owner')
   const kosList = await trpcData<OwnerKos[]>(await ownerPage.request.get('/api/trpc/owner.myKos'))
-  // A student holds one room per kos (G2-05), so skip any kos where the demo student already has a live tenancy.
   await loginAs(page, 'student')
   const rentedKos = new Set(
     (await trpcData<{ status: string; derivedStatus: string; kos: { id: string } }[]>(await page.request.get('/api/trpc/booking.mine')))
@@ -65,7 +59,6 @@ test('a paying tenant reviews their kos, it appears on Detail, and the owner rep
   const kos = kosList.find((k) => !rentedKos.has(k.id) && k.rooms.some((r) => r.status === 'vacant'))
   expect(kos, 'an owner kos with a vacant room').toBeTruthy()
 
-  // Demo student applies; the owner approves, then the student starts and simulates the demo payment.
   const startDate = wibDate(3)
   let invoiceId = ''
   for (const room of kos!.rooms.filter((r) => r.status === 'vacant').sort(() => Math.random() - 0.5)) {
@@ -97,7 +90,6 @@ test('a paying tenant reviews their kos, it appears on Detail, and the owner rep
   const paid = await page.request.post('/api/trpc/payment.simulate', { data: { paymentId }, headers: { origin } })
   expect(paid.ok(), 'simulated payment').toBe(true)
 
-  // Write the review on Detail.
   const comment = `Kamar nyaman, Wi-Fi lancar (${Date.now()})`
   await page.goto(`/kos/${kos!.id}`)
   const revealAllReviews = async () => {
@@ -110,15 +102,12 @@ test('a paying tenant reviews their kos, it appears on Detail, and the owner rep
   await page.getByRole('button', { name: 'Kebersihan Kamar & Gedung: 5 bintang' }).click()
   await page.getByLabel('Ceritakan pengalaman tinggal Anda').fill(comment)
   await page.getByRole('button', { name: 'Kirim Ulasan' }).click()
-  // Wait for the new review to land in the refetched list; lower-rated reviews sort past the first 5 on busy kos.
   await expect(page.locator('.kos-reviews__item').filter({ hasText: comment })).toHaveCount(1)
   await revealAllReviews()
   await expect(page.getByText(comment)).toBeVisible()
 
-  // Demo student is campus-verified, so the snapshot badge shows.
   await expect(page.getByText('Mahasiswa terverifikasi').first()).toBeVisible()
 
-  // The owner sees it in Ulasan and replies.
   await ownerPage.goto(`/owner/reviews?kos=${kos!.id}`)
   const card = ownerPage.getByTestId('owner-review').filter({ hasText: comment })
   await expect(card).toBeVisible()
@@ -128,9 +117,7 @@ test('a paying tenant reviews their kos, it appears on Detail, and the owner rep
   await card.getByRole('button', { name: 'Kirim' }).click()
   await expect(card.getByText(reply)).toBeVisible()
 
-  // ...and the tenant sees the reply on Detail.
   await page.reload()
-  // Reviews past the fifth sit behind "Lihat ulasan lainnya"; open it when the list is long.
   await revealAllReviews()
   await expect(page.getByText(reply)).toBeVisible()
   await ownerCtx.close()
@@ -150,7 +137,6 @@ test('an owner uploads a photo: it is resized in the browser, stored, and shows 
   await page.getByTestId('photo-input').setInputFiles({ name: 'ruang-tamu.png', mimeType: 'image/png', buffer: makePng(1000, 600) })
   await expect(photos).toHaveCount(before + 1)
 
-  // The stored object is a real WebP, served from the public URL.
   const last = photos.last().getByRole('img')
   const src = await last.getAttribute('src')
   expect(src).toBeTruthy()
@@ -159,7 +145,6 @@ test('an owner uploads a photo: it is resized in the browser, stored, and shows 
   expect(served.headers()['content-type']).toBe('image/webp')
   expect((await served.body()).byteLength).toBeLessThan(2 * 1024 * 1024)
 
-  // Cleanup keeps reruns tidy.
   await photos.last().getByRole('button', { name: /Hapus foto/ }).click()
   await page.getByRole('dialog').filter({ hasText: 'Hapus foto ini?' }).getByRole('button', { name: 'Hapus Foto', exact: true }).click()
   await expect(photos).toHaveCount(before)
@@ -168,7 +153,6 @@ test('an owner uploads a photo: it is resized in the browser, stored, and shows 
 test('an owner edits a room from Kelola Properti', async ({ page }) => {
   await loginAs(page, 'owner')
   await page.goto('/owner/kos')
-  // Room actions live in each row's overflow menu ("Aksi Kamar N").
   const first = page.getByRole('button', { name: /^Aksi Kamar / }).first()
   await expect(first).toBeVisible()
   const label = (await first.getAttribute('aria-label'))!

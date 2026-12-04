@@ -2,9 +2,6 @@ import type { Page } from '@playwright/test'
 import { test, expect, loginAs } from './fixtures'
 import { ownIp } from './accounts'
 
-// Responsive regression gate: every top-level route stays free of horizontal page scroll at phone, tablet, short
-// laptop and desktop widths, and the overlays that matter on a phone fit the viewport. Layout only, no pixel snapshots.
-
 const VIEWPORTS = [
   { name: '320 reflow', width: 320, height: 640 },
   { name: '390 phone', width: 390, height: 844 },
@@ -16,7 +13,6 @@ const VIEWPORTS = [
 const STUDENT_ROUTES = ['/', '/search', '/kos/kos-1', '/my-kos', '/profile', '/does-not-exist', '/verifikasi-email', '/reset-password', '/owner/owner-1', '/kontak', '/syarat', '/privasi', '/teman-sekamar', '/teman-sekamar/profil', '/teman-sekamar/pesan']
 const OWNER_ROUTES = ['/owner/dashboard', '/owner/dashboard?tab=tindakan', '/owner/kos', '/owner/reviews']
 
-/** The page may not scroll sideways. A negative value is the reserved scrollbar gutter. */
 const horizontalOverflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 
 async function settle(page: Page, url: string) {
@@ -61,7 +57,6 @@ for (const vp of VIEWPORTS) {
       await expect(categories).toHaveCount(7)
       const poiBox = (await poi.boundingBox())!
       const poiColumns = await poi.locator('.kos-poi__categories').evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length)
-      // Narrow: 2 columns. Wide: a 12-track grid where the first four categories take 3 tracks and the rest 4 (4 + 3 tiles).
       expect(poiColumns).toBe(vp.width <= 390 ? 2 : 12)
       const firstRowTiles = await categories.evaluateAll((els) => els.filter((el) => el.getBoundingClientRect().top === els[0].getBoundingClientRect().top).length)
       expect(firstRowTiles).toBe(vp.width <= 390 ? 2 : 4)
@@ -81,7 +76,6 @@ for (const vp of VIEWPORTS) {
       await expect(ruleButtons).not.toHaveCount(0)
       for (let i = 0; i < await ruleButtons.count(); i++) {
         const button = ruleButtons.nth(i)
-        // Rule groups start collapsed; each opens on demand.
         await expect(button).toHaveAttribute('aria-expanded', 'false')
         const panel = page.locator(`#${await button.getAttribute('aria-controls')}`)
         await button.click()
@@ -136,7 +130,6 @@ for (const vp of VIEWPORTS) {
       await settle(page, '/masuk?peran=pemilik')
       await page.locator('main').getByRole('button', { name: 'Daftar baru' }).click()
       expect(await horizontalOverflow(page), `/masuk register at ${vp.name}`).toBeLessThanOrEqual(0)
-      // Step 2 (email code) needs a real registration; the code comes from the e2e outbox.
       const email = `resp-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`
       const form = page.locator('main')
       await form.getByLabel('Nama Lengkap').fill('Penguji Responsif Dengan Nama Yang Sangat Panjang Sekali')
@@ -181,7 +174,6 @@ for (const vp of VIEWPORTS) {
       await settle(page, '/my-kos')
       await expect(page.getByTestId('tenancy-card')).toHaveCount(rentals.length)
       expect(await horizontalOverflow(page), `/my-kos stubbed at ${vp.name}`).toBeLessThanOrEqual(0)
-      // Every action button stays inside its card.
       const cards = page.getByTestId('tenancy-card')
       for (let i = 0; i < rentals.length; i++) {
         const card = (await cards.nth(i).boundingBox())!
@@ -204,7 +196,6 @@ for (const vp of VIEWPORTS) {
       expect(box.y).toBeGreaterThanOrEqual(0)
       expect(box.y + box.height).toBeLessThanOrEqual(vp.height)
       expect(box.x + box.width).toBeLessThanOrEqual(vp.width)
-      // The footer may sit below the fold of a short viewport, but must be reachable by scrolling the body.
       const cancel = dialog.getByRole('button', { name: 'Batal' })
       await cancel.scrollIntoViewIfNeeded()
       await expect(cancel).toBeInViewport()
@@ -225,8 +216,6 @@ test.describe('phone-only layout', () => {
       expect(b.height).toBeGreaterThanOrEqual(40)
       expect(b.width).toBeGreaterThanOrEqual(40)
     }
-    // Scrolled to the very end, the footer's last line is not hidden behind the dock.
-    // Polled (G2-18): under parallel load the page can still grow after the first scroll, so re-scroll until it settles.
     await expect
       .poll(async () => {
         await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
@@ -244,7 +233,6 @@ test.describe('phone-only layout', () => {
     await expect(row).toBeVisible()
     const rowBox = (await row.boundingBox())!
     expect(rowBox.width).toBeLessThanOrEqual(390)
-    // The row action menu opens inside the viewport instead of being clipped by a scroll wrapper.
     await row.getByRole('button', { name: /Aksi lainnya/ }).click()
     const menu = page.getByRole('menu')
     await expect(menu).toBeVisible()
@@ -272,7 +260,6 @@ test.describe('phone-only layout', () => {
     const b = (await row.boundingBox())!
     expect(b.x + b.width).toBeLessThanOrEqual(390)
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
-    // The room action button keeps its full tap size inside the card.
     const action = row.getByRole('button', { name: /Aksi Kamar/ })
     const a = (await action.boundingBox())!
     expect(a.width).toBeGreaterThanOrEqual(40)
@@ -295,7 +282,6 @@ test.describe('phone-only layout', () => {
   })
 })
 
-// WCAG 1.4.4: text-only resize to 200% must not break the headers or push the page sideways.
 test.describe('200% text', () => {
   test.use({ viewport: { width: 390, height: 844 } })
 
@@ -324,7 +310,6 @@ test.describe('200% text', () => {
   })
 })
 
-// WCAG 2.5.8: inline text-link buttons are at least 24px tall.
 test.describe('tap target floor', () => {
   const heights = (page: Page, selector: string) => page.locator(selector).evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height))
 
@@ -340,7 +325,6 @@ test.describe('tap target floor', () => {
     await expect(page).toHaveURL(/[/]checkout[/]/)
     const back = (await page.locator('.kobo-back').boundingBox())!
     expect(back.height, 'Kembali').toBeGreaterThanOrEqual(24)
-    // A paid invoice renders the receipt link (.mk-link); stub one so the check never passes vacuously.
     await page.route('**/api/trpc/booking.mine*', (r) => r.fulfill(trpc([tenancy('t-1', 'ACTIVE', 'paid', [invoice('i-1', { status: 'PAID', receiptNo: 'KB-0001', receiptNumber: 1 })])])))
     await settle(page, '/my-kos')
     await page.unroute('**/api/trpc/booking.mine*')

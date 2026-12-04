@@ -2,7 +2,6 @@ import React from 'react';
 import { SearchX } from 'lucide-react';
 import { Button, ButtonLink } from './Button';
 
-/** Failed request: Indonesian message and a retry button. Reserves vertical space like the content it replaces. */
 export const ErrorState: React.FC<{ message: string; onRetry: () => void; minHeight?: string }> = ({
   message,
   onRetry,
@@ -28,7 +27,6 @@ export const ErrorState: React.FC<{ message: string; onRetry: () => void; minHei
   </div>
 );
 
-/** A record that does not exist (NOT_FOUND from the API). */
 export const NotFoundState: React.FC<{ title: string; text: string; linkTo: string; linkLabel: string }> = ({
   title,
   text,

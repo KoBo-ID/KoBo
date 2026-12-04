@@ -3,11 +3,6 @@ import type { RoomStatus } from '@kobo/shared/types'
 import type { PrismaClient } from './db/client.ts'
 import { isLiveAttempt } from './payment/summary.ts'
 
-/*
- * The owner's view of rooms (spec sections 3 and 4): status is derived on read from today's date, the live
- * tenancy and its oldest unpaid invoice. Nothing here is stored.
- */
-
 export interface BoardRoom {
   id: string
   roomNumber: string
@@ -16,28 +11,16 @@ export interface BoardRoom {
   size: string
   bedType: string
   priceMonthly: number
-  /** People the room fits, 1..4. */
   maxOccupants: number
-  /** Price per person when shared (maxOccupants >= 2); null when priced per room. */
   pricePerPersonMonthly: number | null
   status: RoomStatus
-  /** The live (ACTIVE or unexpired PENDING) tenancy; null when the room reads vacant. */
   tenancyId: string | null
-  /** YYYY-MM-DD (WIB): startDate + durationMonths of the live tenancy; null when there is none. */
   leaseEndDate: string | null
-  /** An ACTIVE tenancy whose lease end is today or past: the owner should end it (owner.tenancy.end) to free the room. */
   leaseEnded: boolean
   tenant: { name: string; phone: string | null; campus: string | null } | null
-  /** The oldest unpaid invoice of that tenancy. `dueDate` is YYYY-MM-DD (WIB calendar day). */
   invoice: { id: string; dueDate: string; amount: number } | null
-  /** Whole days past due; 0 when not overdue. */
   daysOverdue: number
-  /** The newest paid receipt of that tenancy, for the kuitansi link. */
   lastReceipt: { receiptNumber: number; receiptNo: string } | null
-  /**
-   * Safe payment label for the live tenancy's open invoice. Never carries a checkout URL or tenant-only controls.
-   * AWAITING_ONLINE: the tenant is mid online payment (manual entry is blocked). REFUND_PENDING / REFUNDED: a late payment is on its way back / was returned.
-   */
   payment: { state: 'AWAITING_ONLINE' | 'VERIFIED' | 'MANUAL' | 'REFUND_PENDING' | 'REFUNDED' | 'NEEDS_REVIEW'; expiresAt: string | null } | null
 }
 
@@ -45,40 +28,28 @@ export interface FormerTenantArrear {
   tenancyId: string
   roomNumber: string
   tenantName: string
-  /** Sum of all past-due UNPAID invoices of this ended tenancy. */
   amount: number
-  /** YYYY-MM-DD (WIB calendar day) of the oldest past-due UNPAID invoice. */
   oldestDueDate: string
-  /** Individual past-due UNPAID invoices (oldest first), for recording manual payment after lease end. */
   invoices: { invoiceId: string; periodStart: string; dueDate: string; amount: number }[]
 }
 
 export interface BoardSummary {
   counts: Record<RoomStatus, number>
   totalRooms: number
-  /** Rooms that are not vacant (paid, due, overdue, booking). */
   occupiedRooms: number
-  /** Rent due this WIB month on active tenancies plus anything already paid. */
   expectedThisMonth: number
   collectedThisMonth: number
-  /** Unpaid invoices of active tenancies already past their due date. */
   overdueAmount: number
-  /** Live daftar tunggu entries (WAITING or OFFERED). */
   waitlistCount: number
-  /** Rooms whose ACTIVE tenancy reached its lease end (BoardRoom.leaseEnded): the owner's "end this tenancy" action items. */
   leaseEndedCount: number
-  /** Ended tenancies that still hold kept past-due UNPAID invoices (SIM-001). Never merged into overdueAmount. */
   formerTenantArrears: FormerTenantArrear[]
-  /** Sum of amounts in formerTenantArrears. */
   formerTenantArrearsTotal: number
 }
 
-/** A completed refund stays on the board this long; pending and failed ones stay until resolved. */
 const REFUND_VISIBLE_MS = 14 * 86_400_000
 
 const dateOnly = (d: Date) => d.toISOString().slice(0, 10)
 
-/** Board rooms for several kos at once, keyed by kos id. */
 export async function loadBoardRooms(prisma: PrismaClient, kosIds: string[], now = new Date()): Promise<Map<string, BoardRoom[]>> {
   const rooms = await prisma.room.findMany({
     where: { kosId: { in: kosIds }, archivedAt: null },
@@ -91,7 +62,6 @@ export async function loadBoardRooms(prisma: PrismaClient, kosIds: string[], now
           invoices: { orderBy: [{ dueDate: 'asc' }, { id: 'asc' }], include: {
               payments: {
                 where: { status: { in: ['PAID', 'CREATING', 'PENDING', 'REFUND_PENDING', 'REFUNDED', 'REFUND_FAILED'] } },
-                // Explicit select: checkoutUrl and provider ids are never loaded for the owner.
                 select: { id: true, provider: true, status: true, expiresAt: true, paidAt: true, receiptNo: true, createdAt: true },
                 orderBy: { paidAt: 'desc' },
               },
@@ -101,8 +71,6 @@ export async function loadBoardRooms(prisma: PrismaClient, kosIds: string[], now
       },
     },
   })
-  // Refunds hang on invoices that the live-tenancy view above never reaches: a late payment after the hold lapsed (room reads
-  // vacant), or a duplicate payment on an invoice already PAID. Query them per room, independent of tenancy state.
   const refundSince = new Date(now.getTime() - REFUND_VISIBLE_MS)
   const refundRows = await prisma.payment.findMany({
     where: {
@@ -118,7 +86,6 @@ export async function loadBoardRooms(prisma: PrismaClient, kosIds: string[], now
   }
   const out = new Map<string, BoardRoom[]>(kosIds.map((id) => [id, []]))
   for (const r of rooms) {
-    // The partial unique index allows at most one ACTIVE/PENDING tenancy per room.
     const t = r.tenancies[0] ?? null
     const status = deriveRoomStatus({
       occupancy: r.occupancy,
@@ -196,7 +163,6 @@ export async function loadBoardSummary(prisma: PrismaClient, kosId: string, room
   const byTenancy = new Map<string, FormerTenantArrear>()
   for (const inv of formerInvoices) {
     const due = dateOnly(inv.dueDate)
-    // Future months whose dueDate was strictly after the move-out WIB day were never billed (REV1-008).
     const cutoff = inv.tenancy.endedAt ? todayWIB(inv.tenancy.endedAt) : today
     if (due > cutoff) continue
     const item = { invoiceId: inv.id, periodStart: dateOnly(inv.periodStart), dueDate: due, amount: inv.amount }
@@ -235,16 +201,13 @@ export async function loadBoardSummary(prisma: PrismaClient, kosId: string, room
 
 type BoardPayment = BoardRoom['payment']
 
-/** Label for the open invoice's attempts only (a paid invoice shows its receipt instead). */
 function boardPayment(payments: { provider: 'XENDIT' | 'MOCK' | 'MANUAL'; status: string; expiresAt: Date | null; createdAt: Date }[], roomRefunds: { status: string }[], lastPaidBy: 'XENDIT' | 'MOCK' | 'MANUAL' | undefined, now: Date): BoardPayment {
   const live = payments.find((p) => isLiveAttempt(p, now))
   if (live) return { state: 'AWAITING_ONLINE', expiresAt: live.expiresAt?.toISOString() ?? null }
-  // Worst first: a failed refund needs a person, then one still in flight, then one that is done.
   const refunds = [...payments, ...roomRefunds]
   if (refunds.some((p) => p.status === 'REFUND_FAILED')) return { state: 'NEEDS_REVIEW', expiresAt: null }
   if (refunds.some((p) => p.status === 'REFUND_PENDING')) return { state: 'REFUND_PENDING', expiresAt: null }
   if (refunds.some((p) => p.status === 'REFUNDED')) return { state: 'REFUNDED', expiresAt: null }
-  // Nothing open: say how the newest receipt was verified. Collected by Xendit is verified; a MOCK demo payment shows nothing.
   if (lastPaidBy === 'XENDIT') return { state: 'VERIFIED', expiresAt: null }
   if (lastPaidBy === 'MANUAL') return { state: 'MANUAL', expiresAt: null }
   return null

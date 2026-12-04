@@ -2,7 +2,6 @@ import { addressCandidates } from '@kobo/shared/address-query'
 import { haversineMeters } from '@kobo/shared/domain'
 import { SEARCH_RADIUS_MAX, SEARCH_RADIUS_METERS } from '@kobo/shared/search'
 
-/** A named place resolved from free text: where it is and how far across it is (clamped for a kos search). */
 export interface Place {
   label: string
   lat: number
@@ -10,23 +9,17 @@ export interface Place {
   radiusMeters: number
 }
 
-/** A street address resolved to a map point and the administrative names around it (for the owner's kos form). */
 export interface AddressMatch {
   label: string
   lat: number
   lng: number
-  /** Kota or kabupaten ("Jakarta Barat"); empty when the provider does not know. */
   city: string
-  /** Kelurahan and kecamatan ("Pakulonan Barat, Kelapa Dua"); empty when unknown. */
   district: string
-  /** `exact`: the whole address matched. `area`: the street or cluster is not on the map; the point is the centre of the named area. */
   precision: 'exact' | 'area'
 }
 
-/** Free text in, one place out (null when nothing matches). Throws GeocoderUnavailable when the provider cannot answer. */
 export interface Geocoder {
   search(query: string): Promise<Place | null>
-  /** A full address in, its point plus city and district out. Same throttle and cache as `search`. */
   resolveAddress(query: string): Promise<AddressMatch | null>
 }
 
@@ -37,7 +30,6 @@ export class GeocoderUnavailable extends Error {
   }
 }
 
-/** Used when no provider is configured (tests, offline dev): every query is "not found", so Search falls back to text. */
 export class NoGeocoder implements Geocoder {
   async search(): Promise<Place | null> {
     return null
@@ -58,16 +50,11 @@ interface NominatimHit {
 }
 
 export interface NominatimOptions {
-  /** Public instance by default. Set GEOCODER_URL to a self-hosted or commercial Nominatim-compatible endpoint. */
   baseUrl?: string
-  /** The OSM policy requires an identifying User-Agent; library defaults are refused. */
   userAgent: string
   fetchImpl?: typeof fetch
-  /** Minimum gap between upstream calls. The public instance allows 1 request per second. */
   minIntervalMs?: number
-  /** Callers waiting behind the throttle beyond this are refused instead of queued forever. */
   maxQueue?: number
-  /** Queue slots reserved for the anonymous Search box (`search`); `resolveAddress` (owner form) uses maxQueue. */
   publicMaxQueue?: number
   timeoutMs?: number
   cacheSize?: number
@@ -81,11 +68,6 @@ const DAY = 24 * 60 * 60 * 1000
 
 type Lane = 'owner' | 'public'
 
-/**
- * Nominatim geocoder for the Search box. Follows the OSM usage policy (operations.osmfoundation.org/policies/nominatim):
- * called only when the user submits a search (never as-you-type autocomplete), one request at a time at most once a
- * second, an identifying User-Agent, and every answer cached so a repeated query never reaches the provider again.
- */
 export class NominatimGeocoder implements Geocoder {
   private readonly baseUrl: string
   private readonly userAgent: string
@@ -102,7 +84,6 @@ export class NominatimGeocoder implements Geocoder {
   private readonly inflight = new Map<string, Promise<Place | AddressMatch | null>>()
   private readonly publicMaxQueue: number
   private lastCallAt = 0
-  /** Waiters per lane: the anonymous Search box has its own slots so a flood there cannot fill the owner form's queue (B-02). */
   private readonly waiting: Record<Lane, number> = { owner: 0, public: 0 }
   private tail: Promise<unknown> = Promise.resolve()
 
@@ -128,10 +109,6 @@ export class NominatimGeocoder implements Geocoder {
     return this.cached(key, () => this.fetchPlace(key), 'public') as Promise<Place | null>
   }
 
-  /**
-   * Tries the cleaned address, then ever shorter ones (see addressCandidates), each cached and throttled like any lookup.
-   * The first answer wins; later candidates are never asked once one matches.
-   */
   async resolveAddress(query: string): Promise<AddressMatch | null> {
     for (const candidate of addressCandidates(query)) {
       const key = `addr|${candidate.precision}|${candidate.query.toLowerCase()}`
@@ -171,7 +148,6 @@ export class NominatimGeocoder implements Geocoder {
     } catch (e) {
       throw e instanceof GeocoderUnavailable ? e : new GeocoderUnavailable(e instanceof Error ? e.message : undefined)
     }
-    // A shortened query can also hit a shop or a church with the same words; only places that name an area stand for one.
     const hit = precision === 'area' ? hits.find((h) => AREA_TYPES.has(h.addresstype ?? '')) : hits[0]
     return toAddressMatch(hit, precision)
   }
@@ -182,7 +158,6 @@ export class NominatimGeocoder implements Geocoder {
     while (this.cache.size > this.cacheSize) this.cache.delete(this.cache.keys().next().value as string)
   }
 
-  /** One upstream call at a time, spaced by minIntervalMs. A full queue is refused rather than left to grow. */
   private throttled<T>(job: () => Promise<T>, lane: Lane): Promise<T> {
     if (this.waiting[lane] >= (lane === 'public' ? this.publicMaxQueue : this.maxQueue)) return Promise.reject(new GeocoderUnavailable('Geocoder queue is full'))
     this.waiting[lane] += 1
@@ -215,13 +190,11 @@ export class NominatimGeocoder implements Geocoder {
   }
 }
 
-/** First two meaningful parts of the display name ("Serpong, Tangerang Selatan"), never the country. */
 function labelOf(hit: NominatimHit): string {
   const parts = (hit.display_name ?? hit.name ?? '').split(',').map((p) => p.trim()).filter((p) => p && p.toLowerCase() !== 'indonesia')
   return (parts.slice(0, 2).join(', ') || hit.name || '').slice(0, 80)
 }
 
-/** Half the bounding box's diagonal: a district gets the default radius, a province gets most of its width. */
 function radiusOf(hit: NominatimHit): number {
   const box = hit.boundingbox?.map(Number)
   if (!box || box.length !== 4 || box.some((n) => !Number.isFinite(n))) return SEARCH_RADIUS_METERS
@@ -242,12 +215,6 @@ function toPlace(hit: NominatimHit | undefined): Place | null {
 
 const AREA_TYPES = new Set(['village', 'suburb', 'hamlet', 'neighbourhood', 'quarter', 'municipality', 'city_district', 'district', 'town', 'city', 'county'])
 
-/**
- * Indonesian administrative names sit under different keys by region, so take the first that exists:
- * kelurahan/desa = village (Tangerang) or suburb (Jakarta); kecamatan = municipality (Tangerang) or city_district (Jakarta);
- * kota/kabupaten = city or county. "Kota" is dropped ("Kota Jakarta Barat"), "Kabupaten" is kept because "Tangerang" alone
- * is ambiguous.
- */
 export function toAddressMatch(hit: NominatimHit | undefined, precision: 'exact' | 'area' = 'exact'): AddressMatch | null {
   if (!hit) return null
   const lat = Number(hit.lat)
@@ -268,7 +235,6 @@ export function toAddressMatch(hit: NominatimHit | undefined, precision: 'exact'
   }
 }
 
-/** GEOCODER=off disables lookups (the default in tests). Otherwise Nominatim; GEOCODER_URL swaps the endpoint. */
 export function geocoderFromEnv(env: NodeJS.ProcessEnv = process.env): Geocoder {
   if (env.GEOCODER === 'off' || env.NODE_ENV === 'test') return new NoGeocoder()
   const contact = env.GEOCODER_CONTACT?.trim() || env.BETTER_AUTH_URL?.trim() || 'https://github.com/kobo'

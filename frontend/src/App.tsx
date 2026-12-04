@@ -11,16 +11,8 @@ import { AppErrorBoundary } from './components/ui/ErrorBoundary';
 import { ToastContainer } from './components/ui/Toast';
 import { Skeleton } from './components/ui/Skeleton';
 
-// Home stays eagerly imported: it is the landing route, so splitting it would
-// only add a Suspense flash in front of the LCP element.
 import { Home } from './pages/Home';
 
-/* Every other route is code-split.
-   This keeps Leaflet (~45KB gz, reachable only from Search) and the whole
-   owner workspace out of the initial bundle, which is what buys back the
-   budget the lazy three.js hero chunk spends. */
-
-// Student / tenant routes
 const Search = lazyWithReload(() =>
   import('./pages/Search').then((m) => ({ default: m.Search }))
 );
@@ -65,7 +57,6 @@ const Privacy = lazyWithReload(() =>
   import('./pages/Privacy').then((m) => ({ default: m.Privacy }))
 );
 
-// Teman Sekamar (roommate matching)
 const MatchDiscover = lazyWithReload(() =>
   import('./pages/matching/Discover').then((m) => ({ default: m.Discover }))
 );
@@ -88,12 +79,10 @@ const MatchSettings = lazyWithReload(() =>
   import('./pages/matching/Settings').then((m) => ({ default: m.Settings }))
 );
 
-// The one sign-in / register page. `openAuthModal` redirects here (see AuthRedirect).
 const AuthPage = lazyWithReload(() =>
   import('./pages/AuthPage').then((m) => ({ default: m.AuthPage }))
 );
 
-// Owner workspace routes
 const OwnerDashboard = lazyWithReload(() =>
   import('./pages/owner/Dashboard').then((m) => ({ default: m.OwnerDashboard }))
 );
@@ -104,10 +93,6 @@ const ReviewsManager = lazyWithReload(() =>
   import('./pages/owner/ReviewsManager').then((m) => ({ default: m.ReviewsManager }))
 );
 
-/**
- * Route-level loading fallback. Reserves vertical space so the header and
- * footer do not jump while a route chunk streams in.
- */
 const RouteFallback: React.FC = () => (
   <div
     className="app-container"
@@ -129,8 +114,6 @@ const RouteFallback: React.FC = () => (
   </div>
 );
 
-/* Links and form submits push a new history entry: start that page at the top. Back/forward (POP) keeps the
-   browser's own scroll position, and a #hash link is left alone so in-page anchors still land on their section. */
 const ScrollToTop: React.FC = () => {
   const { pathname, search, hash } = useLocation();
   const navigationType = useNavigationType();
@@ -140,10 +123,6 @@ const ScrollToTop: React.FC = () => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   }, [pathname, search, hash, navigationType]);
 
-  /* A new page after a link click: move focus into it (WCAG 2.4.3), otherwise it stays on the link that was
-     clicked (often in the footer) or falls to <body>. Same-path changes (?query, #hash), back/forward and the
-     first load leave focus alone; a field the page focused itself (autofocus) wins. The layout may still be
-     lazy-loading, so look for the target for a short while. */
   React.useEffect(() => {
     const previous = previousPath.current;
     previousPath.current = pathname;
@@ -167,8 +146,6 @@ const ScrollToTop: React.FC = () => {
   return null;
 };
 
-/* `openAuthModal` (gated actions, route guards) no longer opens a dialog: it sends the visitor to /masuk and
-   back through ?next. The store flag is kept so the many callers stay unchanged. */
 const AuthRedirect: React.FC = () => {
   const { authModalOpen, closeAuthModal } = useAppStore();
   const { pathname, search, hash } = useLocation();
@@ -197,7 +174,6 @@ export function App() {
           href="#main"
           className="skip-link"
           onClick={(e) => {
-            // Chromium does not always focus a fragment target; move focus explicitly so the next Tab starts inside main.
             const main = document.getElementById('main');
             if (main) { e.preventDefault(); main.focus(); }
           }}
@@ -208,7 +184,6 @@ export function App() {
         <RouteErrorBoundary>
           <Suspense fallback={<RouteFallback />}>
             <Routes>
-              {/* Tenant / Student Portal Route Tree */}
               <Route element={<StudentLayout />}>
                 <Route path="/" element={<Home />} />
                 <Route path="/search" element={<Search />} />
@@ -238,7 +213,6 @@ export function App() {
 
               <Route path="/masuk" element={<AuthPage />} />
 
-              {/* Owner SaaS Workspace Route Tree */}
               <Route element={<OwnerGuard />}>
                 <Route element={<OwnerLayout />}>
                   <Route path="/owner/dashboard" element={<OwnerDashboard />} />

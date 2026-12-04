@@ -24,7 +24,6 @@ async function newOwner(ownershipType: string | null = 'PEMILIK') {
   return s.id
 }
 
-/** presign + fake upload, returning the key. */
 async function upload(
   userId: string,
   bytes: Uint8Array = JPEG,
@@ -68,7 +67,6 @@ describe('ownerVerification.submit', () => {
     expect(state).toMatchObject({ status: 'MENUNGGU', attemptsLeft: 2, reason: null })
     expect(state.documents.map((d) => [d.kind, d.status]).sort()).toEqual([['KTP', 'PENDING'], ['SHM', 'PENDING']])
     expect(await prisma.ownerDocument.count({ where: { userId: o } })).toBe(2)
-    // Nothing in the response carries a storage key.
     expect(JSON.stringify(state)).not.toContain('private/')
     expect(JSON.stringify(await callerFor(o).ownerVerification.status())).not.toContain('private/')
   })
@@ -159,7 +157,6 @@ describe('ownerVerification.submit', () => {
     expect(rejected.status).toBe('DITOLAK')
     expect(rejected.reason).toContain('KTP')
     expect(rejected.documents.map((d) => [d.kind, d.status]).sort()).toEqual([['KTP', 'REJECTED'], ['SHM', 'APPROVED']])
-    // Re-sending the kept kind is refused; sending nothing new for KTP is refused (Q6 not met).
     expect(await code(submitKinds(o, ['SHM']))).toBe('BAD_REQUEST')
     expect(await code(submitKinds(o, ['SURAT_KUASA']))).toBe('BAD_REQUEST')
     const after = await submitKinds(o, ['KTP'])
@@ -185,7 +182,6 @@ describe('review: approve, reject, reset', () => {
     const mails = await prisma.emailOutbox.findMany({ where: { to: user.email, template: 'owner-approved' } })
     expect(mails).toHaveLength(1)
     expect(JSON.stringify(mails[0]!.payload)).not.toMatch(/KTP|SHM|private/)
-    // A second decision loses the race guard.
     await expect(approveOwner(prisma, o, { reviewer: 'x' })).rejects.toBeInstanceOf(ReviewError)
     await expect(rejectOwner(prisma, o, { reviewer: 'x', code: 'KTP_BURAM' })).rejects.toBeInstanceOf(ReviewError)
   })
@@ -262,7 +258,6 @@ describe('retention and auto-review', () => {
     const o = await newOwner()
     await submitKinds(o, ['KTP', 'SHM'])
     const t0 = Date.now()
-    // The seed's sample MENUNGGU owner may also be approved by these calls, so assert on this owner, not on counts.
     await autoReviewOwners(prisma, 60, new Date(t0 + 30_000))
     expect((await profile(o)).verificationStatus).toBe('MENUNGGU')
     expect(await autoReviewOwners(prisma, 60, new Date(t0 + 61_000))).toBeGreaterThanOrEqual(1)

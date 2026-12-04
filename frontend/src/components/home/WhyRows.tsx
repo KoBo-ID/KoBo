@@ -4,16 +4,8 @@ import { BellRing, GraduationCap, Home, MailCheck, PenLine, ScrollText, Shopping
 import roomPhoto from '../../assets/room-survey.webp';
 import livingPhoto from '../../assets/room-living.webp';
 
-/* Four product promises as separated rows: text (numeral, heading, the real
-   condition) beside a full-bleed stage that shows the UI it describes. Text
-   stays first in the DOM; the desktop media query alone swaps sides. Sample
-   values are the same product illustration the bento uses (Rp 100.000 is only
-   the difference of the two sample prices). */
-
 const CAMPUS_DISTANCE = 300;
 
-/* Pins sit at percent positions of the map stage; the route path below uses the
-   same coordinates (viewBox 0 0 100 100, stretched), so they always line up. */
 const PINS = [
   { key: 'kos', x: 13, y: 80, label: 'Kos', icon: Home, kind: 'start' },
   { key: 'mini', x: 30, y: 58, label: 'Minimarket', meters: 50, icon: ShoppingCart },

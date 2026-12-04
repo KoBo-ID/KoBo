@@ -17,7 +17,6 @@ export const OwnerLogin: React.FC = () => {
   const { logout } = useAuthActions();
   const isDemo = !!me?.user.isDemo;
 
-  // One CTA, three meanings: sign in, open the workspace, or self-register as an owner.
   const ctaLabel = !me ? 'Masuk atau daftar sebagai pemilik' : me.isOwner ? 'Lanjut ke dasbor pemilik' : 'Daftarkan diri sebagai pemilik';
   const onCta = () => {
     if (!me) navigate('/masuk?peran=pemilik&next=%2Fowner%2Fdashboard');
@@ -25,7 +24,6 @@ export const OwnerLogin: React.FC = () => {
     else navigate('/masuk?peran=pemilik&langkah=3');
   };
 
-  // The Demo Student cannot register as an owner: offer the way forward (sign out, then the owner side of the sign-in page).
   const switchToOwner = async () => {
     await logout();
     navigate('/masuk?peran=pemilik&next=%2Fowner%2Fdashboard');
@@ -39,8 +37,6 @@ export const OwnerLogin: React.FC = () => {
 
   return (
     <div className="app-container" style={{ paddingTop: '3rem', paddingBottom: '3rem' }}>
-      {/* Top-anchored: the navbar and footer already frame the page, and a fixed
-          top offset keeps the heading in the same place at 650px and 900px tall. */}
       <div style={{ width: '100%', maxWidth: '28rem', marginInline: 'auto' }}>
         <div
           style={{
@@ -54,7 +50,6 @@ export const OwnerLogin: React.FC = () => {
           <h1 style={{ fontSize: 'var(--step-2)', fontWeight: 800, letterSpacing: '-0.025em', lineHeight: 1.25, marginBottom: '1.5rem' }}>
             Masuk ke Portal Pemilik Kos
           </h1>
-          {/* Feature highlights */}
           <div
             style={{
               display: 'flex',
@@ -73,7 +68,6 @@ export const OwnerLogin: React.FC = () => {
             ))}
           </div>
 
-          {/* CTA */}
           <Button
             id="owner-login-cta"
             variant="primary"

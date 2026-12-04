@@ -2,16 +2,11 @@ import { gridCell } from '@kobo/shared/domain'
 import type { PrismaClient } from '../../src/db/client.ts'
 import { clearRegionCache } from '../../src/regionLookup.ts'
 
-/**
- * A small deterministic catalogue for tests and e2e: province 99 "Provinsi Uji" > 99.01 "Kota Uji" > two kecamatan side by
- * side, 40 places around ORIGIN and 6 campuses. Codes under 99 never exist in the real Kemendagri data. Never the real import.
- */
 export const FIXTURE_VERSION = 'fixture'
 export const ORIGIN = { lat: -6.25, lng: 106.65 }
 
 const metersLat = (m: number) => m / 111_320
 const metersLng = (m: number) => m / (111_320 * Math.cos((ORIGIN.lat * Math.PI) / 180))
-/** A point `north` metres north and `east` metres east of ORIGIN. */
 export const at = (north: number, east: number) => ({ lat: ORIGIN.lat + metersLat(north), lng: ORIGIN.lng + metersLng(east) })
 
 const square = (minLat: number, maxLat: number, minLng: number, maxLng: number) => ({
@@ -19,7 +14,6 @@ const square = (minLat: number, maxLat: number, minLng: number, maxLng: number) 
   coordinates: [[[[minLng, minLat], [maxLng, minLat], [maxLng, maxLat], [minLng, maxLat], [minLng, minLat]]]],
 })
 
-// Kecamatan Satu: lng 106.60..106.70; Kecamatan Dua: lng 106.70..106.80; both lat -6.30..-6.20.
 const KEC1 = { minLat: -6.3, maxLat: -6.2, minLng: 106.6, maxLng: 106.7 }
 const KEC2 = { minLat: -6.3, maxLat: -6.2, minLng: 106.7, maxLng: 106.8 }
 
@@ -45,7 +39,6 @@ interface FixturePlace {
   hidden?: boolean
 }
 
-// 40 places. Distances are chosen to exercise the radius table: food has 3 near, 8 in the show-more band and 1 beyond.
 const food = (n: number, name: string, east: number, extra: Partial<FixturePlace> = {}): FixturePlace => ({ n, category: 'food', name, north: 0, east, ...extra })
 export const PLACES: FixturePlace[] = [
   food(1, 'Warung Bu Sri', 100), food(2, 'Warteg Bahari', 200), food(3, 'Kantin Kampus', 300),
@@ -73,7 +66,6 @@ export const PLACES: FixturePlace[] = [
   { n: 32, category: 'transit', name: 'Halte Uji', north: 300, east: -300 },
   { n: 33, category: 'transit', name: 'Stasiun Uji', north: 2200, east: 0 },
   { n: 34, category: 'pasar', name: 'Pasar Lama', north: 1400, east: 0 },
-  // In the other kecamatan, 6 km east: out of range for a kos at ORIGIN, in range for one at the east edge.
   { n: 35, category: 'food', name: 'Warung Seberang', north: 0, east: 6000 },
   { n: 36, category: 'food', name: 'Warung Seberang 2', north: 100, east: 6000 },
   { n: 37, category: 'laundry', name: 'Laundry Seberang', north: 0, east: 6100 },

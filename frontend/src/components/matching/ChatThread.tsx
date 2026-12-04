@@ -28,12 +28,6 @@ const endedNotice = (c: PartnerConnectionView): string =>
       ? 'Obrolan ini hanya bisa dibaca karena profil lawan bicara sudah dihapus.'
       : 'Koneksi ini sudah berakhir, jadi obrolan hanya bisa dibaca.';
 
-/**
- * One conversation: header actions, message history (older messages via "Pesan lebih lama"), live polling and the composer.
- * Prop: `connection` (PartnerConnectionView). Render it with `key={connection.id}` so state resets between conversations.
- * Polls every 10 s only while the tab is visible and focused, marks the thread read while it is, autoscrolls only when the
- * reader is already at the bottom, and announces new incoming messages in an aria-live="polite" region.
- */
 export const ChatThread: React.FC<{ connection: PartnerConnectionView }> = ({ connection }) => {
   const trpc = useTRPC();
   const qc = useQueryClient();
@@ -47,7 +41,6 @@ export const ChatThread: React.FC<{ connection: PartnerConnectionView }> = ({ co
     refetchInterval: active ? POLL_MS : false,
     retry: false,
   });
-  // Page 0 is the newest slice; each page is oldest first, so reverse the pages to read top to bottom.
   const messages: PartnerMessageView[] = [];
   const seen = new Set<string>();
   for (const page of [...(query.data?.pages ?? [])].reverse()) {
@@ -56,7 +49,6 @@ export const ChatThread: React.FC<{ connection: PartnerConnectionView }> = ({ co
   const canSend = (query.data?.pages[0]?.canSend ?? false) && !connection.endedAt;
   const latestIncoming = [...messages].reverse().find((m) => !m.mine)?.id ?? null;
 
-  // Scrolling: stay pinned to the bottom only when the reader already is there; keep position when older messages load.
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const restore = useRef<{ height: number; top: number } | null>(null);
@@ -78,7 +70,6 @@ export const ChatThread: React.FC<{ connection: PartnerConnectionView }> = ({ co
     void query.fetchNextPage();
   };
 
-  // Mark read while the tab is visible. The first run only marks when the list says something is unread.
   const lastMarked = useRef<string | null>(null);
   const firstRun = useRef(true);
   const markRead = useMutation({
@@ -91,8 +82,6 @@ export const ChatThread: React.FC<{ connection: PartnerConnectionView }> = ({ co
   const { mutate: markReadNow } = markRead;
   useEffect(() => {
     if (!active || !query.isSuccess) return;
-    // The first successful load settles `firstRun` even when the thread is empty, so a message that arrives later by
-    // polling is marked read (it previously hit the "initial" branch and was skipped).
     const initial = firstRun.current;
     firstRun.current = false;
     if (!latestIncoming || lastMarked.current === latestIncoming) return;
@@ -101,7 +90,6 @@ export const ChatThread: React.FC<{ connection: PartnerConnectionView }> = ({ co
     markReadNow({ connectionId: id });
   }, [active, query.isSuccess, latestIncoming, connection.unread, id, markReadNow]);
 
-  // Screen reader announcement of new incoming messages (not the initial load).
   const known = useRef<Set<string> | null>(null);
   const [announce, setAnnounce] = useState('');
   useEffect(() => {
@@ -113,7 +101,6 @@ export const ChatThread: React.FC<{ connection: PartnerConnectionView }> = ({ co
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages.length, query.isSuccess]);
 
-  // Composer.
   const [text, setText] = useState('');
   const [confirmBody, setConfirmBody] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -137,7 +124,6 @@ export const ChatThread: React.FC<{ connection: PartnerConnectionView }> = ({ co
     send.mutate({ connectionId: id, body, ...(confirmContact ? { confirmContact: true } : {}) });
   };
 
-  // Header actions.
   const [endOpen, setEndOpen] = useState(false);
   const [endError, setEndError] = useState<string | null>(null);
   const [report, setReport] = useState<{ messageId?: string } | null>(null);

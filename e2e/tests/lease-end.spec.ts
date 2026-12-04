@@ -1,9 +1,5 @@
 import { test, expect, loginAs } from './fixtures'
 
-// G2-03: nothing ends a tenancy at its lease end (the owner does), so both sides must show it. G2-06: a deliberate
-// BAD_REQUEST message from the server reaches the visit dialog instead of the generic validation line.
-// The server shapes (booking.mine, owner.board) are stubbed: the dates are what is under test, not the seed.
-
 const trpc = (data: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: { data } }) })
 const wibToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' })
 const shift = (days: number) => new Date(Date.now() + days * 86_400_000).toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' })
@@ -61,7 +57,6 @@ test('lease end: the owner gets an action item with the existing end-tenancy act
   await expect(section).toContainText('Masa sewa berakhir')
   await expect(page.getByRole('tab', { name: /Perlu tindakan/ })).toContainText(/\d/)
   await section.getByRole('button', { name: /Akhiri sewa Kamar/ }).click()
-  // The existing confirmation, reachable from this tab.
   await expect(page.getByRole('alertdialog')).toContainText('Akhiri sewa Kamar')
 })
 
@@ -76,7 +71,6 @@ test('[G2-06] the visit dialog shows the server\'s own BAD_REQUEST message', asy
   await dialog.getByPlaceholder(/0812/).fill('0812 3456 7890')
   await dialog.getByRole('button', { name: /Konfirmasi Jadwal Survey/ }).click()
   await expect(dialog).toContainText(message)
-  // The browser logs the stubbed 400 itself; that is the one expected console error.
   expect(problems.filter((m) => !/status of 400/.test(m))).toEqual([])
   problems.length = 0
 })

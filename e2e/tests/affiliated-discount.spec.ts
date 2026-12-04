@@ -1,17 +1,14 @@
 import { test, expect } from './fixtures'
 import { apply, approve, heldRoom, newOwnerWorld, newStudent, sql, trpcPost, watch, expectHttpErrors } from './seams'
 
-// Diskon Kampus Mitra: the discount applies only to verified students of an affiliated campus (BINUS is seeded as one).
-
 test.skip(!!process.env.BASE_URL, 'needs the e2e hooks and database, which only the local e2e server provides')
 
-const OTHER_CAMPUS = 'ui-depok' // seeded, not affiliated
+const OTHER_CAMPUS = 'ui-depok'
 const DISCOUNT = 100_000
 const FIRST_INVOICE = 1_525_000
 
 test('a verified BINUS student sees Diskon Kampus Mitra at checkout and the approved invoice carries it', async ({ browser, problems }) => {
   const held = await heldRoom(browser, { label: 'aff-binus', campus: true, price: 1_500_000, discount: DISCOUNT })
-  // heldRoom already applied and approved; a second room-less look at checkout needs a fresh student and room.
   const owner = await newOwnerWorld(browser, { label: 'aff-binus-co', rooms: 1, price: 1_500_000, discount: DISCOUNT })
   const student = await newStudent(browser, { label: 'aff-binus-co-stu', campus: true })
   watch(student.page, problems)

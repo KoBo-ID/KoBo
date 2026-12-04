@@ -14,10 +14,6 @@ const RELATION_LABEL: Record<MatchCandidate['relation'], string | null> = {
   CONNECTED: 'Terhubung',
 };
 
-/**
- * A candidate in the Discover grid. The whole card links to the detail page (`/teman-sekamar/p/:profileId`).
- * Shows display name, age band, campus, score with band and a two-line breakdown, distance (0.5 km steps) and move-in date.
- */
 export const CandidateCard: React.FC<{ candidate: MatchCandidate }> = ({ candidate: c }) => {
   const relation = RELATION_LABEL[c.relation];
   return (
@@ -40,7 +36,6 @@ export const CandidateCard: React.FC<{ candidate: MatchCandidate }> = ({ candida
   );
 };
 
-/** Placeholder with the same footprint while the list loads. */
 export const CandidateCardSkeleton: React.FC = () => (
   <div className="mt-card" aria-hidden="true" style={{ minHeight: '11rem' }}>
     <div className="skeleton" style={{ height: '1.4rem', width: '55%', marginBottom: '0.6rem' }} />

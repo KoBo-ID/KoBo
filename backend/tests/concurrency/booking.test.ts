@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { resetDb } from '../../src/db/seed.ts'
 import { callerFor, newStudent, prisma, vacantRoom } from '../helpers.ts'
 
-// Real commits (no per-test rollback): transactions race for one room and the partial unique index decides.
 beforeEach(() => resetDb(prisma))
 
 const settle = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e as TRPCError)
@@ -20,7 +19,6 @@ describe('booking race', () => {
   it('two simultaneous approvals for one room: exactly one wins', async () => {
     for (let round = 0; round < 3; round++) {
       const room = await vacantRoom(round)
-      // Fresh students: a seed student may already rent in this kos, and a renter cannot apply in the same kos (G2-05).
       const [a, b] = [await newStudent(), await newStudent()]
       const applications = await Promise.all([apply(a.id, room.id), apply(b.id, room.id)])
       const owner = await ownerFor(room)

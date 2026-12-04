@@ -1,8 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, Circle, GeoJSON, useMap } from 'react-leaflet';
 import L from 'leaflet';
-// Imported here rather than in styles/index.css so Leaflet's CSS is code-split
-// into the chunk that actually renders a map.
 import 'leaflet/dist/leaflet.css';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -16,7 +14,6 @@ import { formatRupiah } from '../../lib/format';
 import { SEARCH_RADIUS_METERS } from '@kobo/shared/search';
 import { ClusteredMarkers } from './ClusteredMarkers';
 
-/** A searched province / regency: its boundary (when one is stored) and bounding box, from region.outline. */
 export interface RegionOutline {
   name: string;
   bbox: { minLat: number; maxLat: number; minLng: number; maxLng: number };
@@ -36,7 +33,6 @@ interface LeafletMapProps {
 }
 
 const PIN_ZOOM = 15;
-/** Above the default search radius a pin is a region and the map fits its whole extent. */
 const REGION_RADIUS_METERS = SEARCH_RADIUS_METERS;
 const NEARBY_CAMPUS_METERS = 3000;
 
@@ -50,14 +46,12 @@ const HTML_ESCAPES: Record<string, string> = {
 
 const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, (ch) => HTML_ESCAPES[ch]);
 
-/** Compact money: "Rp 900rb" under a million, "Rp 1,5jt" from a million up. */
 export const formatCompactRupiah = (price: number): string => {
   const thousands = Math.round(price / 1000);
   if (thousands < 1000) return `Rp ${thousands}rb`;
   return `Rp ${new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 }).format(price / 1000000)}jt`;
 };
 
-// One DivIcon per label and state, so a hover does not hand every marker a fresh icon.
 const priceIconCache = new Map<string, L.DivIcon>();
 const priceIconFor = (label: string, isActive: boolean): L.DivIcon => {
   const key = `${label}|${isActive}`;
@@ -123,7 +117,6 @@ const MapViewportController: React.FC<{
     [kosList],
   );
 
-  // Re-run fit when the container transitions from hidden/zero-size to visible
   useEffect(() => {
     const container = map.getContainer();
     let wasVisible = container.clientWidth > 0 && container.clientHeight > 0;
@@ -147,14 +140,12 @@ const MapViewportController: React.FC<{
     map.invalidateSize();
 
     if (region) {
-      // A region search shows the whole region, never a circle around a point.
       const b = region.bbox;
       map.fitBounds([[b.minLat, b.minLng], [b.maxLat, b.maxLng]], { padding: [24, 24], animate: true });
       return;
     }
 
     if (pinLat !== null && pinLng !== null && pinRadius > REGION_RADIUS_METERS) {
-      // A region (province, regency): show all of it instead of zooming onto its centre point.
       map.fitBounds(L.latLng(pinLat, pinLng).toBounds(pinRadius * 2), { padding: [24, 24], animate: true });
       return;
     }
@@ -162,8 +153,6 @@ const MapViewportController: React.FC<{
     if (pinLat !== null && pinLng !== null) {
       const effectiveRadius = pinRadius > 0 ? pinRadius : SEARCH_RADIUS_METERS;
       if (isLoading) {
-        // Fresh results for this pin are still loading; frame the search radius immediately
-        // instead of fitting stale kos from the previous search.
         map.fitBounds(L.latLng(pinLat, pinLng).toBounds(effectiveRadius * 2), {
           padding: [24, 24],
           maxZoom: PIN_ZOOM,
@@ -221,7 +210,6 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
   className = '',
 }) => {
   const trpc = useTRPC();
-  // Catalogue campuses around the searched point (about 3 km) or inside the region; the built-in list is the fallback.
   const box = useMemo(() => {
     if (regionOutline) return regionOutline.bbox;
     if (!activeLocation) return null;
@@ -238,8 +226,6 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
       const b = regionOutline.bbox;
       return CAMPUSES.filter((c) => c.coordinates.lat >= b.minLat && c.coordinates.lat <= b.maxLat && c.coordinates.lng >= b.minLng && c.coordinates.lng <= b.maxLng);
     }
-    // SIM-009: with no location the map shows the whole country, where every campus cap would pile up over Java and
-    // intercept taps on the clustered price pins. The hint card asks the user to pick a location instead.
     if (!activeLocation) return [];
     return CAMPUSES.filter(
       (campus) => haversineMeters(activeLocation.coordinates, campus.coordinates) <= NEARBY_CAMPUS_METERS

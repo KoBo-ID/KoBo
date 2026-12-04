@@ -1,12 +1,3 @@
-// Operator tool: review user reports from roommate matching.
-//
-//   npm run matching:reports -w backend -- list                      (OPEN reports, oldest first)
-//   npm run matching:reports -w backend -- show <id>                 (details, last messages, profile gender/age)
-//   npm run matching:reports -w backend -- action <id> "catatan"     (deactivate the profile, close every OPEN report against it)
-//   npm run matching:reports -w backend -- dismiss <id> ["catatan"]  (close it; below 3 reports the profile is un-hidden, not reactivated)
-//
-// On a PROFIL_PALSU / "Gender tidak sesuai" report, compare the KTM photo with the declared gender (students:review).
-// Reviewer name: REVIEWER env, else the OS user name.
 import '../src/env.ts'
 import os from 'node:os'
 import { createPrisma } from '../src/db/client.ts'

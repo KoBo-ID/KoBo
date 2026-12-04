@@ -8,24 +8,14 @@ export interface TenantProfile {
   name: string
   campus: string | null
   campusVerified: boolean
-  /** The student's WhatsApp number, only once an application is approved or a tenancy exists. */
   phone: string | null
-  /** How the owner reached this profile: a pending or decided application, or a tenancy. */
   basis: 'APPLICATION' | 'TENANCY'
-  /** True once the student is accepted (application approved) or holds a tenancy: unlocks phone and emergency contact. */
   accepted: boolean
   emergencyContact: { name: string; relation: string; phone: string } | null
-  /** Reviews this student wrote about kos they rented, and the average rating they gave. */
   reviews: { count: number; averageGiven: number | null }
-  /** Invoices across the student's tenancies: paid on or before the due date, paid late, and still unpaid past the due date. */
   payments: { onTime: number; late: number; overdue: number }
 }
 
-/**
- * "Profil penyewa" for the owner of the kos. The kos check is the ownerProcedure guard; the application or tenancy must belong
- * to that kos, so an owner cannot read a stranger by guessing a user id. What the student has not shared stays hidden, and
- * the emergency contact is released only after acceptance. Every call writes an audit row.
- */
 export interface OwnerNotificationRow {
   id: string
   at: string
@@ -38,7 +28,6 @@ export interface OwnerNotificationRow {
 }
 
 export const ownerTenantRouter = router({
-  /** What KoBo sent about payments in this kos: the last 40 reminder decisions, newest first. Owner-visible log (item 2). */
   notifications: ownerProcedure.input(z.object({ kosId: z.string().min(1).max(64) })).query(async ({ ctx, input }): Promise<OwnerNotificationRow[]> => {
     const rows = await ctx.prisma.notificationLog.findMany({
       where: { invoice: { tenancy: { room: { kosId: input.kosId } } } },

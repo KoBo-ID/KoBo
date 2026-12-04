@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query';
 import { useSession } from './session';
 import { useTRPC } from './trpc';
 
-/** Number of the signed-in student's live tenancies (booked or active), for the navbar badge. 0 when signed out. */
 export function useLiveTenancyCount(): number {
   const trpc = useTRPC();
   const { me } = useSession();

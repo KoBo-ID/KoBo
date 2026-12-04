@@ -1,5 +1,3 @@
-// Vitest setup file for the coverage measurement only: wraps every tRPC procedure so each call from the existing backend tests
-// appends {proc, code} to GAP_BACKEND_LOG. Product code and the tests are untouched.
 import { appendFileSync } from 'node:fs'
 import { appRouter } from '../../backend/src/trpc/router.ts'
 

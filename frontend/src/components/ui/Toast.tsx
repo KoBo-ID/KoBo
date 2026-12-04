@@ -41,7 +41,6 @@ export const ToastContainer: React.FC = () => {
         return (
           <div
             key={toast.id}
-            // Errors interrupt (alert); everything else is announced politely by the status region.
             role={toast.type === 'error' ? 'alert' : undefined}
             className="animate-slide-up"
             style={{

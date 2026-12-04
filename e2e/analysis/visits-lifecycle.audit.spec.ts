@@ -2,9 +2,6 @@ import type { BrowserContext } from '@playwright/test'
 import { test, expect } from './safe-fixtures'
 import { expectHttpErrors, newOwnerWorld, newStudent, sql, trpcPost, trpcRaw, watch } from '../tests/seams'
 
-// Free survey visits, beyond visits.spec.ts (demo accounts, happy path): what the modal allows, the one-scheduled-visit rule,
-// cancelling, and the owner's view of a completed or cancelled visit. Every test has its own kos and student.
-
 test.skip(!!process.env.BASE_URL, 'needs the e2e hooks and database, which only the local e2e server provides')
 
 const closeAll = (...ctxs: BrowserContext[]) => Promise.all(ctxs.map((c) => c.close()))
@@ -40,7 +37,7 @@ test('scenario 26: the modal offers only the next five days and refuses a bad ph
     await test.step('a malformed number is rejected by the server and nothing is scheduled', async () => {
       await dialog.getByLabel('Nomor WhatsApp').fill('abc')
       await dialog.getByRole('button', { name: 'Konfirmasi Jadwal Survey Gratis' }).click()
-      await expect(dialog.getByRole('alert')).toHaveText('Data yang dikirim tidak valid. Periksa kembali isian Anda.') // generic: the field is not named (finding)
+      await expect(dialog.getByRole('alert')).toHaveText('Data yang dikirim tidak valid. Periksa kembali isian Anda.')
       expect(await visitRows(owner.kosId, student.userId)).toHaveLength(0)
     })
     expectHttpErrors(problems, 400)
@@ -113,7 +110,6 @@ test('scenario 26: one scheduled visit per kos; the owner sees it and completes 
       await expect(row).toContainText('Datang bersama orang tua')
       await row.getByRole('button', { name: 'Tandai selesai' }).click()
       await expect(owner.page.getByText('Survey ditandai selesai.')).toBeVisible()
-      // A finished survey leaves the active list and sits in the collapsed history.
       await expect(owner.page.getByTestId('owner-visit')).toHaveCount(0)
       const history = owner.page.getByTestId('owner-visit-history')
       await expect(history).toContainText('Riwayat survey (1)')

@@ -31,13 +31,11 @@ export const Modal: React.FC<ModalProps> = ({
   showCloseButton = true,
   role = 'dialog',
 }) => {
-  // Prevent background scroll and compensate for scrollbar width
   useScrollLock(isOpen);
 
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
 
-  // Focus moves into the dialog, Tab stays inside it, and focus returns to what opened it.
   useEffect(() => {
     if (!isOpen) return;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -72,7 +70,6 @@ export const Modal: React.FC<ModalProps> = ({
     };
   }, [isOpen]);
 
-  // ESC listener
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -110,7 +107,6 @@ export const Modal: React.FC<ModalProps> = ({
         ref={dialogRef}
         tabIndex={-1}
       >
-        {/* Modal Header */}
         {(title || showCloseButton) && (
           <div className="kobo-modal__header">
             <div>
@@ -138,7 +134,6 @@ export const Modal: React.FC<ModalProps> = ({
           </div>
         )}
 
-        {/* Modal Body */}
         <div className="kobo-modal__body">
           {children}
         </div>

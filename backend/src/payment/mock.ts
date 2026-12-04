@@ -11,8 +11,6 @@ import type {
 
 export const MOCK_BUSINESS_ID = 'kobo-mock'
 
-/** Deterministic, network-free adapter for automated tests and explicitly demo users. */
-/** The normalized completed event the in-app simulator feeds to settlement (there is no mock gateway to call back). */
 export function mockCompletedEvent(payment: { id: string; amount: number; providerSessionId: string | null; providerBusinessId: string | null }, now: Date): NormalizedPaymentEvent {
   return {
     kind: 'SESSION_COMPLETED',

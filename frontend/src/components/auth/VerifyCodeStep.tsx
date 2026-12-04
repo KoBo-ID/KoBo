@@ -7,7 +7,6 @@ import { messageForError } from '../../lib/errors';
 
 const RESEND_SECONDS = 60;
 
-/** Plain fetch: the verification endpoints need no better-auth client, so nothing extra joins any chunk. */
 async function postAuth(path: string, body: object): Promise<unknown | null> {
   try {
     const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'include', body: JSON.stringify(body) });
@@ -21,20 +20,16 @@ async function postAuth(path: string, body: object): Promise<unknown | null> {
 
 interface VerifyCodeStepProps {
   email: string;
-  /** Called after the server accepted the code (the session cookie is already set). */
   onVerified: () => void | Promise<void>;
-  /** Optional escape hatch, e.g. back to the sign-in form. */
   onBack?: () => void;
   backLabel?: string;
 }
 
-/** The 6-digit code step shared by sign-up, unverified sign-in and /verifikasi-email?email=. */
 export const VerifyCodeStep: React.FC<VerifyCodeStepProps> = ({ email, onVerified, onBack, backLabel = 'Kembali ke Masuk' }) => {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState<'verify' | 'resend' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  // A fresh code was just queued by sign-up or the refused sign-in, so the countdown starts immediately.
   const [wait, setWait] = useState(RESEND_SECONDS);
 
   useEffect(() => {
@@ -52,7 +47,6 @@ export const VerifyCodeStep: React.FC<VerifyCodeStepProps> = ({ email, onVerifie
     const err = await postAuth('/api/auth/email-otp/verify-email', { email, otp: code });
     if (err) {
       setError(messageForError(err));
-      // Clear the refused code: the field is full (maxLength 6, caret kept at the end), so retyping would be blocked.
       setCode('');
       setBusy(null);
       return;

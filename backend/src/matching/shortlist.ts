@@ -1,4 +1,3 @@
-// Shared kos shortlist of a connection, and "Cari kos bersama" candidates near the midpoint of the two anchors.
 import { haversineMeters } from '@kobo/shared/domain'
 import type { KosCandidate, SharedShortlistEntry, ShortlistShareableRoom } from '@kobo/shared/types'
 import { TRPCError } from '@trpc/server'
@@ -10,12 +9,10 @@ import type { Db } from './profiles.ts'
 
 export const MAX_SHORTLIST = 30
 export const MAX_KOS_CANDIDATES = 30
-/** Copy the frontend shows next to a candidate's status. */
 export const KOS_STATUS_LABEL = { SHAREABLE: 'Bisa berdua', ASK_OWNER: 'Kapasitas belum diketahui · Tanyakan pemilik' } as const
 
-export type ShortlistEntry = SharedShortlistEntry & { /** "Kamu" or the partner's display name. */ addedBy: string }
+export type ShortlistEntry = SharedShortlistEntry & {  addedBy: string }
 
-/** A kos anyone may see: its owner is approved (DISETUJUI) and it is not archived. */
 export const publicKosWhere: Prisma.KosWhereInput = { archivedAt: null, owner: { verificationStatus: 'DISETUJUI' } }
 
 async function requireLive(db: Db, me: string, connectionId: string): Promise<PartnerConnection> {
@@ -34,17 +31,12 @@ interface Fit {
   unit: KosCandidate['priceUnit']
 }
 
-/**
- * Single definition of a shareable room (maxOccupants >= 2) and its pair cost (per-person x2 when set, else monthly rent),
- * reused by both kosCandidates (KosCandidateCard) and listShortlist (SIM-010).
- */
 function shareableCost(r: FitRoom): Fit | null {
   if (r.maxOccupants < 2) return null
   const perPerson = r.pricePerPersonMonthly
   return perPerson ? { total: perPerson * 2, price: perPerson, unit: 'PER_ORANG' } : { total: r.priceMonthly, price: r.priceMonthly, unit: 'PER_KAMAR' }
 }
 
-/** Cheapest vacant shareable room (maxOccupants >= 2) in a kos, or null if none is available. */
 function cheapestShareable(
   rooms: (Pick<Room, 'id' | 'type' | 'priceMonthly' | 'pricePerPersonMonthly' | 'maxOccupants' | 'occupancy'> & { tenancies: { id: string }[] })[],
 ): ShortlistShareableRoom | null {
@@ -130,13 +122,11 @@ export async function removeFromShortlist(db: Db, me: string, input: { connectio
   return { ok: true }
 }
 
-/** K1: the text to prefill RentalApplication.note once the user consents. */
 export async function applicationNoteFor(db: Db, me: string, connectionId: string): Promise<{ note: string }> {
   const conn = await requireMyConnection(db, me, connectionId)
   return { note: `Calon teman sekamar: ${await partnerName(db, partnerUserId(conn, me))}` }
 }
 
-/** What a room costs the pair, or null when it does not fit. Shared rooms use the per-person price (x2) when the owner set one. */
 function shareableFit(r: FitRoom, combined: number): Fit | null {
   const f = shareableCost(r)
   return f && f.total <= combined ? f : null
@@ -159,7 +149,6 @@ export async function kosCandidates(db: Db, me: string, connectionId: string): P
   const radiusM = Math.max(1, Math.min(a.radiusKm, b.radiusKm)) * 1000
   const combined = a.budgetMax + b.budgetMax
   const kosGenders: Kos['gender'][] = a.gender === 'LAKI_LAKI' ? ['PUTRA', 'CAMPUR'] : ['PUTRI', 'CAMPUR']
-  // Bounding box first (1 degree of latitude is about 111 km), exact distance after.
   const dLat = radiusM / 111_000
   const dLng = radiusM / (111_000 * Math.max(0.1, Math.cos((mid.lat * Math.PI) / 180)))
   const ownerWhere: Prisma.KosWhereInput =

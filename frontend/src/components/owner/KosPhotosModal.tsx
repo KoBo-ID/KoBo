@@ -42,7 +42,6 @@ export const KosPhotosModal: React.FC<KosPhotosModalProps> = ({ kosId, kosName, 
   const uploadOne = async (file: File, order: number, label: string) => {
     setProgress(`${label}: mengecilkan foto…`);
     const variants = await resizeVariants(file);
-    // Both variants share one uuid so deleting the photo can remove the sibling too. The largest is the one shown.
     const baseId = crypto.randomUUID();
     let largestKey = '';
     for (const [i, v] of variants.entries()) {

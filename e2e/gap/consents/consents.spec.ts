@@ -1,8 +1,6 @@
 import { test, expect } from '../fixtures'
 import { expectHttpErrors, newOwnerWorld, newStudent, sql, trpcPost, trpcRaw, watch } from '../helpers'
 
-// Needs the server that e2e/gap/consents/playwright.config.ts starts with REQUIRE_PROFILE_CONSENTS=1.
-
 test('[G-058][R-091][R-092] without an emergency contact and the current terms the form says why and the server refuses; with both the application is stored', async ({ browser, problems }) => {
   const owner = await newOwnerWorld(browser, { label: 'consent-own', rooms: 1 })
   const student = await newStudent(browser, { label: 'consent-stu' })
@@ -17,7 +15,6 @@ test('[G-058][R-091][R-092] without an emergency contact and the current terms t
   const direct = () => trpcRaw(student.ctx, 'application.create', { roomId: room.id, startDate: new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10), durationMonths: 3, program: 'Mahasiswa' })
   try {
     await openForm()
-    // Audit 2026-11-24: two separate notices now (emergency contact, terms), the terms one with its own "Saya menyetujui" button.
     await expect(page.getByRole('alert').filter({ hasText: 'lengkapi kontak darurat' })).toBeVisible()
     await expect(page.getByRole('alert').filter({ hasText: 'versi terbaru' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Kirim Pengajuan' })).toBeDisabled()

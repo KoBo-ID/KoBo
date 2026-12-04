@@ -1,7 +1,6 @@
 import { test, expect } from './safe-fixtures'
 import type { Page } from '@playwright/test'
 
-// tRPC GET envelope: {result:{data:{json?:...}}} (or an array for batches).
 async function trpcData<T>(res: { json(): Promise<unknown> }): Promise<T> {
   const body = await res.json()
   const payload = Array.isArray(body) ? body[0] : body
@@ -11,7 +10,6 @@ async function trpcData<T>(res: { json(): Promise<unknown> }): Promise<T> {
 
 const isSearch = (url: string) => url.includes('/api/trpc/kos.search')
 
-/** Resolves with the next kos.search response while running `action`. */
 async function searchAfter(page: Page, action: () => Promise<unknown>) {
   const [res] = await Promise.all([page.waitForResponse((r) => isSearch(r.url()) && r.status() === 200), action()])
   return res
@@ -21,11 +19,9 @@ test('search filters round-trip through the URL and hit kos.search', async ({ pa
   const first = page.waitForResponse((r) => isSearch(r.url()) && r.status() === 200)
   await page.goto('/search?q=Anggrek')
   const cards = await trpcData<{ name: string; district: string }[]>(await first)
-  // The request carried the URL filter (q is part of the GET input).
   expect(decodeURIComponent((await first).url())).toContain('Anggrek')
   await expect(page.getByRole('button', { name: 'Hapus kata kunci' })).toBeVisible()
 
-  // The list renders what the server returned (no hard-coded counts).
   if (cards.length > 0) {
     await expect(page.getByRole('heading', { name: cards[0].name }).first()).toBeVisible()
   } else {
@@ -50,7 +46,6 @@ test('toggling filters updates the URL, refetches, and survives a reload', async
     await page.getByRole('button', { name: 'Diskon Kampus Mitra' }).click()
   })
   await expect(page).toHaveURL(/discount=1/)
-  // The badge counts exactly the applied secondary filter, not a permanent price filter (maxPrice default = PRICE_MAX).
   await expect(page.locator('.kobo-control__count')).toHaveText('1')
 
   await page.reload()
@@ -78,7 +73,6 @@ test('detail renders from kos.detail', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: d.name })).toBeVisible()
   await expect(page.getByText(d.address).first()).toBeVisible()
   await expect(page.getByRole('heading', { name: d.owner.name }).first()).toBeVisible()
-  // Rooms come from the API: the picker reports the number of room types it received.
   const typeCount = new Set(d.rooms.map((r) => r.type)).size
   await expect(page.getByRole('region', { name: 'Pilihan tipe kamar & ketersediaan' }).getByText(`${typeCount} tipe kamar`, { exact: true })).toBeVisible()
 })
@@ -112,7 +106,6 @@ test('detail sections expose accessible filters, complete rules, and the loaded 
   await expect(page.getByText(/estimasi jarak jalan kaki riil|Bebas Macet & Hemat Ongkos/)).toHaveCount(0)
 
   const ruleButtons = page.locator('.kos-rules__toggle')
-  // Every rule group starts collapsed; "Buka semua" opens them all.
   await expect(ruleButtons.first()).toHaveAttribute('aria-expanded', 'false')
   await expect(ruleButtons.nth(1)).toHaveAttribute('aria-expanded', 'false')
   await page.getByRole('button', { name: 'Buka semua' }).click()
@@ -143,7 +136,6 @@ test('detail sections expose accessible filters, complete rules, and the loaded 
   await expect(page.getByText('Balasan pemilik untuk ulasan ketujuh.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Lihat lebih sedikit ulasan' })).toBeFocused()
   await page.getByRole('button', { name: 'Lihat lebih sedikit ulasan' }).click()
-  // The remainder stays in the DOM but hidden, so count what is visible.
   await expect(page.getByText(/^Ulasan uji [1-7]$/).filter({ visible: true })).toHaveCount(5)
   await expect(page.getByRole('button', { name: 'Lihat ulasan lainnya (2)' })).toBeFocused()
   loadedReviews = 5
@@ -156,7 +148,6 @@ test('an unknown kos id shows the not-found state', async ({ page, problems }) =
   await page.goto('/kos/tidak-ada-kos-ini')
   await expect(page.getByRole('heading', { name: 'Kos tidak ditemukan' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Cari Kos Lain' })).toBeVisible()
-  // The browser logs the API's 404 as a console error; that is the only problem allowed here.
   expect(problems.length).toBeGreaterThan(0)
   expect(problems.every((p) => p.includes('404'))).toBe(true)
   problems.length = 0
@@ -188,7 +179,6 @@ test('unknown search text stays unchanged and continues through place search', a
   await page.goto('/search')
   const input = page.getByRole('combobox', { name: 'Cari lokasi' })
   await expect(input).toHaveAttribute('autocomplete', 'off')
-  // Focusing an empty box lists nothing, and typing never offers locations or kos to jump to.
   await input.focus()
   await expect(page.getByRole('listbox')).toHaveCount(0)
   await expect(page.getByText('Jadikan titik acuan peta')).toHaveCount(0)
@@ -226,7 +216,6 @@ test('a place the map knows becomes the reference point, and the text stays as t
   await expect(page).not.toHaveURL(/q=/)
   await expect(input).toHaveValue('banten')
   await expect(page.getByRole('heading', { name: /Kos di Sekitar Banten/i })).toBeVisible()
-  // The place survives a reload; the box then shows the resolved place.
   await page.reload()
   await expect(input).toHaveValue('Banten')
 })
@@ -239,7 +228,6 @@ test('an unknown place or a geocoder outage falls back to a text search and says
   await page.route('**/api/trpc/place.search*', (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { message: 'Pencarian lokasi sedang tidak tersedia. Coba lagi sebentar.', code: -32603, data: { code: 'SERVICE_UNAVAILABLE', httpStatus: 503 } } }) }))
   await page.goto('/search?q=yyyy')
   await expect(page.getByText('Pencarian lokasi sedang tidak tersedia')).toBeVisible()
-  // The browser logs the 503 as a console error; that is the only problem allowed here.
   expect(problems.every((p) => p.includes('503'))).toBe(true)
   problems.length = 0
 })

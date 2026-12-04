@@ -8,7 +8,6 @@ const DAY = 86_400_000
 
 beforeEach(async () => {
   await resetDb(prisma)
-  // The seed has a demo chat and requests; these tests count rows globally, so start from empty matching tables.
   await prisma.partnerMessage.deleteMany()
   await prisma.connectionReadState.deleteMany()
   await prisma.sharedShortlistItem.deleteMany()
@@ -55,13 +54,13 @@ describe('block', () => {
     const c = await person()
     const conn = await connect(a.id, b.id)
     await pending(a.id, c.id)
-    await pending(c.id, a.id).catch(() => null) // the pending-pair unique index may refuse the reverse; fine either way
+    await pending(c.id, a.id).catch(() => null)
 
     await a.c.safety.block({ profileId: b.profileId })
     expect(await prisma.partnerConnection.findUniqueOrThrow({ where: { id: conn.id } })).toMatchObject({ endReason: 'BLOCKED', endedById: a.id })
     await a.c.safety.block({ profileId: c.profileId })
     expect(await prisma.partnerRequest.count({ where: { status: 'PENDING' } })).toBe(0)
-    await a.c.safety.block({ profileId: c.profileId }) // idempotent
+    await a.c.safety.block({ profileId: c.profileId })
     expect(await prisma.userBlock.count({ where: { blockerId: a.id } })).toBe(2)
 
     const list = await a.c.safety.blocks()
@@ -94,7 +93,6 @@ describe('report', () => {
 
     expect((await err(a.c.safety.report({ profileId: a.profileId, reason: 'SPAM_PENIPUAN' })))?.code).toBe('BAD_REQUEST')
     expect((await err(a.c.safety.report({ profileId: 'nope', reason: 'SPAM_PENIPUAN' })))?.code).toBe('NOT_FOUND')
-    // x is not in the connection; the connection is not x's target's.
     expect((await err(x.c.safety.report({ profileId: b.profileId, reason: 'LAINNYA', connectionId: conn.id })))?.code).toBe('NOT_FOUND')
     expect((await err(x.c.safety.report({ profileId: b.profileId, reason: 'LAINNYA', messageId: msg.id })))?.code).toBe('NOT_FOUND')
     expect((await err(a.c.safety.report({ profileId: x.profileId, reason: 'LAINNYA', connectionId: conn.id })))?.code).toBe('NOT_FOUND')
@@ -133,7 +131,7 @@ describe('report', () => {
       await connect(x.id, target.id)
       await x.c.safety.report({ profileId: target.profileId, reason: 'PROFIL_PALSU', detail: 'Gender tidak sesuai' })
     }
-    await stranger.c.safety.report({ profileId: target.profileId, reason: 'LAINNYA' }) // no relation: does not count
+    await stranger.c.safety.report({ profileId: target.profileId, reason: 'LAINNYA' })
     expect((await profileOf(target)).hiddenByReportsAt).toBeNull()
 
     await connect(r[2]!.id, target.id)

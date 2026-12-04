@@ -221,7 +221,6 @@ describe('FL-03: real<->demo isolation and hardFilter in matching', () => {
     })
     const badSmoking = await createMatchUser({ smoking: 'TIDAK_MAU_PEROKOK' })
     const badBudget = await createMatchUser({ smoking: 'MEROKOK', budgetMin: 2_000_000, budgetMax: 3_000_000 })
-    // ~3.34 km north of LAT, outside other.radiusKm (2) though within MAX_RADIUS_KM (15).
     const badDistance = await createMatchUser({ smoking: 'MEROKOK', anchorLat: LAT + 0.03, radiusKm: 2 })
 
     for (const target of [badSmoking, badBudget, badDistance]) {
@@ -256,7 +255,6 @@ describe('FL-06: discover radius widen', () => {
 
   it('returns TOO_NARROW with widenHint { radiusKm: 3, extra: 1 } and finds candidate when maxDistanceKm=3', async () => {
     const me = await createMatchUser({ radiusKm: 1 })
-    // 0.02 deg latitude ~ 2.22 km: outside radiusKm=1, inside widened radiusKm=3.
     const candidate = await createMatchUser({ anchorLat: LAT + 0.02, radiusKm: 5 })
 
     const narrow = await me.c.discover()
@@ -338,30 +336,25 @@ describe('FL-10: waitlist decline/leave/remove withdraws linked PENDING applicat
 
     await f.ownerCaller.owner.tenancy.end({ kosId: f.kos.id, tenancyId: f.tenancy.id })
 
-    // Offeree #1 applies -> waitlist.status exposes mine.applicationStatus === 'PENDING'
     const app1 = await callerFor(s1.id).application.create({ roomId: f.room.id, startDate: startIn(3), durationMonths: 3 })
     const status1 = await callerFor(s1.id).waitlist.status({ kosId: f.kos.id })
     expect(status1.mine).toMatchObject({ id: e1.id, status: 'OFFERED', applicationId: app1.id, applicationStatus: 'PENDING' })
 
-    // Backdate offerExpiresAt into the past while app1 is still PENDING -> kos.search still reports availableRooms === 0
     await prisma.waitlistEntry.update({ where: { id: e1.id }, data: { offerExpiresAt: new Date(Date.now() - HOUR) } })
     const cards = await caller.kos.search({ q: uniqueDistrict })
     expect(cards.find((k) => k.id === f.kos.id)?.availableRooms).toBe(0)
 
-    // Decline withdraws app1 and promotes #2 atomically
     await callerFor(s1.id).waitlist.decline({ entryId: e1.id })
     expect((await prisma.waitlistEntry.findUniqueOrThrow({ where: { id: e1.id } })).status).toBe('DECLINED')
     expect((await prisma.rentalApplication.findUniqueOrThrow({ where: { id: app1.id } })).status).toBe('WITHDRAWN')
     expect((await prisma.waitlistEntry.findUniqueOrThrow({ where: { id: e2.id } })).status).toBe('OFFERED')
 
-    // owner.waitlist.remove withdraws linked PENDING application on #2 and promotes #3
     const app2 = await callerFor(s2.id).application.create({ roomId: f.room.id, startDate: startIn(3), durationMonths: 3 })
     await f.ownerCaller.owner.waitlist.remove({ kosId: f.kos.id, entryId: e2.id })
     expect((await prisma.waitlistEntry.findUniqueOrThrow({ where: { id: e2.id } })).status).toBe('REMOVED')
     expect((await prisma.rentalApplication.findUniqueOrThrow({ where: { id: app2.id } })).status).toBe('WITHDRAWN')
     expect((await prisma.waitlistEntry.findUniqueOrThrow({ where: { id: e3.id } })).status).toBe('OFFERED')
 
-    // waitlist.leave withdraws linked PENDING application on #3 and promotes #4
     const app3 = await callerFor(s3.id).application.create({ roomId: f.room.id, startDate: startIn(3), durationMonths: 3 })
     await callerFor(s3.id).waitlist.leave({ entryId: e3.id })
     expect((await prisma.waitlistEntry.findUniqueOrThrow({ where: { id: e3.id } })).status).toBe('LEFT')

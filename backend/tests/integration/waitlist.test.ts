@@ -16,7 +16,6 @@ const startDate = () => addDays(todayWIB(new Date()), 3)
 const HOUR = 3600_000
 
 let kosSeq = 0
-/** A fresh kos with the given rooms ({ n: room number, type }), all vacant. Owned by the first non-demo owner (demo accounts cannot delete kos). */
 async function makeKos(rooms: { n: string; type: string }[]) {
   const owner = await prisma.ownerProfile.findFirstOrThrow({ where: { user: { isDemo: false } }, orderBy: { id: 'asc' } })
   const seq = ++kosSeq
@@ -40,7 +39,6 @@ async function makeKos(rooms: { n: string; type: string }[]) {
   return { kos, owner: callerFor(owner.userId).owner, ownerUserId: owner.userId, room: (n: string) => byNumber[n] }
 }
 
-/** A kos with a Standar room (S1) and a Deluxe room (D1), both occupied by an ACTIVE tenancy. */
 async function fullKos(rooms = [{ n: 'S1', type: 'Standar' }, { n: 'D1', type: 'Deluxe' }]) {
   const k = await makeKos(rooms)
   const tenancies: Record<string, string> = {}
@@ -55,7 +53,6 @@ async function occupy(roomId: string) {
   return t.id
 }
 
-/** Joined in order, with distinct createdAt so the queue order is unambiguous. */
 async function join(kosId: string, roomType: string | null = null) {
   const s = await newStudent()
   const entry = await callerFor(s.id).waitlist.join({ kosId, roomType })
@@ -84,7 +81,6 @@ describe('waitlist.join', () => {
     await occupy(mixed.room('D1').id)
     const b = await join(mixed.kos.id, 'Deluxe')
     expect(b.entry.status).toBe('WAITING')
-    // The free Standar room still blocks "any type" and "Standar".
     const s = await newStudent()
     expect(await code(callerFor(s.id).waitlist.join({ kosId: mixed.kos.id, roomType: 'Standar' }))).toBe('BAD_REQUEST')
     expect(await code(callerFor(s.id).waitlist.join({ kosId: mixed.kos.id, roomType: null }))).toBe('BAD_REQUEST')
@@ -164,7 +160,7 @@ describe('queue positions', () => {
     expect(await pos(d)).toBe(3)
     await f.owner.waitlist.remove({ kosId: f.kos.id, entryId: b.entry.id })
     expect(await pos(d)).toBe(2)
-    await f.owner.tenancy.end({ kosId: f.kos.id, tenancyId: f.tenancies.S1 }) // offers S1 to c
+    await f.owner.tenancy.end({ kosId: f.kos.id, tenancyId: f.tenancies.S1 })
     expect((await c.c.waitlist.mine())[0]).toMatchObject({ status: 'OFFERED', position: null })
     expect(await pos(d)).toBe(1)
   })
@@ -228,7 +224,6 @@ describe('releasing a room', () => {
     expect(await entryRow(standar.entry.id)).toMatchObject({ status: 'OFFERED', offeredRoomId: f.room('S1').id })
     expect((await entryRow(any.entry.id)).status).toBe('WAITING')
 
-    // Standar is gone, so the next freed room (Deluxe) goes to the Deluxe entry, not the any-type one that joined later.
     await f.owner.tenancy.end({ kosId: f.kos.id, tenancyId: f.tenancies.D1 })
     expect(await entryRow(deluxe.entry.id)).toMatchObject({ status: 'OFFERED', offeredRoomId: f.room('D1').id })
     expect((await entryRow(any.entry.id)).status).toBe('WAITING')
@@ -250,7 +245,6 @@ describe('releasing a room', () => {
     const stranger = await newStudent()
     const res = await approveApplication(stranger.id, f.room('S1').id, { startDate: startDate(), durationMonths: 3 })
     expect(res.room.id).toBe(f.room('S1').id)
-    // The waiting Deluxe student is not in the stranger's way, and keeps their place.
     expect((await entryRow(deluxe.entry.id)).status).toBe('WAITING')
   })
 
@@ -300,7 +294,6 @@ describe('booking guard', () => {
 
   it('queue-jump: a hold lapses with no tick, and a stranger booking the room gets CONFLICT because #1 holds the offer', async () => {
     const f = await fullKos([{ n: 'S1', type: 'Standar' }])
-    // A live hold on the room, the student queues behind it, then the hold lapses (clock moves, no worker tick).
     await prisma.tenancy.update({ where: { id: f.tenancies.S1 }, data: { status: 'PENDING', expiresAt: new Date(Date.now() + HOUR) } })
     const a = await join(f.kos.id)
     await prisma.tenancy.update({ where: { id: f.tenancies.S1 }, data: { expiresAt: new Date(Date.now() - 1000) } })
@@ -310,7 +303,6 @@ describe('booking guard', () => {
     const e = await err(callerFor(stranger.id).application.create({ roomId: f.room('S1').id, startDate: startDate(), durationMonths: 3 }))
     expect(e?.code).toBe('CONFLICT')
     expect(e?.message).toBe('Kamar ini sedang ditawarkan ke pengantre lain.')
-    // The advance committed even though the booking was refused: #1 now holds the offer and the email is queued.
     expect(await entryRow(a.entry.id)).toMatchObject({ status: 'OFFERED', offeredRoomId: f.room('S1').id })
     expect(await prisma.emailOutbox.count({ where: { template: 'waitlist-offer', to: a.s.email } })).toBe(1)
   })
@@ -321,12 +313,11 @@ describe('booking guard', () => {
     const behind = await join(f.kos.id, 'Standar')
     await f.owner.tenancy.end({ kosId: f.kos.id, tenancyId: f.tenancies.S1 })
     expect((await entryRow(behind.entry.id)).status).toBe('OFFERED')
-    // The Deluxe waiter takes the Standar room that was nobody's... it is offered to `behind`, so they cannot.
     expect(await code(deluxe.c.application.create({ roomId: f.room('S1').id, startDate: startDate(), durationMonths: 3 }))).toBe('CONFLICT')
 
     const g = await fullKos([{ n: 'S1', type: 'Standar' }, { n: 'D1', type: 'Deluxe' }])
     const wantsDeluxe = await join(g.kos.id, 'Deluxe')
-    await g.owner.tenancy.end({ kosId: g.kos.id, tenancyId: g.tenancies.S1 }) // matches nobody: stays open
+    await g.owner.tenancy.end({ kosId: g.kos.id, tenancyId: g.tenancies.S1 })
     await approveApplication(wantsDeluxe.s.id, g.room('S1').id, { startDate: startDate(), durationMonths: 3 })
     expect((await entryRow(wantsDeluxe.entry.id)).status).toBe('FULFILLED')
   })
@@ -348,7 +339,6 @@ describe('lapse, decline and leave', () => {
     expect((await entryRow(a.entry.id)).resolvedAt).not.toBeNull()
     expect((await entryRow(b.entry.id)).status).toBe('OFFERED')
     expect(await prisma.emailOutbox.count({ where: { template: 'waitlist-offer', to: b.s.email } })).toBe(1)
-    // The expired student lost the place and sits in the history.
     expect((await a.c.waitlist.mine())[0]).toMatchObject({ status: 'EXPIRED', position: null })
   })
 
@@ -379,7 +369,6 @@ describe('lapse, decline and leave', () => {
     await w.c.waitlist.leave({ entryId: w.entry.id })
     expect((await entryRow(w.entry.id)).status).toBe('LEFT')
     expect(await code(w.c.waitlist.leave({ entryId: w.entry.id }))).toBe('CONFLICT')
-    // A student who left can join again.
     expect((await w.c.waitlist.join({ kosId: f.kos.id, roomType: null })).status).toBe('WAITING')
   })
 
@@ -399,7 +388,7 @@ describe('lapse, decline and leave', () => {
     await prisma.tenancy.update({ where: { id: booked.tenancyId }, data: { expiresAt: new Date(Date.now() - 1000) } })
     await advanceAllWaitlists(prisma, new Date())
     expect(await entryRow(b.entry.id)).toMatchObject({ status: 'OFFERED', offeredRoomId: roomId })
-    expect((await entryRow(a.entry.id)).status).toBe('FULFILLED') // never revived
+    expect((await entryRow(a.entry.id)).status).toBe('FULFILLED')
   })
 })
 
@@ -460,7 +449,6 @@ describe('deleting with a live offer', () => {
       expect(e?.message).toBe('Masih ada penawaran daftar tunggu aktif.')
     }
     await a.c.waitlist.decline({ entryId: a.entry.id })
-    // The room had a tenancy (ended above): it is archived, not deleted, once the offer is gone.
     expect(await f.owner.room.delete({ kosId: f.kos.id, roomId })).toEqual({ id: roomId, archived: true })
     expect((await prisma.room.findUniqueOrThrow({ where: { id: roomId } })).archivedAt).not.toBeNull()
   })

@@ -3,15 +3,11 @@ import { test, expect } from './fixtures'
 import { outboxCode, ownIp } from './accounts'
 import { trpcGet } from './seams'
 
-// The stepped student sign-up at /masuk: Akun -> Kode email -> Verifikasi mahasiswa (skippable).
-// The main e2e server runs with REQUIRE_STUDENT_VERIFICATION=0, so the VerifyBanner test patches auth.me to turn the gate on.
-
 test.skip(!!process.env.BASE_URL, 'needs the e2e database')
 
 const NEXT = '/kos/kos-1'
 const PASSWORD = 'Sandi-rahasia-123'
 
-/** Steps 1 and 2: fill the account form and enter the emailed code. Ends on step 3. */
 async function registerToStep3(page: Page, prefix: string, start = `/masuk?next=${encodeURIComponent(NEXT)}`) {
   await ownIp(page)
   const email = `${prefix}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`
@@ -125,13 +121,11 @@ test('stepper at 390px, Back from step 3, refresh keeps the step and the typed f
     await expect(page.getByLabel('Program studi (opsional)')).toHaveValue('Teknik Informatika')
     await expect(page.getByLabel('Nama lengkap sesuai KTM')).toHaveValue('Calon Mobile')
     await expect(page.getByRole('combobox', { name: 'Kampus' })).toHaveValue(/BINUS/i)
-    // The photo is never kept: the form says so.
     await expect(page.getByText('Data Anda dipulihkan. Unggah ulang foto KTM.')).toBeVisible()
   })
 })
 
 test('"Nanti saja" lands on next (or /search) and the VerifyBanner reminds the student', async ({ page }) => {
-  // The gate is off on this server; turn it on in what the browser sees so the banner has a reason to show.
   await page.route('**/api/trpc/**', async (route) => {
     if (!route.request().url().includes('auth.me')) return route.fallback()
     const res = await route.fetch()
@@ -146,7 +140,6 @@ test('"Nanti saja" lands on next (or /search) and the VerifyBanner reminds the s
 
   await registerToStep3(page, 'nanti')
   const skip = page.getByRole('button', { name: 'Nanti saja' })
-  // Primary button styling check: filled background, not transparent ghost.
   await expect(skip).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   await skip.click()
   await expect(page).toHaveURL(new RegExp(`${NEXT}$`))

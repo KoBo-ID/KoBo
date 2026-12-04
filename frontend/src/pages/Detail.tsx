@@ -29,7 +29,6 @@ import { NearbyList } from '../components/kos/NearbyList';
 import type { KosDetail } from '../../../backend/src/trpc/router';
 import type { Room } from '../types';
 
-/** Reserves the final page's footprint (title row, 408px photo mosaic, two columns) so nothing jumps on load. */
 const DetailSkeleton: React.FC = () => {
   const block = (h: string, extra?: React.CSSProperties) => (
     <div className="skeleton" aria-hidden="true" style={{ height: h, borderRadius: 'var(--radius-lg)', ...extra }} />
@@ -83,7 +82,6 @@ export const Detail: React.FC = () => {
       </div>
     );
   }
-  // key: switching between kos resets the room and lease selection.
   return <DetailView key={data.id} detail={data} />;
 };
 
@@ -96,13 +94,10 @@ const DetailView: React.FC<{ detail: KosDetail }> = ({ detail }) => {
   const reviews = useMemo(() => reviewsToLegacy(detail), [detail]);
 
   const waitlist = useWaitlistStatus(kos.id);
-  // undefined = not picking a queue; null = any type; a string = that type (set by clicking a full type).
   const [joinType, setJoinType] = useState<string | null | undefined>(undefined);
   const { me } = useSession();
   const [searchParams] = useSearchParams();
-  // Bookable = vacant and not held by a daftar tunggu offer for someone else; an offer made to me comes first.
   const bookable = (r: Room) => (r.status === 'vacant' && !r.reservedForWaitlist) || !!r.offeredToMe;
-  // ?room=<id> (a shared link) preselects that room when it can be booked; otherwise the usual rule applies.
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(() => {
     const wanted = searchParams.get('room');
     const room = wanted ? kos.rooms.find((r) => r.id === wanted) : undefined;
@@ -140,14 +135,10 @@ const DetailView: React.FC<{ detail: KosDetail }> = ({ detail }) => {
     <div
       className="app-container"
       style={{
-        /* No maxWidth override: inherits the fluid --container-max so the kos
-           page has the same left/right gutters as Home and Search, which is
-           where users arrive from. */
         paddingTop: '1.5rem',
         paddingBottom: '4rem',
       }}
     >
-      {/* Title zone: breadcrumb, title, rating and address, then the key facts */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.875rem', marginBottom: '1.5rem' }}>
         <nav aria-label="Breadcrumb">
           <ol className="detail-crumbs">
@@ -188,10 +179,8 @@ const DetailView: React.FC<{ detail: KosDetail }> = ({ detail }) => {
         <KosFacts kos={kos} />
       </div>
 
-      {/* 5-Photo Mosaic Hero */}
       <PhotoHeroMosaic images={kos.images} kosName={kos.name} />
 
-      {/* Split Content Layout: details (left) / sticky booking box (right); one column on a phone */}
       <div className="detail-split-layout">
         <div className="detail-main">
           <DetailSectionNav items={navItems} />
@@ -229,7 +218,6 @@ const DetailView: React.FC<{ detail: KosDetail }> = ({ detail }) => {
               <RulesAccordion rules={kos.rules} />
             </div>
 
-            {/* Owner: name and since-date only; nothing here claims a verification that does not exist */}
             <div className="detail-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1.25rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', minWidth: 0 }}>
                 <Avatar
@@ -251,7 +239,6 @@ const DetailView: React.FC<{ detail: KosDetail }> = ({ detail }) => {
             </div>
           </div>
 
-          {/* Verified Student Reviews: after the booking card on a phone, under the details on desktop */}
           <div id="ulasan" className="detail-reviews detail-section">
             <ReviewsSection
               kosId={kos.id}
@@ -263,7 +250,6 @@ const DetailView: React.FC<{ detail: KosDetail }> = ({ detail }) => {
           </div>
         </div>
 
-        {/* Right Column: Sticky Booking Widget */}
         {selectedRoom && (
           <div className="detail-sidebar">
             <StickyBookingSidebar
@@ -284,7 +270,6 @@ const DetailView: React.FC<{ detail: KosDetail }> = ({ detail }) => {
         </div>
       </div>
 
-      {/* Free Visit Modal */}
       <VisitModal
         isOpen={surveyModalOpen}
         onClose={() => setSurveyModalOpen(false)}

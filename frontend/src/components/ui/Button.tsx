@@ -138,7 +138,6 @@ export interface ButtonLinkProps extends Omit<LinkProps, 'className' | 'style'>,
   style?: React.CSSProperties;
 }
 
-/** Visually identical to Button, rendered as a semantic react-router Link (no nested interactive elements). */
 export const ButtonLink: React.FC<ButtonLinkProps> = ({
   children,
   variant = 'primary',
@@ -163,7 +162,6 @@ export const ButtonLink: React.FC<ButtonLinkProps> = ({
 
 export interface ButtonAnchorProps extends React.AnchorHTMLAttributes<HTMLAnchorElement>, ButtonStyleProps {}
 
-/** Visually identical to Button, rendered as a semantic external anchor `<a>`. */
 export const ButtonAnchor: React.FC<ButtonAnchorProps> = ({
   children,
   variant = 'primary',

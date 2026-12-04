@@ -19,7 +19,6 @@ import { useTRPC } from '../lib/trpc';
 import { CAMPUS_RETURN_MESSAGES, messageForError } from '../lib/errors';
 import '../styles/profile-settings.css';
 
-/** "Kampus terverifikasi: X" with the Kampus Mitra status (the discount applies only to partner campuses). */
 const MitraStatusLine: React.FC = () => {
   const status = useMyDiscountStatus();
   if (status.isPending) return <p role="status" style={{ fontSize: 'var(--step--2)', color: 'var(--text-muted)', marginTop: '0.4rem' }}>Memeriksa kampus…</p>;
@@ -59,12 +58,10 @@ export const Profile: React.FC = () => {
   const [campus, setCampus] = useState('');
   const [error, setError] = useState<string | null>(null);
 
-  // The campus email link and the campus-account sign-in come back here as /profile?campus=<result>.
   const [params, setParams] = useSearchParams();
   const campusResult = params.get('campus');
   const [campusNotice, setCampusNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const signedIn = !!me;
-  // Sent here from a kos to verify: once verified or waiting for review, offer the way back (open redirects refused by safeNext).
   const nextParam = params.get('next');
   const backToKos = nextParam && (me?.campusVerified || me?.studentVerification.state === 'PENDING') ? safeNext(nextParam, '') || null : null;
   useEffect(() => {
@@ -101,7 +98,6 @@ export const Profile: React.FC = () => {
   const user = me.user;
   const isDemo = !!me.user.isDemo;
 
-  // Demo accounts keep the reduced page; owners are verified through the owner flow, so they get no student verification.
   const groups: SettingsNavGroup[] = [
     {
       title: 'Akun',
@@ -117,7 +113,6 @@ export const Profile: React.FC = () => {
     ]),
   ];
   const allowed = groups.flatMap((g) => g.items.map((i) => i.slug));
-  // Return flows that still point at bare /profile (?campus=, ?sheerid=, ?next=) belong to verification.
   if (section === '' && allowed.includes('verifikasi') && (params.has('campus') || params.has('sheerid') || params.has('next'))) {
     return <Navigate to={`/profile/verifikasi${search}`} replace />;
   }

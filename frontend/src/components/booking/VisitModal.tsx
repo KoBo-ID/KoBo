@@ -29,7 +29,6 @@ export const VisitModal: React.FC<VisitModalProps> = ({ isOpen, onClose, kos }) 
   const qc = useQueryClient();
   const notesId = useId();
 
-  // The next 5 days, as WIB calendar days (the server only accepts dates after today in WIB).
   const availableDays = useMemo(() => {
     const today = todayWIB(new Date());
     return [1, 2, 3, 4, 5].map((i) => {
@@ -38,13 +37,11 @@ export const VisitModal: React.FC<VisitModalProps> = ({ isOpen, onClose, kos }) 
       const fmt = (o: Intl.DateTimeFormatOptions) => d.toLocaleDateString('id-ID', { ...o, timeZone: 'Asia/Jakarta' });
       return { isoStr, dayName: fmt({ weekday: 'short' }), dayNum: fmt({ day: 'numeric' }), monthName: fmt({ month: 'short' }) };
     });
-    // Recomputed each time the modal opens: a tab left open past WIB midnight would otherwise offer a day the server refuses.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
   const [selectedDate, setSelectedDate] = useState(availableDays[0].isoStr);
   const [timeSlot, setTimeSlot] = useState<'PAGI' | 'SIANG'>('SIANG');
-  // undefined = untouched: show the profile value.
   const [phoneInput, setPhoneInput] = useState<string | undefined>(undefined);
   const [notes, setNotes] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -79,7 +76,6 @@ export const VisitModal: React.FC<VisitModalProps> = ({ isOpen, onClose, kos }) 
     try {
       await create.mutateAsync({ kosId: kos.id, date: selectedDate, timeSlot, notes: notes.trim() || undefined });
       void qc.invalidateQueries({ queryKey: trpc.visit.mine.queryKey() });
-      // The owner contacts the student on the WhatsApp number saved in their profile; update only after visit.create succeeds.
       if (phoneChanged) {
         try {
           await updateProfile.mutateAsync({ name: me.user.name, phone: trimmedPhone || null, campus: me.user.campus });
@@ -113,7 +109,6 @@ export const VisitModal: React.FC<VisitModalProps> = ({ isOpen, onClose, kos }) 
     >
       <form onSubmit={(e) => void handleSubmit(e)} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
         <VerifyPrompt what="menjadwalkan survey" />
-        {/* Zero-Commitment Trust Ribbon */}
         <div
           style={{
             backgroundColor: 'var(--primary-light)',
@@ -134,7 +129,6 @@ export const VisitModal: React.FC<VisitModalProps> = ({ isOpen, onClose, kos }) 
           </span>
         </div>
 
-        {/* 1. Pilih Tanggal Kunjungan */}
         <fieldset style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
           <legend style={{ fontSize: 'var(--step--1)', fontWeight: 600, padding: 0, marginBottom: '0.5rem' }}>
             1. Pilih Tanggal Kunjungan:
@@ -177,7 +171,6 @@ export const VisitModal: React.FC<VisitModalProps> = ({ isOpen, onClose, kos }) 
           </div>
         </fieldset>
 
-        {/* 2. Pilih Sesi Waktu */}
         <fieldset style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
           <legend style={{ fontSize: 'var(--step--1)', fontWeight: 600, padding: 0, marginBottom: '0.5rem' }}>
             2. Pilih Sesi Waktu Kunjungan:
@@ -233,7 +226,6 @@ export const VisitModal: React.FC<VisitModalProps> = ({ isOpen, onClose, kos }) 
           </div>
         </fieldset>
 
-        {/* 3. Kontak */}
         {me ? (
           <Input
             label="Nomor WhatsApp"
@@ -273,7 +265,6 @@ export const VisitModal: React.FC<VisitModalProps> = ({ isOpen, onClose, kos }) 
 
         {error && <Notice tone="error">{error}{gateError && <> {' '}<Link to="/profile" style={{ color: 'var(--primary)', fontWeight: 700 }}>Buka Profil</Link></>}</Notice>}
 
-        {/* Action Buttons */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem' }}>
           <Button type="button" variant="ghost" onClick={onClose}>
             Batal

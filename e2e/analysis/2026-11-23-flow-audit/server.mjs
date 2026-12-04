@@ -1,5 +1,3 @@
-// Isolated Flow Audit server launcher (port 3110, DB kobo_e2e_flow_audit).
-// NEVER points at dev (:5434/kobo) or main e2e (:5433/kobo_e2e).
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
@@ -37,7 +35,6 @@ const env = {
   GEOCODER: 'off',
   REQUIRE_PROFILE_CONSENTS: process.env.AUDIT_REQUIRE_CONSENTS ?? '1',
   REQUIRE_STUDENT_VERIFICATION: process.env.AUDIT_REQUIRE_STUDENT ?? '1',
-  // Ensure auto-review switches stay off so verification states are tested accurately
   KTM_AUTO_REVIEW_SECONDS: '',
   OWNER_AUTO_REVIEW_SECONDS: '',
 }

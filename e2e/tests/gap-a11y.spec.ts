@@ -1,8 +1,6 @@
 import { test, expect, loginAs } from '../gap/fixtures'
 import { expectHttpErrors, unnamedControls } from '../gap/helpers'
 
-// Accessibility basics on the key routes (CONTEXT.md: icon-only buttons need aria-label; controls are keyboard reachable).
-
 test.skip(!!process.env.BASE_URL, 'uses the shared demo accounts and the seeded kos of the local e2e server')
 
 const VIEWPORTS = [

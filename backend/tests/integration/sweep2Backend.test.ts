@@ -10,7 +10,6 @@ const err = async (p: Promise<unknown>) => (await p.then(() => null, (e: unknown
 const today = () => todayWIB(new Date())
 const startDate = () => addDays(today(), 3)
 
-/** A vacant room plus its kos owner's user id. */
 async function roomAndOwner(nth = 0) {
   const room = await vacantRoom(nth)
   const owner = await prisma.ownerProfile.findUniqueOrThrow({ where: { id: room.kos.ownerId }, select: { userId: true } })
@@ -78,7 +77,6 @@ describe('G2-03: lease end is exposed and prompts the owner', () => {
     expect(row.leaseEndDate).toBe(addMonths(start, 3))
     expect(row.leaseEnded).toBe(true)
     expect(board.summary.leaseEndedCount).toBe(1)
-    // The existing end path frees the room, which clears the prompt.
     await callerFor(ownerId).owner.tenancy.end({ kosId, tenancyId: t.id })
     const after = await callerFor(ownerId).owner.board({ kosId })
     expect(after.summary.leaseEndedCount).toBe(0)
@@ -132,7 +130,6 @@ describe('S-2: a stale start date cannot be approved', () => {
     expect(e?.code).toBe('BAD_REQUEST')
     expect(e?.message).toContain('Tanggal mulai')
     expect(await prisma.tenancy.count({ where: { userId: student.id } })).toBe(0)
-    // Rejecting a stale application is still possible.
     await callerFor(ownerId).application.decide({ kosId, applicationId: app.id, decision: 'REJECT' })
   })
 })

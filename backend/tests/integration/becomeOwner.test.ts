@@ -90,7 +90,6 @@ describe('owner approval gates the public listing', () => {
     const id = await userId('sari@example.com')
     const owner = callerFor(id)
     await owner.owner.becomeOwner(PHONE)
-    // Creating needs DISETUJUI; the owner is then sent back to MENUNGGU (e.g. a revoked approval) so the kos must hide.
     await prisma.ownerProfile.update({ where: { userId: id }, data: { verificationStatus: 'DISETUJUI', approvedAt: new Date() } })
     const { id: kosId } = await owner.owner.kos.create(kosInput)
     await prisma.ownerProfile.update({ where: { userId: id }, data: { verificationStatus: 'MENUNGGU', approvedAt: null } })

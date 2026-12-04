@@ -1,4 +1,3 @@
-// Matching sub-router (T1): partner requests and connections. Logic lives in ../../matching/requests.ts.
 import { connectionIdInput, requestIdInput, requestListInput, requestSendInput } from '@kobo/shared/schemas'
 import type { PartnerConnectionView, PartnerRequestList, PartnerRequestView } from '@kobo/shared/types'
 import { acceptRequest, cancelRequest, declineRequest, endConnection, listConnections, listRequests, sendRequest } from '../../matching/requests.ts'

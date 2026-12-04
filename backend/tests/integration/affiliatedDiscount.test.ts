@@ -6,7 +6,6 @@ import { makeKos, verifyAtCampus } from './gap-helpers.ts'
 
 beforeEach(() => resetDb(prisma))
 
-// rent 1,500,000 + fee 100,000 = 1,600,000 ; with the Rp 200,000 mitra discount 1,400,000
 const kosWithDiscount = () =>
   makeKos(['M1', 'M2'].map((n) => ({ n, type: 'Standar', price: 1_500_000 })), { applicationFee: 100_000, studentDiscountAmount: 200_000 })
 
@@ -71,7 +70,6 @@ describe('Diskon Kampus Mitra', () => {
     await prisma.campusAffiliation.updateMany({ data: { active: false } })
     const after = await prisma.invoice.findUniqueOrThrow({ where: { id: invoice.id } })
     expect(after).toMatchObject({ discountAmount: 200_000, amount: 1_400_000 })
-    // a new approval after the change is priced without it
     const other = await newStudent()
     await verifyAtCampus(other.id, 'binus-syahdan')
     expect((await approveApplication(other.id, k.room('M2').id)).invoice.discountAmount).toBe(0)
@@ -88,7 +86,6 @@ describe('applyVerification verifiedCampusId', () => {
     const s = await newStudent()
     await apply(s.id, 'EMAIL', 300, 'binus-syahdan')
     expect((await prisma.user.findUniqueOrThrow({ where: { id: s.id } })).verifiedCampusId).toBe('binus-syahdan')
-    // a shorter verification by another method: via/until kept, campus follows the latest
     await apply(s.id, 'KTM', 30, 'ui-depok')
     const u = await prisma.user.findUniqueOrThrow({ where: { id: s.id } })
     expect(u).toMatchObject({ verifiedCampusId: 'ui-depok', campusVerifiedVia: 'EMAIL', campusVerifiedUntil: new Date(NOW.getTime() + 300 * DAY) })

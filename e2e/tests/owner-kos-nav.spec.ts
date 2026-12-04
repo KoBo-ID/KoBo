@@ -12,9 +12,8 @@ test('Kelola properti: sticky section nav jumps to Tata tertib dan denda and fol
   await expect(nav.getByRole('link', { name: 'Tata tertib dan denda' })).toHaveAttribute('aria-current', 'true')
   await expect(page.getByRole('heading', { name: /Tata tertib dan denda/ })).toBeInViewport()
 
-  // Sticky: still on screen after scrolling, and the spy follows manual scrolling back up.
   expect((await nav.boundingBox())!.y).toBeLessThan(120)
-  await expect.poll(async () => (await nav.boundingBox())!.y).toBeLessThan(120) // settled after the jump scroll, no fixed sleep
+  await expect.poll(async () => (await nav.boundingBox())!.y).toBeLessThan(120)
   await page.evaluate(() => window.scrollTo(0, 0))
   await expect(nav.getByRole('link', { name: 'Properti' })).toHaveAttribute('aria-current', 'true')
 })

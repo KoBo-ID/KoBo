@@ -6,7 +6,6 @@ import type { Storage } from './storage.ts'
 const PURGE_BATCH = 200
 const PURGE_CONCURRENCY = 10
 
-/** Deletes owner-document objects whose retention ended, then marks the rows deleted. Idempotent. Logs counts only, never keys. */
 export async function purgeOwnerDocuments(prisma: PrismaClient, storage: Storage, now: Date): Promise<number> {
   let count = 0
   let after = ''
@@ -21,14 +20,13 @@ export async function purgeOwnerDocuments(prisma: PrismaClient, storage: Storage
     const done: string[] = []
     for (let i = 0; i < due.length; i += PURGE_CONCURRENCY) {
       const results = await Promise.allSettled(due.slice(i, i + PURGE_CONCURRENCY).map((d) => storage.deletePrivate(d.key).then(() => d.id)))
-      for (const r of results) if (r.status === 'fulfilled') done.push(r.value) // a failed delete is left for the next run
+      for (const r of results) if (r.status === 'fulfilled') done.push(r.value)
     }
     if (done.length > 0) {
       try {
         await prisma.ownerDocument.updateMany({ where: { id: { in: done } }, data: { deletedAt: now } })
         count += done.length
       } catch {
-        // Objects are already gone; the next run re-deletes them (idempotent) and marks the rows.
       }
     }
     after = due[due.length - 1]!.id
@@ -36,7 +34,6 @@ export async function purgeOwnerDocuments(prisma: PrismaClient, storage: Storage
   return count
 }
 
-/** Account deletion: remove every stored owner-document object of the user (the rows go with the User cascade). Returns the object count. */
 export async function deleteUserOwnerDocuments(prisma: PrismaClient, storage: Storage, userId: string): Promise<number> {
   const docs = await prisma.ownerDocument.findMany({ where: { userId, deletedAt: null }, select: { key: true }, take: 500 })
   let count = 0
@@ -47,7 +44,6 @@ export async function deleteUserOwnerDocuments(prisma: PrismaClient, storage: St
   return count
 }
 
-/** 04:20 Jakarta time every day (ten minutes after the KTM purge). Started from index.ts only. */
 export const OWNER_DOC_RETENTION_CRON = '20 4 * * *'
 
 export function startOwnerDocRetention(prisma: PrismaClient, storage: Storage): () => void {

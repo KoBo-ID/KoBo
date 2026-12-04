@@ -126,7 +126,6 @@ describe('owner.visits and owner.visit.complete', () => {
     const { a, b } = await ownersWithKos()
     const s = await newStudent()
     const v = await callerFor(s.id).visit.create(input(b.kos[0].id))
-    // a owns a.kos[0], but the visit belongs to b's kos: the visit must be looked up inside the given kos.
     expect(await code(callerFor(a.userId).owner.visit.complete({ kosId: a.kos[0].id, visitId: v.id }))).toBe('NOT_FOUND')
   })
 

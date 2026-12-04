@@ -21,7 +21,6 @@ async function campusId() {
 }
 const confirmInput = async (key: string) => ({ key, campusId: await campusId(), nim: '2501234567', nameOnCard: 'Tester Satu', consent: true as const })
 
-/** presign + fake upload, returning the key. */
 async function upload(
   userId: string,
   bytes: Uint8Array = JPEG,
@@ -134,7 +133,6 @@ describe('studentVerification.ktmConfirm', () => {
 
     const second = `private/ktm/${s.id}/44444444-4444-4444-4444-444444444444.jpg`
     storage.putPrivate(second, JPEG, 'image/jpeg')
-    // The presign already refuses; a direct confirm hits the one-PENDING index.
     expect(await code(callerFor(s.id).studentVerification.ktmConfirm(await confirmInput(second)))).toBe('CONFLICT')
     expect(await prisma.studentDocument.count({ where: { userId: s.id } })).toBe(1)
   })
@@ -188,7 +186,6 @@ describe('studentVerification.ktmWithdraw', () => {
     expect(row.deletedAt).toBeInstanceOf(Date)
     expect(row.decidedAt).toBeInstanceOf(Date)
     expect(status.state).toBe('NONE')
-    // Can upload again afterwards.
     expect((await callerFor(s.id).studentVerification.ktmPresign({ contentType: 'image/jpeg', contentLength: 100 })).key).toBeTruthy()
   })
 

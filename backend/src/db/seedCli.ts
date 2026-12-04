@@ -9,7 +9,6 @@ try {
   const t = Date.now()
   await resetDb(prisma)
   console.log(`seeded in ${Date.now() - t} ms`)
-  // With the location catalogue loaded (catalog:import), give every seeded kos its region and nearby snapshot.
   if ((await prisma.region.count()) > 0) {
     const kos = await prisma.kos.findMany({ select: { id: true, lat: true, lng: true } })
     for (const k of kos) {

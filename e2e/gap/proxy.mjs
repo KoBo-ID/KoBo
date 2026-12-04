@@ -1,6 +1,3 @@
-// Logging reverse proxy for the coverage measurement: listens on :3100, forwards to the real server on :3101 and appends one
-// JSON line per API request (and per hashed asset, to derive visited routes) to notes/gap-tests/coverage/<LOG>.jsonl.
-// Headers and cookies pass through untouched (the server's origin check compares against BETTER_AUTH_URL = http://localhost:3100).
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -32,7 +29,6 @@ http
             const j = JSON.parse(Buffer.concat(chunks).toString())
             msg = j?.error?.json?.message ?? j?.error?.message ?? j?.message
           } catch {
-            /* not JSON */
           }
         }
         out.write(JSON.stringify({ t: started, method: req.method, path: pathname, status: up.statusCode, ms: Date.now() - started, ...(msg ? { msg } : {}) }) + '\n')

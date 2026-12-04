@@ -5,7 +5,6 @@ import { call, code, err, pendingApplication, snapshot, twoOwners } from './gap-
 
 beforeEach(() => resetDb(prisma))
 
-// The authorization root (spec section 5): the 32 procedures whose input carries a kosId that must belong to the caller.
 const OWNER_KOS_PROCEDURES = [
   'owner.board', 'owner.reviews', 'owner.images', 'owner.image.presign', 'owner.image.confirm', 'owner.image.delete', 'owner.image.reorder', 'owner.visits',
   'owner.visit.complete', 'owner.waitlistEntries', 'owner.waitlist.remove', 'owner.places.list', 'owner.places.hide', 'owner.places.unhide', 'owner.places.add',
@@ -13,7 +12,6 @@ const OWNER_KOS_PROCEDURES = [
   'owner.kos.delete', 'owner.room.create', 'owner.room.update', 'owner.room.delete', 'owner.rules.set', 'owner.tenancy.endPreview', 'owner.tenancy.end', 'application.ownerList',
   'application.decide', 'payment.recordManual', 'review.reply',
 ]
-// Signed-in-only procedures (any account): anonymous callers get UNAUTHORIZED. 'owner.kos.create' and 'owner.myKos' are checked separately.
 const SIGNED_IN_ONLY = [
   'auth.updateProfile', 'auth.updateEmergencyContact', 'auth.clearEmergencyContact', 'auth.acceptTerms', 'auth.setNotifyOptOut', 'owner.becomeOwner',
   'application.create', 'application.mine', 'booking.mine', 'payment.start', 'payment.status', 'payment.reconcile', 'payment.simulate', 'place.resolveAddress',
@@ -28,7 +26,6 @@ const SIGNED_IN_ONLY = [
   'matching.shortlist.list', 'matching.shortlist.add', 'matching.shortlist.remove', 'matching.shortlist.kosCandidates', 'matching.shortlist.applicationNoteFor',
   'matching.safety.block', 'matching.safety.unblock', 'matching.safety.blocks', 'matching.safety.report',
 ]
-// Public procedures (15): a missing session never produces UNAUTHORIZED.
 const PUBLIC = ['auth.providers', 'auth.me', 'kos.list', 'kos.search', 'kos.detail', 'owner.publicProfile', 'place.search', 'waitlist.status', 'region.children', 'region.get', 'region.outline', 'region.search', 'campus.search', 'campus.inBox', 'campus.affiliations', 'catalog.licenses']
 
 describe('[G-001][R-001] application.decide across owners', () => {
@@ -201,4 +198,3 @@ describe('[G-008][R-089] profile procedures without a session or with bad input'
     }
   })
 })
-

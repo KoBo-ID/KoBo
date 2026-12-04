@@ -23,7 +23,6 @@ const muted: React.CSSProperties = { fontSize: 'var(--step--1)', color: 'var(--t
 const formatUntil = (iso: string) => new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' });
 
 async function postAuth(path: string, body: unknown): Promise<string | null> {
-  // Plain fetch: the better-auth client chunk is not needed for a single POST.
   try {
     const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (res.ok) return null;
@@ -34,7 +33,6 @@ async function postAuth(path: string, body: unknown): Promise<string | null> {
   }
 }
 
-/** Student verification on /profile: campus email (6-digit code), campus Microsoft/Google account, or a KTM upload as the fallback. */
 export const StudentVerificationCard: React.FC = () => {
   const { me } = useSession();
   const { addToast } = useAppStore();
@@ -51,7 +49,6 @@ export const StudentVerificationCard: React.FC = () => {
   const [busy, setBusy] = useState<'request' | 'confirm' | null>(null);
   const [emailError, setEmailError] = useState<string | null>(null);
 
-  // After a rejection the form opens by itself, prefilled with the last attempt's text (never the photo or the consent).
   const rejected = me?.studentVerification.state === 'REJECTED';
   const draft = rejected ? me?.studentVerification.lastRejectedDraft ?? null : null;
   const [ktmOpen, setKtmOpen] = useState(rejected);
@@ -83,7 +80,6 @@ export const StudentVerificationCard: React.FC = () => {
   const withdraw = useMutation(trpc.studentVerification.ktmWithdraw.mutationOptions());
   const sheeridRefresh = useMutation(trpc.studentVerification.sheeridRefresh.mutationOptions());
 
-  // Back from SheerID's hosted form (program redirect URL: /profile?sheerid=done): read the result once, then drop the flag.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('sheerid') !== 'done') return;
@@ -96,7 +92,7 @@ export const StudentVerificationCard: React.FC = () => {
       },
       onError: (err) => addToast(messageForError(err), 'error'),
     });
-  }, []); // once, on arrival
+  }, []);
 
   if (!me) return null;
   const sv = me.studentVerification;
@@ -122,7 +118,7 @@ export const StudentVerificationCard: React.FC = () => {
     const err = await postAuth('/api/auth/campus-email/confirm', { code: code.trim() });
     setBusy(null);
     if (err) {
-      setCode(''); // a full field blocks retyping (maxLength 6, caret at the end)
+      setCode('');
       return setEmailError(err);
     }
     setSentTo(null);

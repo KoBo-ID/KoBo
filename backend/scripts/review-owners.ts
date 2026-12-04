@@ -1,15 +1,3 @@
-// Operator tool: review the KTP and land-rights documents of new kos owners.
-//
-//   npm run owners:review -w backend -- list                                       (waiting owners, oldest first)
-//   npm run owners:review -w backend -- show <ownerUserId>                         (details + 120 s links to every document)
-//   npm run owners:review -w backend -- approve <ownerUserId>                      (sets DISETUJUI)
-//   npm run owners:review -w backend -- reject <ownerUserId> <CODE> ["note"] [--kinds=KTP,SHM]
-//   npm run owners:review -w backend -- reset <ownerUserId>                        (attempts back to 0)
-//
-// CODE: KTP_BURAM | NAMA_TIDAK_SAMA | DOKUMEN_TIDAK_SESUAI | KUASA_TIDAK_ADA. The owner sees the reason text of the code
-// plus your note. --kinds marks only those documents REJECTED (the rest are kept as APPROVED); without it the code
-// decides (KTP_BURAM: KTP, KUASA_TIDAK_ADA: SURAT_KUASA, others: all documents).
-// Reviewer name: REVIEWER env, else the OS user name. Documents are deleted 90 days after the decision.
 import '../src/env.ts'
 import os from 'node:os'
 import { OWNER_DOC_KINDS, type OwnerDocKind } from '@kobo/shared/schemas'

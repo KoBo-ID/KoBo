@@ -3,7 +3,6 @@ import { createE2eHooks, E2E_BUSINESS_ID, E2E_CALLBACK_TOKEN, FakeXenditProvider
 import { e2eHooksEnabled } from '../../src/env.ts'
 import { XenditError } from '../../src/payment/xendit.ts'
 
-// No database: the fake provider only reads Payment rows, stubbed here.
 const stubPrisma = (payment: { invoiceId?: string; amount?: number } | null = { invoiceId: 'inv_1', amount: 1_500_000 }) =>
   ({ payment: { findUnique: vi.fn().mockResolvedValue(payment) } }) as never
 

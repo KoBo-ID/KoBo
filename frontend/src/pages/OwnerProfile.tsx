@@ -56,7 +56,6 @@ export const OwnerProfile: React.FC = () => {
   }
   const owner = data.owner;
   const ownPending = me?.ownerProfileId === owner.id && me.ownerStatus !== 'DISETUJUI';
-  // Only a plausible number gets a wa.me link; digits only, local 0 becomes 62.
   const digits = (owner.phone ?? '').replace(/\D/g, '');
   const waNumber = digits.length >= 8 ? digits.replace(/^0/, '62') : '';
 
@@ -67,7 +66,6 @@ export const OwnerProfile: React.FC = () => {
           Hanya Anda yang dapat melihat halaman ini sampai akun pemilik disetujui.
         </p>
       )}
-      {/* Owner Profile Banner Card */}
       <div
         style={{
           backgroundColor: 'var(--bg-surface)',
@@ -124,7 +122,6 @@ export const OwnerProfile: React.FC = () => {
           )}
         </div>
 
-        {/* Stats Grid */}
         <div
           style={{
             display: 'grid',
@@ -154,7 +151,6 @@ export const OwnerProfile: React.FC = () => {
         </div>
       </div>
 
-      {/* Owner's Properties Grid (Idea.md requirement: View Kos Owner's Kos) */}
       <div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.75rem' }}>
           <div>

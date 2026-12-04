@@ -81,7 +81,6 @@ export const KosFormModal: React.FC<KosFormModalProps> = ({ isOpen, onClose, exi
     return Number.isFinite(la) && Number.isFinite(ln) ? { lat: la, lng: ln } : null;
   }, [lat, lng]);
 
-  /** Campuses by distance from the entered location, nearest first (the server stores the nearest one itself). */
   const nearby = useMemo(() => {
     if (!point) return [];
     return CAMPUSES.map((c) => ({ campus: c, meters: haversineMeters(point, c.coordinates) }))
@@ -155,7 +154,6 @@ export const KosFormModal: React.FC<KosFormModalProps> = ({ isOpen, onClose, exi
     const found = validate();
     setErrors(found);
     if (Object.keys(found).length > 0) {
-      // GOV.UK pattern: the summary takes focus and links to each field; what was typed stays.
       requestAnimationFrame(() => summaryRef.current?.focus());
       return;
     }
@@ -188,7 +186,6 @@ export const KosFormModal: React.FC<KosFormModalProps> = ({ isOpen, onClose, exi
       onClose();
     } catch (err) {
       const msg = messageForError(err)
-      // T5: the creation gate is never a bare error; send the owner to the documents dialog instead.
       if (!existingKos && isOwnerUnverifiedError(msg)) {
         void qc.invalidateQueries({ queryKey: trpc.auth.me.queryKey() });
         void qc.invalidateQueries({ queryKey: trpc.ownerVerification.status.queryKey() });

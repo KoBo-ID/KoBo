@@ -4,7 +4,6 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { resetDb } from '../../src/db/seed.ts'
 import { prisma } from '../helpers.ts'
 
-// The proposed seed comes from the data job and lives in the git-excluded notes/ folder, so this runs only where the file exists.
 const FILE = join(import.meta.dirname, '..', '..', '..', 'notes', 'data-gathering', 'seed', 'seedData.proposed.json')
 
 afterAll(async () => {

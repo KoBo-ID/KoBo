@@ -36,14 +36,12 @@ const bad = (message: string) => new TRPCError({ code: 'BAD_REQUEST', message })
 const providersOf = (ctx: Context): StudentVerificationStatus['providers'] => ({ ...ctx.auth.campusIdpProviders, sheerid: !!ctx.sheerid })
 
 export interface SheerIdStart {
-  /** SheerID's hosted form for this verification; the browser navigates here. */
   url: string
 }
 
 export const studentVerificationRouter = router({
   status: authedProcedure.query(({ ctx }): Promise<StudentVerificationStatus> => getStudentVerificationStatus(ctx.prisma, ctx.user.id, new Date(), providersOf(ctx))),
 
-  /** A short-lived presigned PUT into the private bucket. The key is built here, never by the browser. */
   ktmPresign: authedProcedure.input(ktmPresignInput).mutation(async ({ ctx, input }): Promise<KtmPresign> => {
     if ((ctx.user as { isDemo?: boolean }).isDemo === true) throw new TRPCError({ code: 'FORBIDDEN', message: 'Akun demo tidak dapat mengunggah KTM.' })
     limiterFor(ctx).check(`ktm-presign:${ctx.user.id}`, 10, HOUR, 'Terlalu banyak unggahan KTM. Coba lagi dalam satu jam.')
@@ -58,14 +56,12 @@ export const studentVerificationRouter = router({
     return { key, url: signed.url, headers: signed.headers, expiresInSeconds: PRESIGN_EXPIRES_SECONDS }
   }),
 
-  /** Trust nothing from the browser: HEAD the object, check type, size and signature, then file a PENDING document. */
   ktmConfirm: authedProcedure.input(ktmConfirmInput).mutation(async ({ ctx, input }): Promise<StudentVerificationStatus> => {
     if ((ctx.user as { isDemo?: boolean }).isDemo === true) throw new TRPCError({ code: 'FORBIDDEN', message: 'Akun demo tidak dapat mengunggah KTM.' })
     const prefix = `private/ktm/${ctx.user.id}/`
     if (!input.key.startsWith(prefix) || input.key.includes('..') || input.key.slice(prefix.length).includes('/')) throw new TRPCError({ code: 'FORBIDDEN', message: 'Kunci berkas tidak valid.' })
     const u = await ctx.prisma.user.findUniqueOrThrow({ where: { id: ctx.user.id }, select: { campusEmailVerifiedAt: true, campusVerifiedUntil: true } })
     if (isStudentVerified(u, new Date())) {
-      // Do not keep a card photo the student no longer needs. Only objects that no document row owns are removed.
       if (!(await ctx.prisma.studentDocument.findUnique({ where: { key: input.key }, select: { id: true } }))) await ctx.storage.deletePrivate(input.key)
       throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Status mahasiswa Anda sudah terverifikasi.' })
     }
@@ -107,7 +103,6 @@ export const studentVerificationRouter = router({
       })
     } catch (e) {
       if ((e as { code?: string }).code === 'P2002') {
-        // Either a PENDING document exists, or this key already belongs to a document. Delete the new object only in the first case.
         if (!(await ctx.prisma.studentDocument.findUnique({ where: { key: input.key }, select: { id: true } }))) await ctx.storage.deletePrivate(input.key)
         throw new TRPCError({ code: 'CONFLICT', message: 'KTM Anda sedang ditinjau.' })
       }
@@ -116,12 +111,6 @@ export const studentVerificationRouter = router({
     return getStudentVerificationStatus(ctx.prisma, ctx.user.id, now, providersOf(ctx))
   }),
 
-  /**
-   * Deletes every stored photo of the user at once. A PENDING document is closed as withdrawn. Each row is claimed with a
-   * conditional update on its current status, so a concurrent approve (which is conditional on PENDING) and this call can
-   * never both win: whichever loses sees count 0 and re-reads. The row is only marked deleted after the object is gone;
-   * if the storage call fails the row keeps deleteAfter = now and the retention job finishes the job.
-   */
   ktmWithdraw: authedProcedure.mutation(async ({ ctx }): Promise<StudentVerificationStatus> => {
     const now = new Date()
     for (let round = 0; round < 3; round++) {
@@ -144,10 +133,6 @@ export const studentVerificationRouter = router({
     }
     return getStudentVerificationStatus(ctx.prisma, ctx.user.id, now, providersOf(ctx))
   }),
-  /**
-   * SheerID, DEV/TEST ONLY (sheerIdEnv refuses production). Creates a verification at SheerID and returns its hosted form.
-   * KoBo sends SheerID only its programId; the student types their details on SheerID's form (Test Mode: fake names).
-   */
   sheeridStart: authedProcedure.input(sheeridStartInput).mutation(async ({ ctx, input }): Promise<SheerIdStart> => {
     if (!ctx.sheerid) throw new TRPCError({ code: 'NOT_FOUND', message: 'Verifikasi SheerID tidak aktif.' })
     if ((ctx.user as { isDemo?: boolean }).isDemo === true) throw new TRPCError({ code: 'FORBIDDEN', message: 'Akun demo tidak dapat memakai SheerID.' })
@@ -168,7 +153,6 @@ export const studentVerificationRouter = router({
     return { url: ctx.sheerid.client.formUrl(verificationId) }
   }),
 
-  /** Called when the student returns from SheerID's form: re-reads the latest open verification and records a final result. */
   sheeridRefresh: authedProcedure.mutation(async ({ ctx }): Promise<StudentVerificationStatus> => {
     if (!ctx.sheerid) throw new TRPCError({ code: 'NOT_FOUND', message: 'Verifikasi SheerID tidak aktif.' })
     limiterFor(ctx).check(`sheerid-refresh:${ctx.user.id}`, 30, HOUR, 'Terlalu sering memeriksa status. Coba lagi nanti.')

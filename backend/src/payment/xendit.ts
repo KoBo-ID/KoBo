@@ -11,7 +11,6 @@ import type {
 
 const REQUEST_TIMEOUT_MS = 15_000
 export const MIN_XENDIT_CHECKOUT_WINDOW_MS = 11 * 60 * 1000
-/** Small positive clock/rounding grace on provider expires_at; anything larger fails closed and anything inside is clamped to KoBo's hold. */
 const MAX_EXPIRY_SKEW_MS = 60_000
 export type XenditOperation = 'CREATE_SESSION' | 'GET_SESSION' | 'CREATE_REFUND'
 const REFUND_REASONS = new Set(['FRAUDULENT', 'DUPLICATE', 'REQUESTED_BY_CUSTOMER', 'CANCELLATION', 'OTHERS'])
@@ -60,7 +59,6 @@ const refundSchema = z.object({
 const errorSchema = z.object({ error_code: z.string().optional() })
 
 export class XenditError extends Error {
-  // Explicit fields, not parameter properties: Node's strip-only TypeScript mode (the production runtime) rejects those.
   readonly operation: XenditOperation
   readonly status: number | null
   readonly code: string
@@ -112,7 +110,6 @@ const assertHttps = (operation: XenditOperation, value: string, field: string) =
   if (url.protocol !== 'https:') throw invalidRequest(operation, field)
 }
 
-/** Native-fetch adapter for the current Xendit Payment Sessions and Refund REST APIs. */
 export class XenditPaymentProvider implements PaymentProvider {
   readonly kind = 'XENDIT' as const
   private readonly apiBaseUrl: string
@@ -233,8 +230,6 @@ export class XenditPaymentProvider implements PaymentProvider {
       operation,
       method: 'POST',
       providerBusinessId: input.providerBusinessId,
-      // Defence in depth only: Xendit's refund spec does not document this header, so safety rests on the
-      // stable reference_id plus treating REFUND_IN_PROGRESS / REFUND_AMOUNT_EXCEEDED as "already refunding" (refunds.ts).
       idempotencyKey: input.referenceId,
       body: {
         reference_id: input.referenceId,

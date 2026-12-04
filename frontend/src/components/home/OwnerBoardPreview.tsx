@@ -34,7 +34,6 @@ const room = (
 
 const tenant = (name: string, campus: string) => ({ name, phone: null, campus });
 
-// Static illustrative rooms. Dates are fixed so the preview never changes between renders.
 const DEMO_ROOMS: BoardRoom[] = [
   room('101', 1, 'paid', 1_500_000, {
     tenant: tenant('Rina Putri', 'UI'),
@@ -63,7 +62,6 @@ const DEMO_ROOMS: BoardRoom[] = [
   room('203', 2, 'vacant', 1_800_000),
 ];
 
-/** The real owner board with static rooms. Inert: it is a picture of the product, not a control. */
 export const OwnerBoardPreview: React.FC = () => (
   <figure className="owner-preview">
     <figcaption className="owner-preview__caption">

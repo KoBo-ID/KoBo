@@ -6,10 +6,6 @@ import { Notice } from '../ui/Notice';
 import { messageForError } from '../../lib/errors';
 import { useAppStore } from '../../store/AppContext';
 
-/**
- * Change password for a signed-in, non-demo account. Other devices are signed out on success. Changing the email
- * or deleting the account is deliberately not offered here: both touch payment and receipt history that must be kept.
- */
 export const AccountSecurityCard: React.FC = () => {
   const { addToast } = useAppStore();
   const [current, setCurrent] = useState('');

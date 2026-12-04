@@ -75,7 +75,6 @@ describe('A-009 ktmConfirm', () => {
     storage.putPrivate(k2, JPEG, 'image/jpeg')
     expect((await err(c.studentVerification.ktmConfirm(await confirmInput(k2))))?.code).toBe('CONFLICT')
     expect(await storage.headPrivate(k2)).toBeNull()
-    // Replaying the first (live) key must not delete its photo.
     expect((await err(c.studentVerification.ktmConfirm(await confirmInput(k1))))?.code).toBe('CONFLICT')
     expect(await storage.headPrivate(k1)).not.toBeNull()
   })

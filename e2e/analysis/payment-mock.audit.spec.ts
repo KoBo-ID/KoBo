@@ -2,9 +2,6 @@ import type { BrowserContext, Page } from '@playwright/test'
 import { test, expect } from './safe-fixtures'
 import { expectHttpErrors, expireAttempt, heldRoom, latestPayment, sql, staleCreating, trpcPost, watch } from '../tests/seams'
 
-// The demo-like student (isDemo, MOCK provider) pays through the labelled "Selesaikan Pembayaran" button.
-// Every test builds its own owner, student and room, so nothing here touches the shared demo accounts.
-
 test.skip(!!process.env.BASE_URL, 'needs the e2e hooks and database, which only the local e2e server provides')
 
 const RECEIPT = /^KB\/\d{4}\/\d{2}\/\d{4}$/
@@ -60,7 +57,6 @@ test('scenario 10: a demo student simulates payment and the rental turns active 
       await owner.page.goto(`/owner/dashboard?kos=${owner.kosId}`)
       const boardRow = owner.page.getByRole('row').filter({ hasText: `Kamar ${room.roomNumber}` })
       await expect(boardRow.getByText('Lunas', { exact: true })).toBeVisible()
-      // boardPayment() returns null for a MOCK receipt: "Pembayaran terverifikasi" is only for Xendit money.
       await expect(boardRow.getByTestId('payment-label')).toHaveCount(0)
       await expect(boardRow.getByRole('link', { name: `Lihat kuitansi Kamar ${room.roomNumber}` })).toBeVisible()
     })
@@ -162,7 +158,7 @@ test('scenario 13: a stale CREATING row that still has session time leaves only 
     await row.getByRole('button', { name: 'Bayar Sekarang' }).click()
     await expect(row.getByRole('button', { name: 'Selesaikan Pembayaran' })).toBeVisible()
     const stuck = await latestPayment(held.invoiceId)
-    await staleCreating(stuck.id) // expiresAt is still ~30 minutes away, so the row counts as a live attempt
+    await staleCreating(stuck.id)
 
     await test.step('finding: no pay button and no simulator, only Periksa Status, which asks the provider nothing for MOCK', async () => {
       await student.page.reload()

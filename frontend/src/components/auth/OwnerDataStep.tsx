@@ -13,7 +13,6 @@ const OWNERSHIP_OPTIONS: { value: OwnershipType; label: string; hint: string }[]
   { value: 'LAINNYA', label: 'Lainnya', hint: 'Misalnya penyewa utama atau pengelola dengan perjanjian pengelolaan.' },
 ];
 
-/** Owner sign-up data: only the WhatsApp number and how the owner relates to the property. Registers via owner.becomeOwner. */
 export const OwnerDataStep: React.FC<{ onDone: () => void }> = ({ onDone }) => {
   const { me } = useSession();
   const { becomeOwner, isPending, error } = useBecomeOwner();

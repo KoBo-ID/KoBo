@@ -9,7 +9,6 @@ const LNG = 106.7819
 
 beforeEach(async () => {
   await resetDb(prisma)
-  // The seed has a demo chat and requests; these tests count rows globally, so start from empty matching tables.
   await prisma.partnerMessage.deleteMany()
   await prisma.connectionReadState.deleteMany()
   await prisma.sharedShortlistItem.deleteMany()
@@ -151,12 +150,12 @@ describe('shortlist: access and freeze', () => {
 
 describe('shortlist: kosCandidates', () => {
   it('labels capacity honestly, compares per person x2, and respects budget, gender and distance', async () => {
-    const { a, conn } = await pair() // combined budget 4_000_000
+    const { a, conn } = await pair()
     const o = await newOwner()
-    const shareRoom = await kos(o.ownerId, [{ price: 3_500_000, max: 2 }]) // per room, fits
-    const perPerson = await kos(o.ownerId, [{ price: 9_000_000, max: 2, perPerson: 1_800_000 }]) // 2 x 1.8M = 3.6M fits
-    const perPersonTooMuch = await kos(o.ownerId, [{ price: 2_000_000, max: 2, perPerson: 2_500_000 }]) // 5M, no
-    const unknown = await kos(o.ownerId, [{ price: 1_500_000 }]) // capacity unknown
+    const shareRoom = await kos(o.ownerId, [{ price: 3_500_000, max: 2 }])
+    const perPerson = await kos(o.ownerId, [{ price: 9_000_000, max: 2, perPerson: 1_800_000 }])
+    const perPersonTooMuch = await kos(o.ownerId, [{ price: 2_000_000, max: 2, perPerson: 2_500_000 }])
+    const unknown = await kos(o.ownerId, [{ price: 1_500_000 }])
     const tooPricey = await kos(o.ownerId, [{ price: 4_500_000, max: 2 }])
     const male = await kos(o.ownerId, [{ price: 1_000_000, max: 2 }], { gender: 'PUTRA' })
     const female = await kos(o.ownerId, [{ price: 1_000_000, max: 2 }], { gender: 'PUTRI' })
@@ -171,7 +170,6 @@ describe('shortlist: kosCandidates', () => {
     expect(byId.get(unknown.id)).toMatchObject({ status: 'ASK_OWNER', price: 1_500_000, priceUnit: 'PER_KAMAR' })
     expect(byId.get(female.id)?.status).toBe('SHAREABLE')
     for (const bad of [perPersonTooMuch, tooPricey, male, far, occupied, archived]) expect(byId.has(bad.id)).toBe(false)
-    // Shareable kos come before "ask the owner".
     const firstAsk = res.findIndex((r) => r.status === 'ASK_OWNER')
     expect(res.slice(firstAsk).every((r) => r.status === 'ASK_OWNER')).toBe(true)
 

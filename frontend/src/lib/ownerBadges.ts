@@ -1,10 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useTRPC } from './trpc';
 
-/**
- * Counts for the owner nav: what is waiting on the active kos. Reads the same queries the pages use,
- * so React Query serves them from cache.
- */
 export function useOwnerBadges(kosId: string | undefined): { dashboard: number; reviews: number } {
   const trpc = useTRPC();
   const enabled = !!kosId;

@@ -4,7 +4,6 @@ import type { Kos } from '../../../types';
 
 const GENDER_LABEL = { campur: 'Kos campur', putra: 'Kos putra', putri: 'Kos putri' } as const;
 
-/** The spec row under the title: facts every renter checks first, all taken from the kos record. */
 export const KosFacts: React.FC<{ kos: Kos }> = ({ kos }) => {
   const full = kos.totalRooms > 0 && kos.availableRooms === 0;
   const { campusName, distanceMeters, walkMinutes } = kos.campusProximity;

@@ -18,7 +18,6 @@ const RECONCILE_COOLDOWN_S = 30;
 
 const TERMINAL = new Set(['PAID', 'EXPIRED', 'FAILED', 'REFUND_PENDING', 'REFUNDED', 'REFUND_FAILED']);
 
-/** Why a payment is being refunded (PaymentRefund.reason); an unknown or missing reason falls back to a neutral line. */
 const REFUND_REASON: Record<string, string> = {
   HOLD_EXPIRED: 'Pembayaran diterima setelah masa tahan berakhir.',
   INVOICE_ALREADY_PAID: 'Tagihan ini sudah lunas, jadi pembayaran kedua dikembalikan.',
@@ -26,10 +25,6 @@ const REFUND_REASON: Record<string, string> = {
   TENANCY_ENDED: 'Sewa sudah berakhir sebelum pembayaran ini diterima.',
 };
 
-/**
- * Payment actions for one invoice (first or any later month). The payment state always comes from the server:
- * the `?result=success` return flag only starts a short wait and is never trusted as proof of payment.
- */
 export const InvoicePaymentActions: React.FC<{
   invoice: Invoice;
   returnedPaymentId?: string;
@@ -72,7 +67,6 @@ export const InvoicePaymentActions: React.FC<{
   const current = status.data;
   const settled = !!current && TERMINAL.has(current.status);
 
-  // Stop polling after the window, so the tenant gets a manual "Periksa Status" instead of an endless spinner.
   useEffect(() => {
     if (!waitingFor || settled) return;
     const left = POLL_WINDOW_MS - (Date.now() - startedAt);
@@ -84,7 +78,6 @@ export const InvoicePaymentActions: React.FC<{
     if (!settled) return;
     refresh();
     onResolved?.();
-    // Runs once per settle transition; refresh and onResolved are new closures every render and must not retrigger it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settled]);
 
@@ -104,12 +97,12 @@ export const InvoicePaymentActions: React.FC<{
             inFlight.current = false;
             return;
           }
-          window.location.assign(url); // inFlight stays set: the page is going away
+          window.location.assign(url);
           return;
         }
         inFlight.current = false;
         if (res.kind === 'PROCESSING') wait(res.paymentId);
-        else refresh(); // MOCK provider: the completion button appears through activePayment
+        else refresh();
       },
       onError: (e) => {
         inFlight.current = false;
@@ -122,7 +115,6 @@ export const InvoicePaymentActions: React.FC<{
       onSuccess: (res) => {
         qc.setQueryData(trpc.payment.status.queryKey({ paymentId: res.id }), res);
         setCooldown(RECONCILE_COOLDOWN_S);
-        // When invoked outside an active ?result=success wait, the status query is disabled so the settle effect will not run.
         if (TERMINAL.has(res.status) && res.id !== waitingFor) {
           refresh();
           onResolved?.();
@@ -160,10 +152,8 @@ export const InvoicePaymentActions: React.FC<{
   const latest = invoice.latestPayment;
   const lastAttempt = current ?? latest;
   const refundState = lastAttempt?.status;
-  // A paid invoice has nothing to pay, but a second (late) payment on it is being refunded: say so.
   if (invoice.status === 'PAID' && !refundState?.startsWith('REFUND')) return null;
   const awaiting = waitingFor && !settled ? waitingFor : null;
-  // The server reads a PENDING attempt past its session expiry as EXPIRED, so this also covers a stale one.
   const lapsed = refundState === 'EXPIRED' || refundState === 'FAILED';
   const why = REFUND_REASON[lastAttempt?.refundReason ?? ''];
 
@@ -171,7 +161,6 @@ export const InvoicePaymentActions: React.FC<{
   const resumeUrl = active?.provider === 'XENDIT' && active.status === 'PENDING' ? active.checkoutUrl : null;
   const checkId = awaiting ?? (active?.provider === 'XENDIT' && (active.status === 'PENDING' || active.status === 'CREATING') ? active.id : null);
 
-  // After a Xendit return (or while any wait runs) "Periksa Status" is the main action and resuming is secondary (SIM-016).
   const isSuccessReturn = Boolean(returnedPaymentId && returnedResult === 'success');
   const returnWait = isSuccessReturn || !!awaiting;
   const pollingActive = Boolean(awaiting && polling && Date.now() - startedAt < POLL_WINDOW_MS);

@@ -7,11 +7,8 @@ import { expireRequests } from './requests.ts'
 const MIN = 60_000
 const HOUR = 3_600_000
 const DAY = 86_400_000
-/** A message must sit unread this long before it can trigger a digest (the chat is open and polled meanwhile). */
 export const DIGEST_MIN_AGE_MS = 15 * MIN
-/** At most one digest per recipient per connection in this window. */
 export const DIGEST_GAP_MS = 6 * HOUR
-/** Messages of a connection are deleted this many days after it ended (UU PDP minimisation, decision Q2). */
 export const MESSAGE_RETENTION_DAYS = 90
 
 export interface MatchingMaintenanceResult {
@@ -23,7 +20,6 @@ export interface MatchingMaintenanceResult {
 
 const originUrl = () => (process.env.BETTER_AUTH_URL ?? '').replace(/\/+$/, '')
 
-/** Cancels PENDING requests where either side lost student verification (demo accounts are exempt). */
 async function cancelUnverified(prisma: PrismaClient, now: Date): Promise<number> {
   const pending = await prisma.partnerRequest.findMany({
     where: { status: 'PENDING' },
@@ -40,11 +36,6 @@ async function cancelUnverified(prisma: PrismaClient, now: Date): Promise<number
   return res.count
 }
 
-/**
- * One digest email per recipient per live connection per 6 h, only while the recipient has an unread message older than
- * 15 min that arrived after the previous digest (so an ignored thread does not mail every 6 h forever). No message text, no
- * contact: just the sender's display name and a link. Tracked in ConnectionReadState.lastDigestAt. Respects both opt-outs.
- */
 async function sendDigests(prisma: PrismaClient, now: Date): Promise<number> {
   const conns = await prisma.partnerConnection.findMany({
     where: { endedAt: null, messages: { some: { createdAt: { lte: new Date(now.getTime() - DIGEST_MIN_AGE_MS) } } } },
@@ -96,7 +87,6 @@ async function sendDigests(prisma: PrismaClient, now: Date): Promise<number> {
   return sent
 }
 
-/** Deletes the messages of connections that ended more than 90 days ago. The connection row (and its shortlist) stays. */
 async function purgeMessages(prisma: PrismaClient, now: Date): Promise<number> {
   const cutoff = new Date(now.getTime() - MESSAGE_RETENTION_DAYS * DAY)
   const res = await prisma.partnerMessage.deleteMany({ where: { connection: { endedAt: { lt: cutoff } } } })
@@ -111,7 +101,6 @@ export async function runMatchingMaintenance(prisma: PrismaClient, now: Date): P
   return { expired, cancelled, digests, purged }
 }
 
-/** Every hour at :17 Jakarta time. Started from index.ts only (tests call runMatchingMaintenance directly). */
 export const MATCHING_MAINTENANCE_CRON = '17 * * * *'
 const HOURLY_STALE_MS = 3 * HOUR + 30 * MIN
 

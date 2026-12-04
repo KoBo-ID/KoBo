@@ -5,10 +5,6 @@ import { messageForError } from './errors';
 import { useAppStore } from '../store/AppContext';
 import type { TenancyEndPreview } from '../../../backend/src/trpc/router';
 
-/**
- * The two things an owner can do to a room's tenancy from the board. "Tandai Lunas" is a real MANUAL payment
- * (payment.recordManual) and moving out is owner.tenancy.end; there is no way to set a status by hand.
- */
 export function useRoomActions(kosId: string | undefined) {
   const trpc = useTRPC();
   const qc = useQueryClient();
@@ -39,7 +35,6 @@ export function useRoomActions(kosId: string | undefined) {
 
   return {
     busyRoomId,
-    /** Records a MANUAL payment from the confirmation modal. Resolves true on success so the modal can close. */
     markPaid: async (
       roomId: string,
       input: { invoiceId: string; method: 'CASH' | 'BANK_TRANSFER'; confirmedAmount: number; reference?: string; note?: string },
@@ -49,10 +44,6 @@ export function useRoomActions(kosId: string | undefined) {
       await run(roomId, async () => { await recordManual.mutateAsync({ kosId, ...input }); ok = true; }, 'Pembayaran dicatat lunas. Kuitansi sudah terbit.');
       return ok;
     },
-    /**
-     * Looks up what ending this tenancy would leave unpaid. Marks the room busy meanwhile.
-     * Returns null (after a toast, unless quiet) when the lookup fails, so the caller opens nothing.
-     */
     previewEnd: async (roomId: string, tenancyId: string, opts: { quiet?: boolean } = {}): Promise<TenancyEndPreview | null> => {
       if (!kosId) return null;
       setBusyRoomId(roomId);
@@ -65,10 +56,6 @@ export function useRoomActions(kosId: string | undefined) {
         setBusyRoomId(null);
       }
     },
-    /**
-     * Ends a tenancy. The caller supplies the success toast; a failure is returned (not toasted) so the caller can show it
-     * where the owner is looking, for instance inside the dialog.
-     */
     endTenancy: async (
       roomId: string,
       tenancyId: string,

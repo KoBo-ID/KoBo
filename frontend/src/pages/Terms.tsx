@@ -3,14 +3,12 @@ import { TERMS_DRAFT_NOTE, TERMS_VERSION } from '@kobo/shared/domain';
 import { InfoPage, InfoSection, InfoList } from '../components/ui/InfoPage';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 
-/** Shown on Terms and Privacy: the version users consent to, the effective date, and the draft status. */
 export const LegalMeta: React.FC = () => (
   <p style={{ margin: '1rem 0 0', padding: '0.75rem 1rem', background: 'var(--status-due-bg)', border: '1px solid var(--status-due-border)', borderRadius: 'var(--radius-md)', color: 'var(--status-due-text)', fontSize: 'var(--step--1)', lineHeight: 1.55 }}>
     <strong>Draf, belum ditinjau pengacara.</strong> Versi {TERMS_VERSION}, berlaku sejak 28 Oktober 2026. Isi halaman ini dapat berubah setelah ditinjau ({TERMS_DRAFT_NOTE}).
   </p>
 );
 
-/** Numbered clauses: one list per section so a clause can be cited ("Pasal 8.2"). */
 const Clauses: React.FC<{ n: number; items: React.ReactNode[] }> = ({ n, items }) => (
   <ol style={{ margin: 0, paddingLeft: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
     {items.map((item, i) => (

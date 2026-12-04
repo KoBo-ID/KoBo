@@ -1,9 +1,6 @@
 import { deflateSync } from 'node:zlib'
 import { test, expect, loginAs } from './safe-fixtures'
 
-// Slice 11: reviews (tenant writes, owner replies), photo upload (client-side resize -> presigned PUT -> confirm)
-// and the room edit action. No hard-coded counts: every assertion is relative to what the test just did.
-
 type Room = { id: string; roomNumber: string; status: string; type: string }
 type OwnerKos = { id: string; name: string; rooms: Room[] }
 
@@ -30,7 +27,6 @@ function chunk(type: string, data: Buffer) {
   crc.writeUInt32BE(crc32(body))
   return Buffer.concat([len, body, crc])
 }
-/** A small valid RGB PNG (a diagonal gradient), generated so the repo carries no binary fixture. */
 function makePng(width: number, height: number): Buffer {
   const ihdr = Buffer.alloc(13)
   ihdr.writeUInt32BE(width, 0)
@@ -49,7 +45,6 @@ test('a paying tenant reviews their kos, it appears on Detail, and the owner rep
   const baseURL = test.info().project.use.baseURL as string
   const origin = new URL(baseURL).origin
 
-  // The demo owner's kos with a vacant room.
   const ownerCtx = await browser.newContext({ baseURL })
   const ownerPage = await ownerCtx.newPage()
   await loginAs(ownerPage, 'owner')
@@ -57,7 +52,6 @@ test('a paying tenant reviews their kos, it appears on Detail, and the owner rep
   const kos = kosList.find((k) => k.rooms.some((r) => r.status === 'vacant'))
   expect(kos, 'an owner kos with a vacant room').toBeTruthy()
 
-  // Demo student applies; the owner approves, then the student starts and simulates the demo payment.
   await loginAs(page, 'student')
   const startDate = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10)
   let invoiceId = ''
@@ -90,7 +84,6 @@ test('a paying tenant reviews their kos, it appears on Detail, and the owner rep
   const paid = await page.request.post('/api/trpc/payment.simulate', { data: { paymentId }, headers: { origin } })
   expect(paid.ok(), 'simulated payment').toBe(true)
 
-  // Write the review on Detail.
   const comment = `Kamar nyaman, Wi-Fi lancar (${Date.now()})`
   await page.goto(`/kos/${kos!.id}`)
   await page.getByRole('button', { name: 'Tulis Ulasan Kos' }).click()
@@ -100,10 +93,8 @@ test('a paying tenant reviews their kos, it appears on Detail, and the owner rep
   await page.getByRole('button', { name: 'Kirim Ulasan' }).click()
   await expect(page.getByText(comment)).toBeVisible()
 
-  // Demo student is campus-verified, so the snapshot badge shows.
   await expect(page.getByText('Email kampus terverifikasi').first()).toBeVisible()
 
-  // The owner sees it in Ulasan and replies.
   await ownerPage.goto(`/owner/reviews?kos=${kos!.id}`)
   const card = ownerPage.getByTestId('owner-review').filter({ hasText: comment })
   await expect(card).toBeVisible()
@@ -113,9 +104,7 @@ test('a paying tenant reviews their kos, it appears on Detail, and the owner rep
   await card.getByRole('button', { name: 'Kirim' }).click()
   await expect(card.getByText(reply)).toBeVisible()
 
-  // ...and the tenant sees the reply on Detail.
   await page.reload()
-  // Reviews past the fifth sit behind "Lihat ulasan lainnya"; open it when the list is long.
   await expect(page.locator('.kos-reviews__item').first()).toBeVisible()
   const moreReviews = page.getByRole('button', { name: /Lihat ulasan lainnya/ })
   if (await moreReviews.count()) await moreReviews.click()
@@ -137,7 +126,6 @@ test('an owner uploads a photo: it is resized in the browser, stored, and shows 
   await page.getByTestId('photo-input').setInputFiles({ name: 'ruang-tamu.png', mimeType: 'image/png', buffer: makePng(1000, 600) })
   await expect(photos).toHaveCount(before + 1)
 
-  // The stored object is a real WebP, served from the public URL.
   const last = photos.last().getByRole('img')
   const src = await last.getAttribute('src')
   expect(src).toBeTruthy()
@@ -146,7 +134,6 @@ test('an owner uploads a photo: it is resized in the browser, stored, and shows 
   expect(served.headers()['content-type']).toBe('image/webp')
   expect((await served.body()).byteLength).toBeLessThan(2 * 1024 * 1024)
 
-  // Cleanup keeps reruns tidy.
   await photos.last().getByRole('button', { name: /Hapus foto/ }).click()
   await page.getByRole('dialog').filter({ hasText: 'Hapus foto ini?' }).getByRole('button', { name: 'Hapus Foto', exact: true }).click()
   await expect(photos).toHaveCount(before)
@@ -155,7 +142,6 @@ test('an owner uploads a photo: it is resized in the browser, stored, and shows 
 test('an owner edits a room from Kelola Properti', async ({ page }) => {
   await loginAs(page, 'owner')
   await page.goto('/owner/kos')
-  // Room actions live in each row's overflow menu ("Aksi Kamar N").
   const first = page.getByRole('button', { name: /^Aksi Kamar / }).first()
   await expect(first).toBeVisible()
   const label = (await first.getAttribute('aria-label'))!

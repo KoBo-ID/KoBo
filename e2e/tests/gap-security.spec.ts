@@ -3,8 +3,6 @@ import { test, expect } from '../gap/fixtures'
 import { uniqueIp } from './accounts'
 import { expectHttpErrors, newContext, newOwnerWorld, newStudent, sql, trpcGet, trpcPost, trpcRaw, watch } from '../gap/helpers'
 
-// Security and abuse behaviours that need the production-mode server (origin checks and rate limits are off under vitest).
-
 test.skip(!!process.env.BASE_URL, 'needs the e2e hooks and database, which only the local e2e server provides')
 
 const PASSWORD = 'Sandi-rahasia-123'
@@ -85,31 +83,26 @@ test('[G-057][R-005] sign-up refuses a short password, a malformed email and a d
       await form.getByRole('button', { name: 'Daftar Sekarang' }).click()
     }
 
-    // F-002: the form caps the name at 80 (check before submitting, as success switches to the verify-sent screen).
     expect(await form.getByLabel('Nama Lengkap').getAttribute('maxlength')).toBe('80')
 
-    // The browser blocks a short password and a malformed address before anything is sent.
     await fill(`gap-short-${Date.now()}@example.com`, 'pendek')
     expect(await form.getByLabel('Kata Sandi', { exact: true }).evaluate((el: HTMLInputElement) => el.validity.tooShort)).toBe(true)
     await fill('bukan-email', PASSWORD)
     expect(await form.getByLabel('Email').evaluate((el: HTMLInputElement) => el.validity.typeMismatch)).toBe(true)
     await expect(form.getByText(/Masukkan kode 6 digit/)).toHaveCount(0)
 
-    // A duplicate address shows the same neutral screen as a new one (no account enumeration; documented in ADR 0017).
     await fill(existing.email, PASSWORD)
     await expect(form.getByText(/Masukkan kode 6 digit/)).toBeVisible()
     await expect(form.getByRole('alert')).toHaveCount(0)
     expect(await sql('SELECT id FROM "User" WHERE email = $1', [existing.email])).toHaveLength(1)
     expect(await sql(`SELECT id FROM "User" WHERE email = 'bukan-email'`)).toHaveLength(0)
 
-    // The server enforces the same limits when the form is bypassed.
     const headers = { origin: new URL(test.info().project.use.baseURL as string).origin, 'cf-connecting-ip': `10.66.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}` }
     const short = await page.context().request.post('/api/auth/sign-up/email', { data: { name: 'X Y', email: `gap-api-short-${Date.now()}@example.com`, password: 'pendek' }, headers })
     expect(short.status()).toBeGreaterThanOrEqual(400)
     const bad = await page.context().request.post('/api/auth/sign-up/email', { data: { name: 'X Y', email: 'bukan-email', password: PASSWORD }, headers })
     expect(bad.status()).toBeGreaterThanOrEqual(400)
     expect(await sql(`SELECT id FROM "User" WHERE email LIKE 'gap-api-short-%'`)).toHaveLength(0)
-    // F-002: the server refuses a longer name when the form is bypassed.
     const long = await page.context().request.post('/api/auth/sign-up/email', { data: { name: 'x'.repeat(81), email: `gap-api-long-${Date.now()}@example.com`, password: PASSWORD }, headers })
     expect(long.status()).toBe(400)
     expect((await long.json()).message).toBe('Nama terlalu panjang (maksimal 80 karakter).')
@@ -123,7 +116,7 @@ test('[G-057][R-005] sign-up refuses a short password, a malformed email and a d
 
 test('[G-041][R-107] cookie-less sign-in and sign-up with a foreign Origin are refused; no Origin (curl) is allowed; the session cookie is SameSite Lax', async ({ browser, baseURL }) => {
   const account = await newStudent(browser, { label: 'origin' })
-  const api = await pwRequest.newContext({ baseURL: baseURL! }) // no cookies
+  const api = await pwRequest.newContext({ baseURL: baseURL! })
   const ip = () => ({ 'cf-connecting-ip': `10.67.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}` })
   try {
     const creds = { email: account.email, password: PASSWORD }
@@ -134,11 +127,9 @@ test('[G-041][R-107] cookie-less sign-in and sign-up with a foreign Origin are r
     expect(await sql('SELECT id FROM "User" WHERE email = $1', [upEmail])).toHaveLength(0)
     expect((await api.post('/api/auth/sign-in/email', { data: creds, headers: { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', ...ip() } })).status()).toBe(403)
 
-    // Neither Origin nor Referer (server-to-server, native client): allowed, as better-auth documents (decision recorded in decisions.md).
     const bare = await api.post('/api/auth/sign-in/email', { data: creds, headers: ip() })
     expect(bare.status()).toBe(200)
 
-    // The session cookie of a browser sign-in is SameSite Lax (never None) and HttpOnly.
     const visitor = await newContext(browser)
     try {
       const res = await visitor.page.context().request.post('/api/auth/sign-in/email', { data: creds, headers: { origin: new URL(baseURL!).origin, ...ip() } })

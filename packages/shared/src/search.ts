@@ -1,16 +1,9 @@
-// Search filters and their URL form. Pure (no zod) so the lazy Search chunk stays small.
-// The URL is the single source of truth for Search: parse on read, serialize on write.
-
 export const PRICE_MIN = 800_000
-/** "No price filter" means the slider sits here. Defaulting below it would silently hide listings. */
 export const PRICE_MAX = 3_500_000
 export const PRICE_STEP = 100_000
-/** Radius around a reference point (a preset area or "Lokasi Saya"). */
 export const SEARCH_RADIUS_METERS = 5000
-/** A resolved region (a province, a regency) widens the radius up to this, never beyond. */
 export const SEARCH_RADIUS_MIN = 1000
 export const SEARCH_RADIUS_MAX = 100_000
-/** Hard cap on kos.search rows (spec section 10: no pagination at this scale). */
 export const SEARCH_LIMIT = 200
 
 export const GENDER_FILTERS = ['all', 'campur', 'putra', 'putri'] as const
@@ -20,18 +13,12 @@ export type SortKey = (typeof SORT_KEYS)[number]
 
 export interface SearchFilters {
   q: string
-  /** Preset location id (`loc-*`) or a kos-derived area id (`area-*`); resolved to coordinates by the caller. */
   loc: string | null
-  /** Stable campus branch id, resolved to coordinates by the Search page. */
   campus: string | null
-  /** "Lokasi Saya": both or neither. */
   lat: number | null
   lng: number | null
-  /** Name of a geocoded reference point (lat/lng), shown instead of "Lokasi Saya". Only with lat/lng. */
   place: string | null
-  /** Search radius in metres around lat/lng; null means the default. Only with lat/lng. */
   radius: number | null
-  /** Kemendagri region code (province, regency): search inside its boundary, never a radius. Lowest precedence. */
   region: string | null
   gender: GenderFilter
   maxPrice: number
@@ -62,7 +49,6 @@ const num = (v: string | null): number | null => {
   return Number.isFinite(n) ? n : null
 }
 
-/** Lenient: any malformed value falls back to its default, so a hand-edited URL never breaks the page. */
 export function parseSearchParams(params: URLSearchParams): SearchFilters {
   const lat = num(params.get('lat'))
   const lng = num(params.get('lng'))
@@ -77,7 +63,6 @@ export function parseSearchParams(params: URLSearchParams): SearchFilters {
   const region = /^\d{2}(\.\d{2}){0,2}$/.test(regionRaw) ? regionRaw : null
   return {
     q: (params.get('q') ?? '').trim().slice(0, 100),
-    // A geolocation pin wins over campus, which wins over a preset id.
     loc: geo || campus ? null : params.get('loc') || null,
     campus: geo ? null : campus,
     lat: geo ? lat : null,
@@ -93,7 +78,6 @@ export function parseSearchParams(params: URLSearchParams): SearchFilters {
   }
 }
 
-/** Defaults are omitted, so the unfiltered Search URL is just `/search`. */
 export function serializeSearchParams(filters: SearchFilters): URLSearchParams {
   const p = new URLSearchParams()
   const q = filters.q.trim()

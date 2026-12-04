@@ -6,7 +6,6 @@ import { err, kosInput, newOwner, roomInput } from './gap-helpers.ts'
 
 beforeEach(() => resetDb(prisma))
 
-/** A limiter that is on (the shared one is off under vitest) with a clock the test moves. */
 function clocked() {
   const clock = { t: 1_800_000_000_000 }
   return { clock, limiter: new RateLimiter({ enabled: true, now: () => clock.t }) }
@@ -14,7 +13,6 @@ function clocked() {
 
 const isLimited = async (p: Promise<unknown>) => (await err(p))?.code === 'TOO_MANY_REQUESTS'
 
-/** Calls `fn` `n` times (none may be rate limited), then once more (must be, with `message`). */
 async function expectLimit(fn: () => Promise<unknown>, n: number, message: string) {
   for (let i = 0; i < n; i++) expect(await isLimited(fn()), `call ${i + 1} of ${n}`).toBe(false)
   const e = await err(fn())
@@ -51,7 +49,6 @@ describe('[G-056][R-068] owner-side limits', () => {
     const kosA = await a.c.owner.kos.create(kosInput() as never)
     const kosB = await b.c.owner.kos.create(kosInput() as never)
     const ca = callerFor(a.userId, { limiter })
-    // The 40-room cap refuses most of these (CONFLICT); the limiter still counts every attempt.
     await expectLimit(() => ca.owner.room.create({ ...roomInput({ roomNumber: `R${Math.random()}`.slice(0, 8) }), kosId: kosA.id } as never), 60, 'Terlalu banyak kamar ditambahkan. Coba lagi dalam satu jam.')
     expect(await isLimited(callerFor(b.userId, { limiter }).owner.room.create({ ...roomInput({ roomNumber: 'B1' }), kosId: kosB.id } as never))).toBe(false)
     clock.t += HOUR + 1
@@ -74,11 +71,8 @@ describe('[G-056][R-068] owner-side limits', () => {
     const a = await newOwner()
     const kos = await a.c.owner.kos.create(kosInput() as never)
     const c = callerFor(a.userId, { limiter })
-    // The 30-places-per-kos cap is checked before the limiter, so calls 1..30 succeed and the 31st would hit the cap first:
-    // fill the limiter's bucket with the 30 real calls, then the 31st reaches the cap (CONFLICT), proving the cap order.
     for (let i = 0; i < 30; i++) expect(await err(c.owner.places.add(placeInput(kos.id, i) as never))).toBeNull()
     expect((await err(c.owner.places.add(placeInput(kos.id, 31) as never)))?.code).toBe('CONFLICT')
-    // After the cap is cleared the bucket still holds 30 hits, so the next add is the 31st of the day.
     await prisma.ownerPlace.deleteMany({ where: { kosId: kos.id } })
     expect((await err(c.owner.places.add(placeInput(kos.id, 32) as never)))?.message).toBe('Terlalu banyak tempat ditambahkan hari ini. Coba lagi besok.')
     clock.t += DAY + 1

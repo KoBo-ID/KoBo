@@ -22,7 +22,6 @@ export const Home: React.FC = () => {
       <OwnerCta />
     </div>
 
-      {/* Free Visit Modal (outside the backdrop's stacking context) */}
       {selectedVisitKos && (
         <VisitModal
           isOpen={!!selectedVisitKos}

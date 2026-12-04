@@ -69,7 +69,6 @@ export const KosManager: React.FC = () => {
   const [confirmKosDelete, setConfirmKosDelete] = useState(false);
   const [confirmRoomId, setConfirmRoomId] = useState<string | null>(null);
 
-  // New room state
   const [roomNumber, setRoomNumber] = useState('');
   const [floor, setFloor] = useState(1);
   const [roomType, setRoomType] = useState('Deluxe AC');
@@ -77,11 +76,9 @@ export const KosManager: React.FC = () => {
   const [size, setSize] = useState('3 x 4 m');
   const [bedType, setBedType] = useState('Single Bed 120x200');
   const [maxOccupants, setMaxOccupants] = useState(1);
-  // Text so it can be empty ("per kamar").
   const [perPerson, setPerPerson] = useState('');
   const [perPersonTouched, setPerPersonTouched] = useState(false);
 
-  // Mirrors the server: a per-person price needs capacity >= 2 and must be at least Rp 1.
   const perPersonValue = perPerson.trim() === '' ? null : Number(perPerson);
   const perPersonError =
     maxOccupants < 2 || perPersonValue === null
@@ -132,7 +129,6 @@ export const KosManager: React.FC = () => {
       bedType,
       priceMonthly: Number(priceMonthly),
       maxOccupants,
-      // null clears the stored per-person price (price per kamar).
       pricePerPersonMonthly: maxOccupants >= 2 ? perPersonValue : null,
     };
     const ok = await attempt(
@@ -158,7 +154,6 @@ export const KosManager: React.FC = () => {
     setIsFormOpen(true);
   };
   const kos = selectedKos;
-  // Not DISETUJUI: the button stays focusable (aria-disabled), says why, and leads to the documents.
   const createButton = (id: string) => (
     <span className="os-gate">
       <Button
@@ -322,7 +317,6 @@ export const KosManager: React.FC = () => {
 
           </section>
 
-          {/* Room details */}
           <section id="kamar" className="os-card" aria-labelledby="owner-rooms-title">
             <div className="os-card__head">
               <h2 id="owner-rooms-title" className="os-card__title">
@@ -454,7 +448,6 @@ export const KosManager: React.FC = () => {
         </>
       )}
 
-      {/* Kos Form Modal (Add / Edit) */}
       {isFormOpen && (
         <KosFormModal
           isOpen={isFormOpen}
@@ -469,7 +462,6 @@ export const KosManager: React.FC = () => {
       {photosKos && <KosPhotosModal kosId={photosKos.id} kosName={photosKos.name} onClose={() => setPhotosKos(null)} />}
       {rulesKos && <KosRulesModal kosId={rulesKos.id} kosName={rulesKos.name} onClose={() => setRulesKos(null)} />}
 
-      {/* Add / Edit Room Modal */}
       {roomModalKosId && (
         <Modal
           isOpen={!!roomModalKosId}

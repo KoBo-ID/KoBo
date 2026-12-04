@@ -9,7 +9,6 @@ import { auth, caller, callerFor, paymentService, prisma } from '../helpers.ts'
 
 beforeEach(() => resetDb(prisma))
 
-// A throwaway router exercising the guards. Real kos mutations land in a later slice and must use ownerProcedure.
 const probe = router({
   open: publicProcedure.query(() => 'ok'),
   mine: authedProcedure.query(({ ctx }) => ctx.user.id),

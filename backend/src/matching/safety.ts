@@ -1,4 +1,3 @@
-// Block, report and the reviewer functions behind `npm run matching:reports`.
 import type { MatchBlockView } from '@kobo/shared/types'
 import { TRPCError } from '@trpc/server'
 import type { PrismaClient } from '../db/client.ts'
@@ -7,7 +6,6 @@ import type { Db } from './profiles.ts'
 
 export const HIDE_THRESHOLD = 3
 export const SNAPSHOT_MESSAGES = 50
-/** S1: shown under the PROFIL_PALSU reason. Copy only; the frontend renders it. */
 export const PROFIL_PALSU_HINT = 'Gender tidak sesuai'
 
 const pairWhere = (a: string, b: string) => [
@@ -15,7 +13,6 @@ const pairWhere = (a: string, b: string) => [
   { userAId: b, userBId: a },
 ]
 
-/** Cancels all PENDING requests involving a user when auto-hidden or actioned. */
 async function cancelPendingForUser(tx: Db, userId: string, now: Date): Promise<void> {
   await tx.partnerRequest.updateMany({
     where: { status: 'PENDING', OR: [{ fromUserId: userId }, { toUserId: userId }] },
@@ -23,7 +20,6 @@ async function cancelPendingForUser(tx: Db, userId: string, now: Date): Promise<
   })
 }
 
-/** Creates the block, ends any live connection with BLOCKED and cancels PENDING requests in both directions. Idempotent. */
 export async function blockInTx(tx: Db, blockerId: string, blockedId: string, now = new Date()): Promise<void> {
   await tx.userBlock.upsert({ where: { blockerId_blockedId: { blockerId, blockedId } }, create: { blockerId, blockedId }, update: {} })
   await tx.partnerConnection.updateMany({ where: { endedAt: null, OR: pairWhere(blockerId, blockedId) }, data: { endedAt: now, endedById: blockerId, endReason: 'BLOCKED' } })
@@ -74,7 +70,6 @@ export interface ReportArgs {
   messageId?: string
 }
 
-/** Distinct reporters with an OPEN report that counts toward the auto-hide (S2). */
 async function hideCount(db: Db, reportedId: string): Promise<number> {
   const rows = await db.userReport.findMany({ where: { reportedId, status: 'OPEN', countsForHide: true }, select: { reporterId: true }, distinct: ['reporterId'] })
   return rows.length
@@ -84,7 +79,6 @@ export async function reportProfile(prisma: PrismaClient, me: string, input: Rep
   const target = await profileOrThrow(prisma, me, input.profileId)
   const notFound = () => new TRPCError({ code: 'NOT_FOUND', message: 'Percakapan tidak ditemukan.' })
 
-  // The context ids must belong to a connection the reporter is part of, with the reported person.
   let connectionId = input.connectionId ?? null
   if (input.messageId) {
     const m = await prisma.partnerMessage.findUnique({ where: { id: input.messageId }, select: { connectionId: true } })
@@ -105,7 +99,6 @@ export async function reportProfile(prisma: PrismaClient, me: string, input: Rep
   ])
   if (dup > 0) throw new TRPCError({ code: 'CONFLICT', message: 'Kamu sudah melaporkan pengguna ini. Laporanmu sedang ditinjau.' })
 
-  // S4: keep the last 50 messages so a later purge does not destroy the evidence.
   let snapshot: { id: string; from: 'pelapor' | 'terlapor'; body: string; hadContact: boolean; createdAt: string }[] | null = null
   if (!connectionId) {
     const c = await prisma.partnerConnection.findFirst({ where: { OR: pairWhere(me, target.userId) }, orderBy: { createdAt: 'desc' }, select: { id: true } })
@@ -130,7 +123,6 @@ export async function reportProfile(prisma: PrismaClient, me: string, input: Rep
         createdAt: now,
       },
     })
-    // S2: a PELECEHAN report from someone who dealt with the target also blocks them for the reporter.
     if (related && input.reason === 'PELECEHAN') await blockInTx(tx, me, target.userId, now)
     if ((await hideCount(tx, target.userId)) >= HIDE_THRESHOLD) {
       await tx.matchingProfile.updateMany({ where: { id: target.id, hiddenByReportsAt: null }, data: { hiddenByReportsAt: now, active: false } })
@@ -139,8 +131,6 @@ export async function reportProfile(prisma: PrismaClient, me: string, input: Rep
   })
   return { ok: true }
 }
-
-// ---- Reviewer functions (CLI) ----
 
 export class ReportReviewError extends Error {}
 
@@ -196,7 +186,6 @@ async function closeAndLoad(tx: Db, id: string) {
 
 const reviewerLabel = (reviewer: string, note?: string) => (note ? `${reviewer}: ${note}` : reviewer).slice(0, 500)
 
-/** Deactivates the reported profile (stays hidden) and closes every OPEN report against it as ACTIONED. */
 export async function actionReport(prisma: PrismaClient, id: string, opts: { reviewer: string; note?: string }, now = new Date()): Promise<{ closed: number }> {
   return prisma.$transaction(async (tx) => {
     const r = await closeAndLoad(tx, id)
@@ -214,7 +203,6 @@ export async function actionReport(prisma: PrismaClient, id: string, opts: { rev
   })
 }
 
-/** Closes one report. When fewer than 3 counting OPEN reports remain the profile is un-hidden (not reactivated). */
 export async function dismissReport(prisma: PrismaClient, id: string, opts: { reviewer: string; note?: string }, now = new Date()): Promise<{ cleared: boolean }> {
   return prisma.$transaction(async (tx) => {
     const r = await closeAndLoad(tx, id)

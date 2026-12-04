@@ -16,7 +16,6 @@ export const PhotoHeroMosaic: React.FC<PhotoHeroMosaicProps> = ({ images, kosNam
   const closeRef = useRef<HTMLButtonElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
 
-  // The lightbox behaves like a dialog: focus goes in, Escape closes, arrows page, focus returns to what opened it.
   useEffect(() => {
     if (!lightboxOpen) return;
     openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -74,7 +73,6 @@ export const PhotoHeroMosaic: React.FC<PhotoHeroMosaicProps> = ({ images, kosNam
     setActivePhotoIdx((prev) => (prev < images.length - 1 ? prev + 1 : 0));
   };
 
-  // No photos: a quiet placeholder, no gallery button, nothing that could open an empty lightbox.
   if (images.length === 0) {
     return (
       <div
@@ -103,7 +101,6 @@ export const PhotoHeroMosaic: React.FC<PhotoHeroMosaicProps> = ({ images, kosNam
 
   return (
     <div style={{ position: 'relative', width: '100%', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
-      {/* 5-Photo Mosaic Grid */}
       <div
         style={{
           display: 'grid',
@@ -113,7 +110,6 @@ export const PhotoHeroMosaic: React.FC<PhotoHeroMosaicProps> = ({ images, kosNam
           backgroundColor: 'var(--bg-muted)',
         }}
       >
-        {/* Large Hero Image (Spans 2 cols, 2 rows) */}
         {displayImages[0] && (
           <button
             type="button"
@@ -150,7 +146,6 @@ export const PhotoHeroMosaic: React.FC<PhotoHeroMosaicProps> = ({ images, kosNam
           </button>
         )}
 
-        {/* 4 Secondary Images */}
         {displayImages.slice(1, 5).map((img, idx) => {
           const actualIndex = idx + 1;
           return (
@@ -190,7 +185,6 @@ export const PhotoHeroMosaic: React.FC<PhotoHeroMosaicProps> = ({ images, kosNam
         })}
       </div>
 
-      {/* "Lihat Semua Foto" Floating Button */}
       <button
         type="button"
         onClick={() => openLightbox(0)}
@@ -216,7 +210,6 @@ export const PhotoHeroMosaic: React.FC<PhotoHeroMosaicProps> = ({ images, kosNam
         <span>Lihat Semua ({images.length} Foto)</span>
       </button>
 
-      {/* Fullscreen Lightbox Modal */}
       {lightboxOpen && (
         <div
           ref={lightboxRef}
@@ -237,7 +230,6 @@ export const PhotoHeroMosaic: React.FC<PhotoHeroMosaicProps> = ({ images, kosNam
           onClick={() => setLightboxOpen(false)}
           className="animate-fade-in"
         >
-          {/* Top Bar */}
           <div
             style={{
               display: 'flex',
@@ -270,7 +262,6 @@ export const PhotoHeroMosaic: React.FC<PhotoHeroMosaicProps> = ({ images, kosNam
             </button>
           </div>
 
-          {/* Center Display with Prev/Next */}
           <div
             style={{
               position: 'relative',
@@ -337,7 +328,6 @@ export const PhotoHeroMosaic: React.FC<PhotoHeroMosaicProps> = ({ images, kosNam
             </button>
           </div>
 
-          {/* Bottom Thumbnails Strip */}
           <div
             style={{
               display: 'flex',

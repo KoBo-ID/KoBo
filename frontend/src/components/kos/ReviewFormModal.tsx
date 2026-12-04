@@ -13,7 +13,6 @@ interface ReviewFormModalProps {
   onClose: () => void;
   tenancyId: string;
   kosName: string;
-  /** When set, the form edits this review (14-day window) instead of creating one. */
   existing?: MyReview | null;
 }
 

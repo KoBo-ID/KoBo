@@ -19,7 +19,6 @@ async function otherOwner() {
   const o = await prisma.ownerProfile.findFirstOrThrow({ where: { user: { isDemo: false }, kos: { some: {} } }, include: { kos: true, user: true }, orderBy: { id: 'asc' } })
   return { userId: o.userId, kos: o.kos }
 }
-/** A vacant room inside (or outside) the given kos ids. */
 async function vacantRoomWhere(kosIds: string[], inside: boolean) {
   for (let i = 0; i < 80; i++) {
     const r = await vacantRoom(i)
@@ -124,7 +123,6 @@ describe('resetDemo', () => {
     const booked = await approveApplication(real.id, active.roomId, { startDate: startDate(), durationMonths: 3 })
     await resetDemo(prisma, new Date())
     expect((await prisma.tenancy.findUniqueOrThrow({ where: { id: booked.tenancyId } })).status).toBe('PENDING')
-    // The seeded tenant cannot come back into a room that a real user now holds.
     expect(await prisma.tenancy.findUnique({ where: { id: active.id } })).toBeNull()
     expect(await prisma.tenancy.count({ where: { roomId: active.roomId, status: { in: ['PENDING', 'ACTIVE'] } } })).toBe(1)
   })

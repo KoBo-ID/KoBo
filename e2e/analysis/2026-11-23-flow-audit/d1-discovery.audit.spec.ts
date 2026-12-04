@@ -21,7 +21,6 @@ test.describe('D1 — Discovery, Search, Map & Kos Evaluation (P1)', () => {
     const homeDom = await probe.measureDom()
     const homeSnap = await probe.snap('d1-home-desktop')
 
-    // Type "binus" in CampusSearchField and check dropdown row cap <= 4
     const input = page.locator('input[role="combobox"]').first()
     await input.fill('binus')
     const options = page.locator('[role="option"]')
@@ -37,7 +36,6 @@ test.describe('D1 — Discovery, Search, Map & Kos Evaluation (P1)', () => {
     const searchDom = await probe.measureDom()
     const searchSnap = await probe.snap('d1-search-binus-desktop')
 
-    // Query BVA via API: 101 chars rejected, maxPrice=-1 rejected, unpaired lat rejected
     const q101 = await trpcRaw(page, 'kos.search', { q: 'a'.repeat(101) }, 'GET')
     const negPrice = await trpcRaw(page, 'kos.search', { maxPrice: -1 }, 'GET')
     const unpairedLat = await trpcRaw(page, 'kos.search', { lat: -6.2 }, 'GET')
@@ -92,12 +90,10 @@ test.describe('D1 — Discovery, Search, Map & Kos Evaluation (P1)', () => {
     const t0 = Date.now()
     const probe = await attachProbe(page)
 
-    // URL precedence: lat+lng overrides campus/loc/region
     await page.goto('/search?lat=-6.2015&lng=106.7825&place=TestSpot&campus=binus-syahdan&loc=loc-dago&region=36&maxPrice=3500000')
     await page.waitForSelector('h1')
     const urlAfterLoad = page.url()
 
-    // Test D1-04: campus search -> click Urutkan -> Rating Tertinggi
     await page.goto('/search?campus=binus-syahdan')
     await page.waitForSelector('h1')
     await page.waitForTimeout(300)
@@ -110,7 +106,6 @@ test.describe('D1 — Discovery, Search, Map & Kos Evaluation (P1)', () => {
     })
     const ratingOpt = page.getByRole('menuitemradio', { name: /Rating Tertinggi/i })
     await expect(ratingOpt).toBeVisible()
-    // Also check parent popover role (ARIA role mismatch check)
     const popoverRole = await ratingOpt.evaluate((el) => el.closest('[role="dialog"], [role="menu"]')?.getAttribute('role') ?? 'none')
     await probe.measureAction(async () => {
       await ratingOpt.click()
@@ -218,22 +213,18 @@ test.describe('D1 — Discovery, Search, Map & Kos Evaluation (P1)', () => {
 
   test('D1-08/D1-09/D1-10/D1-12: Unapproved kos visibility, waitlist.status leak, NearbyList attribution & lightbox keyboard trap', async ({ browser }) => {
     const t0 = Date.now()
-    // Create an approved owner with a kos, then downgrade owner to MENUNGGU to test unapproved kos leakage
     const own = await newApprovedOwner(browser, { label: 'd1-unapp', rooms: 1 })
     await sql(`UPDATE "OwnerProfile" SET "verificationStatus" = 'MENUNGGU', "approvedAt" = NULL WHERE "userId" = $1`, [own.userId])
 
     const guest = await newAuditContext(browser)
     guest.probe.allowHttp(/404.*kos\.detail/)
 
-    // 1. Guest opening unapproved kos -> should be NotFound
     await guest.page.goto(`/kos/${own.kosId}`)
     await expect(guest.page.getByText(/Kos tidak ditemukan/i)).toBeVisible()
 
-    // 2. Guest calling waitlist.status directly on unapproved kos
     const wlRes = await trpcRaw(guest.page, 'waitlist.status', { kosId: own.kosId }, 'GET')
     const leakedWaitlist = wlRes.status === 200
 
-    // 3. Guest opens seeded kos-1 detail -> check NearbyList attribution & Lightbox Tab behavior
     await guest.page.goto('/kos/kos-1')
     await expect(guest.page.locator('h1')).toBeVisible()
     const detailDom = await guest.probe.measureDom()
@@ -243,7 +234,6 @@ test.describe('D1 — Discovery, Search, Map & Kos Evaluation (P1)', () => {
     const nearbyText = (await nearbySection.count()) > 0 ? await nearbySection.innerText() : ''
     const hasAttributionInNearby = /OpenStreetMap|Overture/i.test(nearbyText)
 
-    // Open PhotoHeroMosaic lightbox and test Tab reachability to Next button
     let lightboxTabTrappedOnClose = false
     const openLightboxBtn = guest.page.getByRole('button', { name: /Lihat Semua|foto/i }).first()
     if (await openLightboxBtn.isVisible().catch(() => false)) {

@@ -3,7 +3,6 @@ import { resetDb } from '../../src/db/seed.ts'
 import { advanceAllWaitlists } from '../../src/waitlist.ts'
 import { newStudent, prisma } from '../helpers.ts'
 
-// Real commits: parallel ticks race for the same kos and the kos row lock plus the partial unique indexes decide.
 beforeEach(() => resetDb(prisma))
 
 describe('advanceAllWaitlists race', () => {
@@ -25,7 +24,6 @@ describe('advanceAllWaitlists race', () => {
       },
       include: { rooms: true },
     })
-    // Fill the kos, queue five students, then free all rooms behind the engine's back so only the ticks can offer them.
     const tenants = await newStudent()
     const tenancies = await Promise.all(kos.rooms.map((r) => prisma.tenancy.create({ data: { roomId: r.id, userId: tenants.id, status: 'ACTIVE', startDate: new Date(), durationMonths: 6 } })))
     for (let i = 0; i < 5; i++) {
@@ -41,11 +39,9 @@ describe('advanceAllWaitlists race', () => {
     expect(offered).toHaveLength(3)
     expect(new Set(offered.map((o) => o.offeredRoomId)).size).toBe(3)
     expect(new Set(offered.map((o) => o.userId)).size).toBe(3)
-    // FIFO: the first three entries won.
     const waiting = await prisma.waitlistEntry.findMany({ where: { kosId: kos.id, status: 'WAITING' } })
     expect(waiting).toHaveLength(2)
     expect(Math.min(...waiting.map((w) => w.createdAt.getTime()))).toBeGreaterThan(Math.max(...offered.map((o) => o.createdAt.getTime())))
-    // One email per offer, never a duplicate.
     expect(await prisma.emailOutbox.count({ where: { template: 'waitlist-offer' } })).toBe(3)
   })
 })

@@ -5,11 +5,9 @@ import { Modal } from '../ui/Modal';
 import { Notice } from '../ui/Notice';
 import { DECISION_NOTE_MAX, DECISION_REASON_OPTIONS } from '../../lib/decisionReason';
 
-/** Owner reject dialog (SIM-006): a required reason plus an optional note, both sent to the applicant. Stays open until the server accepts. */
 export const RejectApplicationDialog: React.FC<{
   summary: React.ReactNode;
   busy: boolean;
-  /** Server refusal (e.g. contact info in the note), shown inside the dialog. */
   error: string | null;
   onSubmit: (input: { reason: ApplicationDecisionReason; note: string | undefined }) => void;
   onCancel: () => void;

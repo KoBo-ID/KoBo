@@ -11,7 +11,6 @@ beforeEach(() => resetDb(prisma))
 const startDate = () => addDays(todayWIB(new Date()), 3)
 const err = async (p: Promise<unknown>) => (await p.then(() => null, (e: unknown) => e)) as TRPCError | null
 
-/** A one-room kos whose room is held by an ACTIVE tenancy; one student waits, then the room is freed and offered. */
 async function offered() {
   const owner = await prisma.ownerProfile.findFirstOrThrow({ where: { user: { isDemo: false } }, orderBy: { id: 'asc' } })
   const kos = await prisma.kos.create({
@@ -57,12 +56,10 @@ describe('A-007: an offer is held while the owner reviews the offeree applicatio
     expect((await entry(f.ea.id)).status).toBe('OFFERED')
     expect((await entry(f.eb.id)).status).toBe('WAITING')
     expect((await roomClaims(prisma, f.kos.id, new Date())).get(f.room.id)).toBe(f.a.id)
-    // Nobody else can slip in while it is held.
     const stranger = await newStudent()
     const e = await err(callerFor(stranger.id).application.create({ roomId: f.room.id, startDate: startDate(), durationMonths: 3 }))
     expect(e?.code).toBe('CONFLICT')
     expect(e?.message).toBe('Kamar ini sedang ditawarkan ke pengantre lain.')
-    // The student still sees a live offer rather than an expired one.
     expect((await callerFor(f.a.id).waitlist.mine()).find((m) => m.id === f.ea.id)?.status).toBe('OFFERED')
   })
 
@@ -88,7 +85,6 @@ describe('A-007: an offer is held while the owner reviews the offeree applicatio
     const f = await offered()
     const app = await f.apply()
     await f.owner.application.decide({ kosId: f.kos.id, applicationId: app.id, decision: 'REJECT' })
-    // Not live any more the moment the application is rejected (no worker tick needed to free the room).
     expect((await roomClaims(prisma, f.kos.id, new Date())).get(f.room.id)).not.toBe(f.a.id)
     await advanceAllWaitlists(prisma)
     expect((await entry(f.ea.id)).status).toBe('EXPIRED')
@@ -106,12 +102,11 @@ describe('A-007: an offer is held while the owner reviews the offeree applicatio
 describe('A-002: archived kos never hand out offers', () => {
   it('a WAITING entry of an archived kos gets no offer and the room is not claimed', async () => {
     const f = await offered()
-    // Back to the state before the offer: entries WAITING, kos then archived.
     await prisma.waitlistEntry.updateMany({ where: { kosId: f.kos.id }, data: { status: 'WAITING', offeredRoomId: null, offerExpiresAt: null } })
     await prisma.kos.update({ where: { id: f.kos.id }, data: { archivedAt: new Date() } })
     await advanceAllWaitlists(prisma)
     expect(await prisma.waitlistEntry.count({ where: { kosId: f.kos.id, status: 'OFFERED' } })).toBe(0)
-    expect(await prisma.emailOutbox.count({ where: { template: 'waitlist-offer', to: (await prisma.user.findUniqueOrThrow({ where: { id: f.a.id } })).email } })).toBe(1) // only the earlier, legitimate one
+    expect(await prisma.emailOutbox.count({ where: { template: 'waitlist-offer', to: (await prisma.user.findUniqueOrThrow({ where: { id: f.a.id } })).email } })).toBe(1)
     expect((await roomClaims(prisma, f.kos.id, new Date())).size).toBe(0)
   })
 

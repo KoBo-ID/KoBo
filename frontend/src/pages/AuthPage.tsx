@@ -18,7 +18,6 @@ import seekerPhoto from '../assets/room-survey.webp';
 import ownerPhoto from '../assets/room-living.webp';
 import '../styles/auth-page.css';
 
-/** The routes behind OwnerGuard (/owner/login and /owner/:id are public student-layout pages). */
 const OWNER_WORKSPACE = /^\/owner\/(dashboard|kos|reviews)(?:[/?#]|$)/;
 
 type AuthRole = 'seeker' | 'owner';
@@ -46,12 +45,6 @@ const OWNER_STEPS = [
   { id: 'dokumen', label: 'Dokumen (bisa nanti)' },
 ];
 
-/**
- * Full-page sign-in and stepped sign-up at /masuk. Gated actions (`openAuthModal`) redirect here with
- * `?next=<where they were>`; `?peran=pemilik` opens the owner side of the toggle; `?langkah=n` is the 1-based sign-up
- * step (pushed on every forward move so browser Back steps back, and clamped to the furthest step reached).
- * The server decides where a signed-in person resumes; sessionStorage only keeps non-sensitive typing.
- */
 export const AuthPage: React.FC = () => {
   useDocumentTitle('Masuk');
   const navigate = useNavigate();
@@ -69,11 +62,8 @@ export const AuthPage: React.FC = () => {
   const urlStep = Math.max(0, Math.floor(Number(params.get('langkah'))) || 0);
   const role: AuthRole = (params.get('peran') ?? (urlStep > 0 && stored.role === 'owner' ? 'pemilik' : '')) === 'pemilik' ? 'owner' : 'seeker';
   const next = safeNext(params.get('next') ?? (urlStep > 0 ? stored.next : null), role === 'owner' ? '/owner/login' : '/');
-  // "Kembali" must never land on a page that bounces straight back here: the owner workspace is behind OwnerGuard,
-  // so a visitor sent from it goes home instead (F-08).
   const backTo = OWNER_WORKSPACE.test(next) ? '/' : next;
   const baseSteps = role === 'owner' ? OWNER_STEPS : STUDENT_STEPS;
-  // A KTM under review (or sent back) is not "done": step 3 stays current and says so (SIM-030).
   const svState = me?.studentVerification.state;
   const steps: { id: string; label: string; status?: 'done' | 'current' | 'pending'; caption?: string }[] =
     role === 'seeker' && me && !me.campusVerified && (svState === 'PENDING' || svState === 'REJECTED')
@@ -82,7 +72,6 @@ export const AuthPage: React.FC = () => {
   const toCheckout = next.startsWith('/checkout/');
   const doneIdx = steps.length + 1;
 
-  // Furthest step reached (1-based). Server state raises it; a vanished session caps it at the code step.
   const [reached, setReached] = useState(stored.step ?? 0);
   const serverReached = !me
     ? 0
@@ -111,7 +100,6 @@ export const AuthPage: React.FC = () => {
     go(n, 'push');
   };
 
-  // Typing the URL by hand past what was reached lands on the furthest step.
   useEffect(() => {
     if (isLoading || urlStep === step) return;
     go(step, 'replace');
@@ -132,7 +120,6 @@ export const AuthPage: React.FC = () => {
       { replace: true },
     );
 
-  // A failed Google round trip lands here with ?google=gagal: show it inline and clean the URL.
   const [initialError] = useState(() =>
     new URLSearchParams(window.location.search).get(GOOGLE_RETURN_FLAG) === 'gagal'
       ? 'Masuk dengan Google belum berhasil. Silakan coba lagi.'
@@ -145,10 +132,8 @@ export const AuthPage: React.FC = () => {
     window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
   }, []);
 
-  /** Owner resume point for a signed-in account: no OwnerProfile yet is step 3, documents not sent is step 4. Demo accounts never resume. */
   const ownerResume = (m: NonNullable<typeof me>): number | null => (m.user.isDemo ? null : !m.isOwner ? 3 : m.ownerStatus === 'BELUM_KIRIM' ? 4 : null);
 
-  /** Proceed after an already-signed-in arrival (or after recording Terms acceptance for a Google sign-in). */
   const proceedSignedIn = (m: NonNullable<typeof me>) => {
     const resume = role === 'owner' ? ownerResume(m) : null;
     if (resume) {
@@ -159,17 +144,13 @@ export const AuthPage: React.FC = () => {
     }
   };
 
-  // Someone who arrives already signed in (or back from a successful Google trip) goes straight on, unless the server
-  // says they are mid sign-up or still need to accept the current Terms. Signing in through the form is handled by onDone.
   const arrivedSignedIn = useRef<boolean | null>(null);
   const arrivalHandled = useRef(false);
   useEffect(() => {
     if (isLoading || arrivalHandled.current) return;
-    // Decide once: later `me` changes (OwnerProfile created, documents sent) must not re-route a sign-up in progress.
     arrivalHandled.current = true;
     if (arrivedSignedIn.current === null) {
       arrivedSignedIn.current = !!me;
-      // A signed-out visitor cannot be past the code step: a leftover draft from an earlier session is stale.
       if (!me && (stored.step ?? 0) >= 3) {
         clearSignup();
         clearKtmDraft();
@@ -204,7 +185,6 @@ export const AuthPage: React.FC = () => {
     proceedSignedIn(me);
   }, [isLoading, me]); // eslint-disable-line react-hooks/exhaustive-deps -- decided once, on the first answer
 
-  // Signing out clears the draft.
   const wasSignedIn = useRef(false);
   useEffect(() => {
     if (me) wasSignedIn.current = true;
@@ -216,20 +196,17 @@ export const AuthPage: React.FC = () => {
     }
   }, [me]);
 
-  // Move focus to the step heading whenever the step changes (not on the first paint).
   const firstStep = useRef(true);
   useEffect(() => {
     if (firstStep.current) {
       firstStep.current = false;
       return;
     }
-    // A step that opens on an input (the email code) puts focus there; every other step focuses its heading.
     const panel = document.querySelector<HTMLElement>('.auth-shell__panel');
     const target = panel?.querySelector<HTMLElement>('[autofocus], [data-autofocus]') ?? panel?.querySelector<HTMLElement>('[data-step-heading]');
     target?.focus();
   }, [step]);
 
-  // Completion: nothing left to resume.
   useEffect(() => {
     if (step === doneIdx) {
       clearSignup();
@@ -237,7 +214,6 @@ export const AuthPage: React.FC = () => {
     }
   }, [step, doneIdx]);
 
-  /** After a form sign-in: true when the page routed the user itself (an owner mid sign-up). */
   const afterSignIn = (m: typeof me | undefined): boolean => {
     const resume = m && role === 'owner' ? ownerResume(m) : null;
     if (!resume) return false;
@@ -356,7 +332,6 @@ export const AuthPage: React.FC = () => {
         </div>
       );
   } else if (me && step === 1) {
-    // The account exists: step 1 is a read-only summary (no re-submitting, no email change after the code).
     body = (
       <div className="auth-step">
         {heading('Akun Anda sudah dibuat')}
@@ -404,8 +379,6 @@ export const AuthPage: React.FC = () => {
     <div className="auth-page landing-backdrop">
       <main id="main" tabIndex={-1} className="auth-shell">
         <aside className="auth-shell__aside">
-          {/* Both photos stay mounted and cross-fade with the role toggle. */}
-          {/* Lazy: below 860px this panel is display:none, so the browser never fetches them there. Intrinsic sizes avoid layout shift. */}
           <img className={`auth-shell__photo${role === 'seeker' ? ' is-on' : ''}`} src={seekerPhoto} alt="" width={1400} height={1042} loading="lazy" decoding="async" />
           <img className={`auth-shell__photo${role === 'owner' ? ' is-on' : ''}`} src={ownerPhoto} alt="" width={1200} height={800} loading="lazy" decoding="async" />
           <Link to={backTo} className="auth-page__back">
@@ -426,7 +399,6 @@ export const AuthPage: React.FC = () => {
         </aside>
 
         <section className="auth-shell__panel">
-          {/* Narrow screens only (the aside above is hidden there): back link and brand. */}
           <div className="auth-page__mobilebar">
             <Link to={backTo} className="auth-page__back">
               <ArrowLeft size={16} aria-hidden="true" />
@@ -439,7 +411,6 @@ export const AuthPage: React.FC = () => {
               </span>
             </Link>
           </div>
-          {/* The role is fixed once the code step is reached: the steps differ per role. */}
           <div
             className="kobo-segmented auth-page__role"
             data-role={role}

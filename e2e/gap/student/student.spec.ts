@@ -1,9 +1,6 @@
 import { test, expect } from '../fixtures'
 import { expectHttpErrors, newOwnerWorld, newStudent, sql, trpcRaw, watch } from '../helpers'
 
-// Needs the server that e2e/gap/student/playwright.config.ts starts with REQUIRE_STUDENT_VERIFICATION=1 (the main e2e server turns it off).
-
-/** The 6-digit code of the latest campus-email mail for an address, read from the outbox (polls briefly). */
 async function outboxCode(to: string): Promise<string> {
   for (let i = 0; i < 40; i++) {
     const [row] = await sql<{ payload: { code?: string } }>('SELECT payload FROM "EmailOutbox" WHERE "to" = $1 AND template = $2 ORDER BY "createdAt" DESC LIMIT 1', [to, 'campus-email'])
@@ -33,7 +30,7 @@ test('an unverified student is guided to verify, is refused by the server, then 
     expect(await applications()).toHaveLength(0)
     expectHttpErrors(problems, 412)
 
-    await page.goto('/profile/verifikasi') // the profile is split into sections now (audit 2026-11-24)
+    await page.goto('/profile/verifikasi')
     const campusEmail = `mhs-${Date.now()}@binus.ac.id`
     await page.getByLabel('Email Kampus').fill(campusEmail)
     await page.getByRole('button', { name: 'Kirim kode' }).click()
@@ -64,7 +61,6 @@ test('a KTM upload reaches "KTM sedang ditinjau" and can be withdrawn', async ({
     await page.getByRole('option').first().click()
     await page.getByLabel('NIM').fill('2501234567')
     await page.getByLabel('Nama di KTM').fill('Mahasiswa Penguji')
-    // A JPEG signature is all the server checks; the bytes are not decoded.
     await page.getByLabel(/Foto KTM/).setInputFiles({ name: 'ktm.jpg', mimeType: 'image/jpeg', buffer: Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(2048, 1)]) })
     await page.getByLabel(/Saya setuju foto KTM disimpan secara privat/).check()
     await page.getByRole('button', { name: 'Kirim KTM' }).click()

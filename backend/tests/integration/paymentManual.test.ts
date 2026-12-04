@@ -91,7 +91,6 @@ describe('payment.recordManual (audited)', () => {
     ])
     const tenancy = await prisma.tenancy.findUniqueOrThrow({ where: { id: tenancyId } })
     const invoice = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId } })
-    // Either the payment activated the tenancy and then it ended, or the end won and the payment was refused.
     expect(tenancy.status).toBe('ENDED')
     if (paid) expect(invoice.status).toBe('UNPAID')
     if (ended) expect(tenancy.status).not.toBe('ACTIVE')

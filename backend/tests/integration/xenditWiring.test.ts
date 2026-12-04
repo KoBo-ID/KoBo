@@ -5,9 +5,6 @@ import { PaymentService } from '../../src/payment/service.ts'
 import { XenditPaymentProvider } from '../../src/payment/xendit.ts'
 import { approveApplication, callerFor, newStudent, postXenditWebhook, prisma, sessionWebhook, TEST_BUSINESS_ID, TEST_CALLBACK_TOKEN, vacantRoom } from '../helpers.ts'
 
-// The real XenditPaymentProvider (its HTTP client, schemas and header rules) wired into payment.start, reconcile,
-// settlement, the refund worker and the callback route. Only the network is faked, with Xendit-shaped responses.
-
 const PREFIX = 'ps-'
 let calls: { method: string; path: string; headers: Headers; body: Record<string, unknown> | null }[]
 let completed: Set<string>
@@ -113,7 +110,6 @@ describe('Xendit client wired through the payment flow', () => {
     const { svc, paymentId, tenancyId } = await started()
     await prisma.tenancy.update({ where: { id: tenancyId }, data: { expiresAt: new Date(Date.now() - 1000) } })
     const payment = await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } })
-    // Completed AFTER the hold ended, so it must be refunded (a payment completed before it would be honoured).
     await postXenditWebhook(sessionWebhook('completed', payment, { updated: iso() }))
     expect((await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } })).status).toBe('REFUND_PENDING')
 

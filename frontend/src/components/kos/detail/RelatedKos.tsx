@@ -4,7 +4,6 @@ import { useTRPC } from '../../../lib/trpc';
 import { kosCardToKos } from '../../../utils/kosCard';
 import { ListingCard } from '../ListingCard';
 
-/** Up to three other kos: same campus first, then same city. Reuses the cached kos.list the Home page also reads. */
 export const RelatedKos: React.FC<{ kosId: string; campusId: string; city: string; campusName: string }> = ({ kosId, campusId, city, campusName }) => {
   const trpc = useTRPC();
   const { data } = useQuery(trpc.kos.list.queryOptions());

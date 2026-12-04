@@ -2,11 +2,6 @@ import { test, expect, loginAs } from './fixtures'
 import { ownIp } from './accounts'
 import { expectHttpErrors, heldRoom, latestPayment, stubXenditCheckout, watch } from './seams'
 
-// Permanent Playwright regression tests for flow-audit findings:
-// FL-01 (?place= XSS), FL-04 (sign-up phone error), FL-07 (/owner/dashboard overflow),
-// FL-12 (cancel return instant resume), FL-13 (campus sort persistence & menu role),
-// and FL-19 (/masuk skip-link target #main).
-
 test('FL-01: ?place= is HTML-escaped inside the map location pin and executes no XSS', async ({ page }) => {
   await page.goto('/search?lat=-6.2015&lng=106.7825&place=%3Cimg%20src%3Dx%20onerror%3D%22window.__xssFired%3D1%22%3E')
   await expect(page.locator('.kobo-location-pin')).toBeVisible()

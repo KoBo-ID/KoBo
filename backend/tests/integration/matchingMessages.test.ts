@@ -7,7 +7,6 @@ const DAY = 86_400_000
 
 beforeEach(async () => {
   await resetDb(prisma)
-  // The seed has a demo chat and requests; these tests count rows globally, so start from empty matching tables.
   await prisma.partnerMessage.deleteMany()
   await prisma.connectionReadState.deleteMany()
   await prisma.sharedShortlistItem.deleteMany()
@@ -100,7 +99,6 @@ describe('messages: ended and blocked', () => {
   it('a blocked user is hidden from discovery and cannot message', async () => {
     const { a, b, conn } = await pair()
     const c3 = await person()
-    // a and c3 are discoverable to each other; b (connected) is not. Block c3 and it disappears.
     expect((await a.c.discover()).items.map((i) => i.profileId)).toContain(c3.profileId)
     await a.c.safety.block({ profileId: c3.profileId })
     expect((await a.c.discover()).items.map((i) => i.profileId)).not.toContain(c3.profileId)
@@ -153,7 +151,6 @@ describe('messages: paging and unread', () => {
     } while (cursor)
     expect(pages).toBe(3)
     expect(new Set(seen).size).toBe(65)
-    // First page holds the newest 30, oldest first within the page.
     const first = await a.c.message.list({ connectionId: conn.id })
     expect(first.items.map((m) => m.body)).toContain('m64')
     expect(first.items.map((m) => m.body)).not.toContain('m0')

@@ -1,4 +1,3 @@
-// Matching sub-router: own profile, discover, detail (T1); composed in ../matching.ts.
 import { anchorDistanceKm, ageOf, hardFilter, MIN_MATCH_AGE } from '@kobo/shared/domain'
 import { discoverInput, matchingDetailInput, matchingEmailOptOutInput, matchingMarkFoundInput, matchingProfileUpsertInput, matchingSetActiveInput } from '@kobo/shared/schemas'
 import type { DiscoverResult, MatchCandidate, MyMatchingProfile } from '@kobo/shared/types'
@@ -15,7 +14,6 @@ const CANDIDATE_SCAN_LIMIT = 2000
 const NOT_VISIBLE = 'Profil tidak tersedia.'
 const NO_PROFILE_MESSAGE = 'Buat profil teman sekamar dulu.'
 
-/** PENDING requests in either direction -> CANCELLED. Used by deactivate, markFound and delete. */
 async function cancelPendingRequests(db: Db, userId: string, now: Date): Promise<void> {
   await db.partnerRequest.updateMany({
     where: { status: 'PENDING', OR: [{ fromUserId: userId }, { toUserId: userId }] },
@@ -47,7 +45,7 @@ const profile = router({
     const existing = await ctx.prisma.matchingProfile.findUnique({ where: { userId: ctx.user.id } })
     const row = existing
       ? await ctx.prisma.matchingProfile.update({ where: { userId: ctx.user.id }, data: { ...data, kosType: kosType ?? existing.kosType } })
-      : // The core fields are all required by the schema, so a new profile is active at once.
+      :
         await ctx.prisma.matchingProfile.create({ data: { ...data, userId: ctx.user.id, active: true, kosType: kosType ?? defaultKosType(input.gender) } })
     return toMyProfile(row, now)
   }),
@@ -71,7 +69,6 @@ const profile = router({
     return toMyProfile(row, now)
   }),
 
-  /** Switches the matching emails (requests, accepts, digests) on or off. */
   setEmailOptOut: matchingProcedure.input(matchingEmailOptOutInput).mutation(async ({ ctx, input }): Promise<MyMatchingProfile> => {
     await myRow(ctx.prisma, ctx.user.id)
     const row = await ctx.prisma.matchingProfile.update({ where: { userId: ctx.user.id }, data: { emailOptOut: input.emailOptOut } })
@@ -92,7 +89,6 @@ const profile = router({
     return { ok: true }
   }),
 
-  /** "Sudah dapat teman sekamar": pause the profile and cancel pending requests; connections stay. */
   markFound: matchingProcedure.input(matchingMarkFoundInput).mutation(async ({ ctx }): Promise<MyMatchingProfile> => {
     const now = new Date()
     await myRow(ctx.prisma, ctx.user.id)
@@ -153,7 +149,6 @@ const discover = matchingProcedure.input(discoverInput).query(async ({ ctx, inpu
 
   if (capped.length === 0) {
     if (rows.length === 0) return empty('COLD_START')
-    // Too narrow: count who a radius two km wider would add (counts only, no identities).
     const widened = Math.min(effectiveRadius + WIDEN_KM, MAX_RADIUS_KM)
     const wider = { ...mineInput, radiusKm: widened }
     let extra = 0

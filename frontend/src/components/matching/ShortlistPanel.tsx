@@ -14,12 +14,6 @@ import { refusalMessage, useInvalidateMatching } from '../../lib/matching';
 import '../../styles/matching.css';
 import '../../styles/matching-chat.css';
 
-/**
- * The shared kos shortlist of a connection. Props: `connectionId`; `live` is false once the connection ended or a block froze it
- * (then entries stay readable and a frozen notice replaces the remove buttons).
- * "Lamar kos ini" links to the kos page, where each student applies on their own. Because the application form
- * (Checkout) does not take a prefilled note, the optional note from `applicationNoteFor` is shown for copying after a consent tick.
- */
 export const ShortlistPanel: React.FC<{ connectionId: string; live: boolean }> = ({ connectionId, live }) => {
   const trpc = useTRPC();
   const invalidate = useInvalidateMatching();

@@ -7,8 +7,6 @@ import { Button } from '../ui/Button';
 import { HeroScene } from './HeroScene';
 import { CampusSearchField } from '../search/CampusSearchField';
 
-/* Entrance timing (animations.css, .hero-word / .hero-in): building rises first, the headline comes in
-   word by word, then the search and each campus chip. --i / --d set each item's delay. */
 const delay = (ms: number) => ({ '--d': `${ms}ms` }) as React.CSSProperties;
 const Word: React.FC<{ i: number; children: React.ReactNode }> = ({ i, children }) => (
   <span className="hero-word" style={{ '--i': i } as React.CSSProperties}>{children}</span>
@@ -24,7 +22,6 @@ export const Hero: React.FC = () => {
       return;
     }
 
-    // Only a full, exact place name becomes the reference point; anything else is searched as typed.
     const exactLocation = PRESET_LOCATIONS.find((loc) => loc.label.toLowerCase() === query.toLowerCase());
 
     if (exactLocation) {
@@ -56,12 +53,6 @@ export const Hero: React.FC = () => {
         id="kobo-hero"
         style={{
           background: 'transparent',
-          /* The glow now lives in .landing-backdrop (landing.css) on the page wrapper.
-             Fill the whole viewport. The section is pulled up under the sticky
-             navbar by exactly its height and padded back down by the same
-             amount, so the gradient runs behind the transparent bar while the
-             content position is unchanged. Navbar.tsx watches #kobo-hero to
-             know when to turn solid. */
           minHeight: '100svh',
           marginTop: 'calc(-1 * var(--header-height))',
           paddingTop: 'calc(var(--header-height) + 1.5rem)',
@@ -82,13 +73,7 @@ export const Hero: React.FC = () => {
                 </span>
               </h1>
 
-              {/* ── Location Search Bar ── */}
               <div className="kobo-hero__search hero-in" style={delay(220)}>
-                {/* Three SIBLING controls, matching the Search page bar:
-                    the field shell holds only the icon and the input, while the
-                    geolocation and submit buttons sit OUTSIDE it. Nesting
-                    bordered controls inside the field is what made the search
-                    area read as cluttered. */}
                 <form
                   id="hero-search-form"
                   onSubmit={handleSearchSubmit}

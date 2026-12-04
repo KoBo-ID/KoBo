@@ -3,13 +3,11 @@ import { Badge } from '../ui/Badge';
 import { ButtonLink } from '../ui/Button';
 
 interface DemoListingBannerProps {
-  /** true = a demo viewer looking at a real kos. */
   mirror: boolean;
   campusId?: string | null;
   campusLabel?: string | null;
 }
 
-/** Neutral note on a kos the viewer cannot book because demo and real accounts are kept apart. */
 export const DemoListingBanner: React.FC<DemoListingBannerProps> = ({ mirror, campusId, campusLabel }) => {
   const realTo = campusId ? `/search?campus=${encodeURIComponent(campusId)}` : '/search';
   const realLabel = campusId && campusLabel ? `Cari kos sungguhan di sekitar ${campusLabel}` : 'Cari kos sungguhan';

@@ -1,14 +1,7 @@
-/**
- * Browser-side photo pipeline (spec section 9): decode, downscale to 800 and 1600 px wide (never upscale), encode
- * as WebP (JPEG where the browser cannot), and upload each variant with a presigned PUT. No server-side image
- * processing exists, so this is the only place a photo gets smaller.
- */
-
 export const TARGET_WIDTHS = [800, 1600] as const;
 export const MAX_BYTES = 2 * 1024 * 1024;
 export const MIN_SOURCE_WIDTH = 100;
 
-/** File picker accept string covering standard and mobile image formats (excluding SVG). */
 export const DOCUMENT_IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,image/bmp,image/gif,image/*,.heic,.heif';
 export type DocumentImageType = 'image/jpeg' | 'image/png' | 'image/webp' | 'image/avif' | 'image/heic' | 'image/heif' | 'image/bmp';
 
@@ -58,11 +51,6 @@ async function encode(bitmap: ImageBitmap, width: number, height: number, qualit
   return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
 }
 
-/**
- * Prepares any non-SVG raster image for document upload (KTM, owner KTP/land docs).
- * Directly accepted formats within maxBytes upload unchanged; other browser-decodable formats (e.g. GIF, TIFF)
- * or oversized raster images are re-encoded to WebP/JPEG so they fit cleanly.
- */
 export async function prepareDocumentImage(file: File, maxBytes: number): Promise<{ blob: Blob; contentType: DocumentImageType }> {
   if (isSvgFile(file)) throw new UploadError('Format SVG tidak didukung. Gunakan foto atau gambar raster (JPG, PNG, WebP, HEIC).');
   const direct = inferImageMime(file);
@@ -98,7 +86,6 @@ export async function prepareDocumentImage(file: File, maxBytes: number): Promis
   }
 }
 
-/** One variant per distinct target width, smallest first. Throws UploadError (Indonesian) for unusable files. */
 export async function resizeVariants(file: Blob): Promise<Variant[]> {
   if (isSvgFile(file)) throw new UploadError('Format SVG tidak didukung. Pilih foto berformat JPG, PNG, WebP, atau format gambar lain.');
   let bitmap: ImageBitmap;
@@ -125,7 +112,6 @@ export async function resizeVariants(file: Blob): Promise<Variant[]> {
   }
 }
 
-/** PUT the bytes to the presigned URL. The headers (Content-Type) are part of the signature. */
 export async function putToStorage(url: string, headers: Record<string, string>, blob: Blob): Promise<void> {
   let res: Response;
   try {

@@ -7,11 +7,6 @@ import { Notice } from '../ui/Notice';
 import { useTRPC } from '../../lib/trpc';
 import { refusalMessage, useInvalidateMatching } from '../../lib/matching';
 
-/**
- * "Blokir" with a confirm dialog that names the consequences.
- * Props: `profileId` and `displayName` of the person to block; `onBlocked` runs after success (for example navigate away);
- * `variant` / `size` pass through to the Button.
- */
 export const BlockButton: React.FC<{
   profileId: string;
   displayName: string;

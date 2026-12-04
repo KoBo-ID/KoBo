@@ -27,10 +27,6 @@ const getIconForAmenity = (name: string) => {
   return <Check size={18} color="var(--primary)" />;
 };
 
-/**
- * Owners type facilities as free text. Related items are kept next to each other by sorting on a keyword topic
- * (stable inside a topic, unmatched items last); no topic labels are shown, so each scope reads as one clean list.
- */
 const ROOM_ORDER = [/mandi|shower|toilet|wc|heater/i, /kasur|bed|lemari|meja|kursi|sofa|rak/i, /\bac\b|kipas|\btv\b|jendela|balkon/i];
 const BUILDING_ORDER = [/wi-?fi|internet/i, /dapur|kulkas|dispenser|masak|galon|air minum/i, /parkir|cctv|security|kartu|satpam|akses/i, /cuci|jemur|laundry|setrika/i];
 
@@ -42,7 +38,6 @@ const byTopic = (items: string[], order: RegExp[]) => {
   return items.map((item, position) => ({ item, position })).sort((a, b) => rank(a.item) - rank(b.item) || a.position - b.position).map((entry) => entry.item);
 };
 
-
 const Item: React.FC<{ item: FacilityItem }> = ({ item }) => (
   <li className="kos-amenities__item">
     <span className="kos-amenities__icon" aria-hidden="true">{getIconForAmenity(item.label)}</span>
@@ -50,7 +45,6 @@ const Item: React.FC<{ item: FacilityItem }> = ({ item }) => (
       {item.label}
       {item.note && <small>{item.note}</small>}
     </span>
-    {/* Included is the default and says nothing; only the exception (paid, with its fee) gets a pill. */}
     {item.status === 'PAID' && <span className="kos-amenities__status is-paid">{statusLabel(item, formatRupiah)}</span>}
   </li>
 );

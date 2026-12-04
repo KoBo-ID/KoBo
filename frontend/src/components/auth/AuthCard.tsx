@@ -1,6 +1,5 @@
 import React from 'react';
 
-/** Centered card for the full-page auth outcomes (reset password, email verification). */
 export const AuthCard: React.FC<{ icon: React.ReactNode; title: string; children: React.ReactNode }> = ({ icon, title, children }) => (
   <div className="app-container" style={{ paddingTop: '4rem', paddingBottom: '4rem', display: 'flex', justifyContent: 'center' }}>
     <div

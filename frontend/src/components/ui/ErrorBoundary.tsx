@@ -8,10 +8,6 @@ interface AppErrorBoundaryState {
   hasError: boolean;
 }
 
-/**
- * Root render error boundary so a runtime UI crash shows an Indonesian recovery
- * screen instead of a blank page, without adding heavy dependencies to the initial chunk.
- */
 export class AppErrorBoundary extends React.Component<AppErrorBoundaryProps, AppErrorBoundaryState> {
   state: AppErrorBoundaryState = { hasError: false };
 

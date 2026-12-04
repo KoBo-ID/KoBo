@@ -21,7 +21,6 @@ test.describe('Gate Matrix — Profile P3 (DEMO_ISOLATION=1) & Profile P2 (Relax
     test.skip(isP2, 'Runs under Profile P1/P3 (DEMO_ISOLATION=1)')
     const t0 = Date.now()
 
-    // 1. Real verified student tries to apply/visit on demo owner's kos (kos-1, vacant room-103) -> MUST be 403 FORBIDDEN!
     const realStu = await newVerifiedStudent(browser, { label: 'p3-real-stu', campusId: 'binus-syahdan', consents: true })
     realStu.probe.allowHttp(/403.*(application|visit|waitlist)/)
 
@@ -35,7 +34,6 @@ test.describe('Gate Matrix — Profile P3 (DEMO_ISOLATION=1) & Profile P2 (Relax
       date: wibDate(2),
       timeSlot: 'PAGI',
     })
-    // Check whether kos-1 is visibly marked as demo kos on /kos/kos-1 for a real user
     await realStu.page.goto('/kos/kos-1')
     await realStu.page.waitForSelector('h1')
     const detailText = await realStu.page.locator('main').innerText()
@@ -43,7 +41,6 @@ test.describe('Gate Matrix — Profile P3 (DEMO_ISOLATION=1) & Profile P2 (Relax
     const snap = await realStu.probe.snap('p3-real-student-on-demo-kos')
     const dom = await realStu.probe.measureDom()
 
-    // 2. Demo student tries to apply/visit on a real signed-up owner's kos -> MUST be 403 FORBIDDEN!
     const realOwn = await newApprovedOwner(browser, { label: 'p3-real-own', rooms: 1 })
     const demoStu = await newAuditContext(browser)
     demoStu.probe.allowHttp(/403.*(application|visit)/)
@@ -122,7 +119,6 @@ test.describe('Gate Matrix — Profile P3 (DEMO_ISOLATION=1) & Profile P2 (Relax
     unver.probe.allowHttp(/403.*matching/)
     await signUpVerified(unver.page, 'p2-unver')
 
-    // 1. Under P2, unverified student without consents CAN apply & schedule visit
     const appRes = await trpcRaw(unver.page, 'application.create', {
       roomId: own.rooms[0].id,
       startDate: wibDate(2),
@@ -136,7 +132,6 @@ test.describe('Gate Matrix — Profile P3 (DEMO_ISOLATION=1) & Profile P2 (Relax
     expect(appRes.status).toBe(200)
     expect(visitRes.status).toBe(200)
 
-    // 2. Under P2, Teman Sekamar MUST STILL block unverified student (403 FORBIDDEN)!
     const matchRes = await trpcRaw(unver.page, 'matching.profile.get', undefined, 'GET')
     expect(matchRes.status).toBe(403)
 
@@ -146,7 +141,6 @@ test.describe('Gate Matrix — Profile P3 (DEMO_ISOLATION=1) & Profile P2 (Relax
     const snap = await unver.probe.snap('p2-matching-still-gated')
     const dom = await unver.probe.measureDom()
 
-    // 3. Demo student MOCK payment happy path under P2
     const demo = await newAuditContext(browser)
     await loginDemo(demo.page, 'student')
     const demoOwn = await newAuditContext(browser)

@@ -26,7 +26,6 @@ const core = (over: Record<string, unknown> = {}) => ({
   ...over,
 })
 
-/** A verified student with a profile (via the real upsert) and an old enough, recently active row. */
 let seq = 0
 async function person(over: Record<string, unknown> = {}, opts: { isDemo?: boolean; verified?: boolean } = {}) {
   const u = await newStudent()
@@ -156,10 +155,8 @@ describe('discover empty reasons', () => {
 
   it('TOO_NARROW with a widen hint of +2 km and the extra count', async () => {
     const me = await person()
-    // About 4.2 km away: outside the caller radius (3), inside once widened to 5.
     await person({ anchorLat: LAT + 0.038, radiusKm: 6 })
     await person({ anchorLat: LAT + 0.038, radiusKm: 6 })
-    // About 20 km away: never.
     await person({ anchorLat: LAT + 0.18, radiusKm: 15 })
     const res = await me.c.discover()
     expect(res).toMatchObject({ items: [], nextCursor: null, emptyReason: 'TOO_NARROW', widenHint: { radiusKm: 5, extra: 2 } })

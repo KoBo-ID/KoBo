@@ -44,10 +44,9 @@ describe('emergency contact and terms', () => {
     const room = await vacantRoom()
     expect(await code(apply(s.id, room.id))).toBe('PRECONDITION_FAILED')
     await callerFor(s.id).auth.updateEmergencyContact(contact)
-    expect(await code(apply(s.id, room.id))).toBe('PRECONDITION_FAILED') // terms still missing
+    expect(await code(apply(s.id, room.id))).toBe('PRECONDITION_FAILED')
     await callerFor(s.id).auth.acceptTerms({ version: TERMS_VERSION })
     expect((await apply(s.id, room.id)).status).toBe('PENDING')
-    // Without the flag nothing is enforced (dev and test default).
     delete process.env.REQUIRE_PROFILE_CONSENTS
     const other = await newStudent()
     expect((await apply(other.id, (await vacantRoom(1)).id)).status).toBe('PENDING')

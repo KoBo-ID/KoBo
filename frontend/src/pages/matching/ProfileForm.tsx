@@ -120,7 +120,6 @@ const FormBody: React.FC = () => {
   const [anchorText, setAnchorText] = useState(existing?.anchorLabel ?? '');
   const textRef = useRef(anchorText);
   const { addToast } = useAppStore();
-  // Saving swaps the form for the shorter second step; keep the reader's scroll position instead of jumping to the end.
   const scrollKeep = useRef<number | null>(null);
   useLayoutEffect(() => {
     if (scrollKeep.current === null) return;

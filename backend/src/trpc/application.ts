@@ -22,12 +22,9 @@ export interface MyRentalApplication {
   status: ApplicationStatus
   startDate: string
   durationMonths: number
-  /** Snapshot such as "Mahasiswa BINUS"; null on very old rows. */
   occupation: string | null
   note: string | null
-  /** Rejection reason chosen by the owner (or MEMILIH_PENGAJU_LAIN for auto-rejected siblings); null unless set. */
   decisionReason: ApplicationDecisionReason | null
-  /** Optional owner note on rejection (max 200 chars, filtered for contact info); null unless set. */
   decisionNote: string | null
   createdAt: string
   decidedAt: string | null
@@ -41,15 +38,12 @@ export interface OwnerRentalApplication {
   status: ApplicationStatus
   startDate: string
   durationMonths: number
-  /** Kept for old rows; new rows carry a "Mahasiswa <campus>" snapshot. */
   occupation: string | null
   program: string | null
   semester: number | null
-  /** Verified at the time the owner looks (expiry-aware). */
   student: { verified: boolean; via: CampusVerifyMethod | null; campus: string | null }
   note: string | null
   createdAt: string
-  /** No phone here: the number is released only through owner.tenant.tenantProfile once the application is approved. */
   applicant: { name: string; campus: string | null }
   room: { id: string; roomNumber: string; type: string }
 }
@@ -58,14 +52,12 @@ const dateOnly = (d: Date) => d.toISOString().slice(0, 10)
 const appOrigin = () => (process.env.BETTER_AUTH_URL ?? '').replace(/\/+$/, '')
 
 function validateStartDate(startDate: string, now: Date) {
-  // B-07: a real calendar day (the Zod schema refines it too; `new Date('2026-11-31')` would roll over to 1 December).
   if (!isCalendarDay(startDate)) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Tanggal mulai tidak valid.' })
   const today = todayWIB(now)
   if (startDate < today) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Tanggal mulai tidak boleh di masa lalu.' })
   if (startDate > addDays(today, MAX_START_AHEAD_DAYS)) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Tanggal mulai terlalu jauh dari hari ini.' })
 }
 
-/** A-013: only the one-pending-per-user-room index means "duplicate application"; any other unique violation is a real error. */
 export function isDuplicatePendingError(e: unknown): boolean {
   const err = e as { message?: string; meta?: unknown } | null
   if (!err) return false
@@ -74,18 +66,9 @@ export function isDuplicatePendingError(e: unknown): boolean {
 
 const ALREADY_DECIDED = 'Pengajuan ini sudah diputuskan.'
 
-/**
- * Live (ACTIVE, or unexpired PENDING hold) tenancies this user has in the kos. Same rule as waitlist.join's `rentingInKos`
- * (trpc/waitlist.ts does not export it, so the one-liner is repeated here): paying first never buys a second room in a kos.
- */
 const rentingInKos = (tx: Prisma.TransactionClient, userId: string, kosId: string, now: Date) =>
   tx.tenancy.count({ where: { userId, room: { kosId }, OR: [{ status: 'ACTIVE' }, { status: 'PENDING', expiresAt: { gt: now } }] } })
 
-/**
- * Compare-and-set: only a still-PENDING application can be decided. Under READ COMMITTED a second UPDATE waits for the
- * first, re-checks `status = 'PENDING'` against the committed row and matches nothing, so exactly one decision wins.
- * (Same pattern as waitlist leave/decline and visit cancel.)
- */
 async function claimDecision(tx: Prisma.TransactionClient, applicationId: string, data: Prisma.RentalApplicationUncheckedUpdateManyInput) {
   const res = await tx.rentalApplication.updateMany({ where: { id: applicationId, status: 'PENDING' }, data })
   if (res.count === 0) throw new TRPCError({ code: 'CONFLICT', message: ALREADY_DECIDED })
@@ -140,9 +123,7 @@ export const applicationRouter = router({
           },
           select: { id: true },
         })
-        // A-007: the offeree's application holds the offer while the owner reviews it (see liveOffer / advanceWaitlist).
         if (offer && !offer.applicationId) await tx.waitlistEntry.update({ where: { id: offer.id }, data: { applicationId: application.id } })
-        // N1 (SIM-002): notify the owner inside the same transaction; skip demo accounts (same rule as notifications.ts).
         if (!me?.isDemo && !ownerUser.isDemo) {
           await enqueueEmail(tx, {
             to: ownerUser.email,
@@ -223,20 +204,19 @@ export const applicationRouter = router({
     if (input.decision === 'APPROVE' && (input.reason !== undefined || input.note !== undefined)) {
       throw new TRPCError({
         code: 'BAD_REQUEST',
-        message: 'Alasan dan catatan hanya dapat diisi saat menolak pengajuan.', // COPY: reviewed (part 2)
+        message: 'Alasan dan catatan hanya dapat diisi saat menolak pengajuan.',
       })
     }
     if (input.note && containsContactInfo(input.note)) {
       throw new TRPCError({
         code: 'BAD_REQUEST',
-        message: 'Catatan penolakan tidak boleh berisi nomor telepon, email, atau tautan.', // COPY: reviewed (part 2)
+        message: 'Catatan penolakan tidak boleh berisi nomor telepon, email, atau tautan.',
       })
     }
     const now = new Date()
     const origin = appOrigin()
     try {
       const result = await ctx.prisma.$transaction(async (tx) => {
-        // Kos lock first (A-001 lock order); input.kosId is the caller's own kos and the application is looked up inside it.
         await lockKos(tx, input.kosId)
         const application = await tx.rentalApplication.findFirst({
           where: { id: input.applicationId, room: { kosId: input.kosId } },
@@ -257,10 +237,8 @@ export const applicationRouter = router({
           const decisionReason = input.reason ?? null
           const decisionNote = input.note ? input.note : null
           await claimDecision(tx, application.id, { status: 'REJECTED', decidedAt: now, decisionReason, decisionNote })
-          // A rejected offeree application ends the offer at once (A-007): hand the room to the next waiter in the same tx.
           const linked = await tx.waitlistEntry.count({ where: { applicationId: application.id, status: 'OFFERED' } })
           if (linked > 0) await advanceWaitlist(tx, input.kosId, now)
-          // N3 (SIM-002/SIM-006): notify rejected student inside the same transaction; skip demo accounts.
           if (!application.user.isDemo && !ownerIsDemo) {
             const payload: Record<string, string | number> = {
               studentName: application.user.name,
@@ -275,11 +253,9 @@ export const applicationRouter = router({
           return { id: application.id, status: 'REJECTED' as const, tenancyId: null }
         }
 
-        // S-2: the start date was only checked when the student applied; an old application must not become an overdue invoice.
         if (dateOnly(application.startDate) < todayWIB(now)) {
           throw new TRPCError({ code: 'BAD_REQUEST', message: 'Tanggal mulai pengajuan ini sudah lewat. Tolak pengajuan ini dan minta penyewa mengajukan ulang.' })
         }
-        // G2-05: the student may have been approved into another room of this kos since they applied.
         if ((await rentingInKos(tx, application.userId, input.kosId, now)) > 0) {
           throw new TRPCError({ code: 'BAD_REQUEST', message: 'Penyewa ini sudah menyewa kamar lain di kos ini.' })
         }
@@ -288,15 +264,12 @@ export const applicationRouter = router({
           userId: application.userId,
           startDate: dateOnly(application.startDate),
           durationMonths: application.durationMonths,
-          // "Diskon Kampus Mitra" is judged at DECIDE time (the moment the price is fixed): verified now AND an affiliated campus.
           discountEligible: await isDiscountEligible(tx, application.user, now),
           room: application.room,
           now,
         })
         if (booked === OFFERED_ELSEWHERE) return OFFERED_ELSEWHERE
-        // Throws (and rolls the new tenancy back) when a concurrent REJECT already took the decision.
         await claimDecision(tx, application.id, { status: 'APPROVED', decidedAt: now, tenancyId: booked.tenancyId })
-        // N2 (SIM-002): notify approved student with hold deadline inside the same transaction; skip demo accounts.
         if (!application.user.isDemo && !ownerIsDemo) {
           await enqueueEmail(tx, {
             to: application.user.email,
@@ -311,7 +284,6 @@ export const applicationRouter = router({
             },
           })
         }
-        // Auto-reject pending sibling applications for the same room with MEMILIH_PENGAJU_LAIN and enqueue N3 for each.
         const siblings = await tx.rentalApplication.findMany({
           where: { roomId: application.roomId, status: 'PENDING', id: { not: application.id } },
           select: { id: true, user: { select: { name: true, email: true, isDemo: true } } },

@@ -1,12 +1,5 @@
-/** Longest `next` value worth honouring; anything longer is junk or an attack and falls back. */
 export const MAX_NEXT_LENGTH = 512
 
-/**
- * The one parser for `?next=` redirect targets (G2-17). Returns a same-origin path (with query and hash), or `fallback`.
- * Parses with `URL` instead of prefix-matching, because browsers read "/\evil.com" and "/\t/evil.com" as "//evil.com".
- * Backslashes and control characters are refused outright, and the sign-in page itself is never a target
- * (case- and percent-encoding-insensitive, like the router).
- */
 export function safeNextPath(raw: string | null | undefined, origin: string, fallback = '/'): string {
   if (!raw || raw.length > MAX_NEXT_LENGTH || !raw.startsWith('/')) return fallback
   // eslint-disable-next-line no-control-regex

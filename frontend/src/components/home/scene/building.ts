@@ -1,28 +1,3 @@
-/**
- * The ONLY module that imports three. Loaded via dynamic import() from
- * HeroScene so it lands in its own lazy chunk.
- *
- * A SECTION through a kos. Each floor is a pinwheel of four 5:4 rooms around a
- * corridor core: thick partitions, a hinged door in every corridor wall, outer
- * faces cut away. Three floors x four rooms = twelve rooms, each with its own
- * furniture layout and its own resident (see layouts.ts).
- *
- * Life comes from twelve independent residents. Each has its own walking
- * speed, its own random pauses, its own number of stops and its own time away,
- * and starts at a random point in its cycle, so no two rooms ever move in step.
- * Residents path-find around their room's furniture; doors open for whoever is
- * passing and the resident waits for it. Floors occasionally do a 90deg
- * "Rubik's layer" turn on independent timers.
- *
- * Look: a cool teal shell around warm cream rooms, lit by a warm key and a cool
- * fill. Each room's lamp follows who is home, so the building glows where
- * people are. Over ~100 s the light drifts from midday to golden hour and back.
- * The camera rests exactly where it always did (the page CSS is measured
- * against that framing) and only sways a few degrees with the pointer. Hover a
- * room to warm it, click to say hi. Everything is decorative.
- *
- * Units are metres.
- */
 import {
   BoxGeometry,
   BufferGeometry,
@@ -72,15 +47,14 @@ import {
 } from './layouts';
 
 const FLOORS = 3;
-const FOCUS = 1; // the floors above AND below this one run off the frame
+const FOCUS = 1;
 const DOOR_W = DOOR_X1 - DOOR_X0;
-const DOOR_OPEN = 1.6; // rad - opens flat against the partition
+const DOOR_OPEN = 1.6;
 const TURN_S = 1.0;
 
 const DEG = Math.PI / 180;
 const hsl = (h: number, s: number, l: number) => new Color().setHSL(h / 360, s / 100, l / 100);
 
-/** Anticipation then overshoot: the "clack" of a cube layer. */
 function easeInOutBack(x: number) {
   const c1 = 1.1;
   const c2 = c1 * 1.525;
@@ -100,9 +74,6 @@ function mulberry32(seed: number) {
   };
 }
 
-/** A cool teal shell around warm cream rooms, with ONE warm accent (coral) and
- *  amber for light. Shell sits at mid lightness, interiors high, so planes and
- *  people separate; the shell stays duller than the page's "Cari Kos" teal. */
 const PALETTE = {
   floor: hsl(36, 48, 90),
   slabEdge: hsl(178, 30, 60),
@@ -132,21 +103,16 @@ const PALETTE = {
   screen: hsl(190, 70, 84),
   tv: hsl(200, 25, 45),
   coreLight: hsl(45, 90, 86),
-  // people: coral / amber / deep teal bodies, peach heads, dark teal packs
   bodies: [hsl(14, 82, 62), hsl(38, 90, 60), hsl(188, 52, 38)],
   head: hsl(28, 62, 80),
   pack: hsl(190, 40, 30),
 };
 
-// Light states. Day is cool and high; dusk is a warm golden hour, still high-key
-// (never dark: the stage sits beside the search box).
 const DAY = { sun: hsl(38, 100, 95), sky: hsl(190, 50, 93), gnd: hsl(178, 42, 52), sunI: 2.5, hemiI: 1.05, sunY: 9.5 };
 const DUSK = { sun: hsl(30, 100, 76), sky: hsl(24, 85, 88), gnd: hsl(190, 44, 48), sunI: 2.3, hemiI: 0.9, sunY: 5.5 };
-const CYCLE_S = 100; // one siang -> senja -> siang loop
-const MOOD0 = 0.3; // where the cycle starts (matches the poster)
-const BASE_WARM = 0.4; // every room's resting glow (what the poster shows)
-
-/* ── Resident behaviour ──────────────────────────────────────────────────── */
+const CYCLE_S = 100;
+const MOOD0 = 0.3;
+const BASE_WARM = 0.4;
 
 type Phase = 'away' | 'callDoor' | 'walk' | 'pause' | 'waitDoorOut';
 type After = 'inside' | 'arrived' | 'toDoor' | 'out';
@@ -159,7 +125,7 @@ interface DoorState {
 
 interface Resident {
   g: Group;
-  room: number; // 0..3 within its floor
+  room: number;
   nav: NavMesh;
   door: DoorState;
   phase: Phase;
@@ -172,18 +138,17 @@ interface Resident {
   stops: number;
   heading: number;
   stride: number;
-  hop: number; // 0..1 through a "hi" hop after a click, or -1
-  ri: number; // room index across the building (floor * 4 + quarter)
+  hop: number;
+  ri: number;
 }
 
-/** Per-room light state: the lamp follows who is home, hover and clicks add to it. */
 interface RoomLight {
   lamp: MeshLambertMaterial;
   screen: MeshLambertMaterial;
   wash: MeshBasicMaterial;
   warm: number;
-  hover: number; // 0..1, eased
-  pulse: number; // decays after a click
+  hover: number;
+  pulse: number;
   resident: Resident | null;
 }
 
@@ -192,11 +157,10 @@ interface FloorState {
   residents: Resident[];
   doors: DoorState[];
   turnIn: number;
-  turning: number; // seconds into a turn, or -1
+  turning: number;
   fromY: number;
 }
 
-/** Soft round falloff for the warm wash: fully transparent at its rim. */
 function washTex() {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
@@ -230,18 +194,14 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
   host.appendChild(renderer.domElement);
 
   const scene = new Scene();
-  // Narrow FOV from further away flattens perspective toward an isometric read.
   const camera = new PerspectiveCamera(22, 1, 0.1, 200);
   const rng = mulberry32(Math.floor(Math.random() * 1e9));
 
-  // ── Shared geometry + materials ─────────────────────────────────────────
   const unitBox = new BoxGeometry(1, 1, 1);
   const unitSphere = new SphereGeometry(1, 20, 14);
   const bodyGeo = new CapsuleGeometry(0.17, 0.75, 4, 14);
   const headGeo = new SphereGeometry(0.19, 18, 14);
 
-  // Rounded boxes are cached by size: scaling a rounded box non-uniformly
-  // would stretch its bevels into ovals.
   const roundCache = new Map<string, BufferGeometry>();
   const rbox = (w: number, h: number, d: number, r = 0.04) => {
     const key = `${w}|${h}|${d}|${r}`;
@@ -282,14 +242,12 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
     art: lam(PALETTE.art),
     artInner: PALETTE.artInner.map(lam),
     books: PALETTE.books.map(lam),
-    // people carry a little self-light so they stay the focal points in shade
     bodies: PALETTE.bodies.map((c) => glow(c, 0.16)),
     head: glow(PALETTE.head, 0.22),
     pack: lam(PALETTE.pack),
     tv: glow(PALETTE.tv, 0.2),
     coreLight: glow(PALETTE.coreLight, 0.8),
   };
-  // Lamps and screens are per room (not shared) so each can glow on its own.
   const lights: RoomLight[] = Array.from({ length: FLOORS * 4 }, () => ({
     lamp: glow(PALETTE.lamp, 1),
     screen: glow(PALETTE.screen, 0.4),
@@ -299,7 +257,6 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
     pulse: 0,
     resident: null,
   }));
-  // Box face order: +x, -x, +y (floor), -y (ceiling), +z, -z.
   const slabEdge = lam(PALETTE.slabEdge);
   const slabMats = [slabEdge, slabEdge, lam(PALETTE.floor), lam(PALETTE.ceiling), slabEdge, slabEdge];
 
@@ -319,7 +276,6 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
     parent.add(m);
     return m;
   };
-  /** Plain (unbevelled) wall or slab from the shared unit box. */
   const block = (
     parent: Object3D,
     mat: Material | Material[],
@@ -346,8 +302,6 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
     return m;
   };
 
-  // ── Furniture kit. Each builder works in the item's own frame: back at -z,
-  // floor at y = 0. Sizes match FOOTPRINT in layouts.ts.
   type Builder = (g: Group, v: number) => void;
   const KIT: Record<Item['k'], Builder> = {
     bed: (g, v) => {
@@ -376,18 +330,15 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
       put(g, rbox(0.34, 0.22, 0.015, 0.006), lights[v].screen, -0.1, 0.91, -0.4);
       put(g, rbox(0.13, 0.12, 0.13, 0.025), M.potTones[v % 4], 0.4, 0.84, -0.4);
       if (v % 2) {
-        // Succulent rosette
         ball(g, M.leafTones[v % 4], 0.1, 0.07, 0.1, 0.4, 0.95, -0.4);
         ball(g, M.leafTones[(v + 2) % 4], 0.06, 0.05, 0.06, 0.43, 1.0, -0.37);
       } else {
-        // Upright sprig
         for (let i = 0; i < 3; i++) {
           const b = put(spoke(g, 0.4 + i * 2.1), rbox(0.045, 0.17, 0.025, 0.01), M.leafTones[(v + i) % 4], 0.4, 0.98, -0.4, true);
           b.position.z = -0.4;
           b.rotation.x = -0.12;
         }
       }
-      // Chair faces the desk; seat height and back vary a touch per room.
       put(g, rbox(0.45, 0.07, 0.45, 0.04), M.chair, 0.0, 0.46, 0.25, true);
       put(g, rbox(0.45, 0.42 + (v % 2) * 0.08, 0.06, 0.03), M.chair, 0.0, 0.72, 0.47, true);
       put(g, rbox(0.08, 0.42, 0.08, 0.02), M.woodDark, 0.0, 0.21, 0.25);
@@ -404,9 +355,6 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
         }
       }
     },
-    /* Six species, picked by room, so no two rooms share a plant. Each
-       instance also gets its own leaf/pot colourway, a yaw offset and a small
-       size jitter, so the two rooms sharing a species still differ. */
     plant: (g, v) => {
       const leaf = M.leafTones[v % 4];
       const leaf2 = M.leafTones[(v + 2) % 4];
@@ -428,7 +376,6 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
 
       switch (v % 6) {
         case 0: {
-          // Lidah mertua / snake plant: stiff upright blades, uneven heights.
           potTapered();
           for (let i = 0; i < 6; i++) {
             const h = 0.46 + ((i * 5) % 4) * 0.14;
@@ -438,7 +385,6 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
           break;
         }
         case 1: {
-          // Monstera: a few thick stems, each carrying one broad flat leaf.
           potCyl();
           for (let i = 0; i < 3; i++) {
             const sp = spoke(root, i * 2.2);
@@ -451,7 +397,6 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
           break;
         }
         case 2: {
-          // Bushy fern: an irregular cluster, never a stack of equal spheres.
           potRound();
           const blobs: [number, number, number, number][] = [
             [0, 0.56, 0, 0.21],
@@ -465,7 +410,6 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
           break;
         }
         case 3: {
-          // Palm: slim trunk with fronds arching outward and down.
           potTapered();
           const tr = put(root, rbox(0.06, 0.5, 0.06, 0.022), leaf2, 0, 0.62, 0, true);
           tr.rotation.z = 0.05;
@@ -476,7 +420,6 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
           break;
         }
         case 4: {
-          // Cactus: a column with one stub arm each side.
           potCyl();
           put(root, rbox(0.17, 0.62, 0.17, 0.08), leaf, 0, 0.69, 0, true);
           for (const sx of [1, -1]) {
@@ -486,7 +429,6 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
           break;
         }
         default: {
-          // Pothos: a low mound with trailing shoots over the rim.
           potRound();
           ball(root, leaf, 0.2, 0.14, 0.2, 0, 0.44, 0);
           for (let i = 0; i < 4; i++) {
@@ -518,37 +460,25 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
   const washGeo = new PlaneGeometry(1, 1);
   const hitBoxes: Mesh[] = [];
 
-  // ── One room, in its own local frame (see layouts.ts) ──────────────────
   function buildRoom(floor: Group, quarter: number, layout: Layout, v: number): DoorState {
     const room = new Group();
     room.rotation.y = quarter * (Math.PI / 2);
     floor.add(room);
     const wall = M.wallTints[v % 4];
 
-    /* Walls BUTT against each other - they never overlap. Overlapping boxes
-       leave coplanar faces that z-fight into a flickering dotted strip. Each
-       core corner is owned by exactly one room's corridor wall (its left
-       end); the next room's partition starts where that wall stops. */
-
-    // Partition to the next room, from the corridor wall's face to the outer
-    // edge; its cut end shows the wall's thickness, which reads as a section.
     const pz0 = CORE + WALL_T / 2;
     block(room, M.partition, WALL_T, CLEAR, HALF - pz0, CORE, CLEAR / 2, (pz0 + HALF) / 2);
 
-    // Corridor wall: left jamb (owning this room's left core corner) + header.
-    // The door's hinge side meets the next room's corner piece directly.
     const leftX0 = -CORE - WALL_T / 2;
     block(room, wall, DOOR_X0 - leftX0, CLEAR, WALL_T, (leftX0 + DOOR_X0) / 2, CLEAR / 2, CORE);
     block(room, wall, DOOR_W, CLEAR - DOOR_H, WALL_T, (DOOR_X0 + DOOR_X1) / 2, (DOOR_H + CLEAR) / 2, CORE);
 
-    // Door on a hinge pivot so rotation.y swings it into the room.
     const pivot = new Group();
     pivot.position.set(DOOR_X1, 0, CORE);
     room.add(pivot);
     put(pivot, rbox(DOOR_W - 0.03, DOOR_H - 0.015, 0.06, 0.02), M.door, -DOOR_W / 2, DOOR_H / 2, 0, true);
     put(pivot, rbox(0.04, 0.04, 0.11, 0.015), M.handle, -DOOR_W + 0.09, DOOR_H * 0.48, 0);
 
-    // Rug, art, then the layout's furniture.
     put(room, rbox(1.4, 0.02, 1.0, 0.01), M.rugs[(v + 1) % 4], layout.rug[0], 0.01, layout.rug[1]);
     put(room, rbox(0.7, 0.5, 0.04, 0.015), M.art, layout.art, 1.95, BACK_FACE + 0.02);
     put(room, rbox(0.6, 0.4, 0.02, 0.008), M.artInner[v % 4], layout.art, 1.95, BACK_FACE + 0.045);
@@ -559,9 +489,6 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
       room.add(g);
       KIT[item.k](g, v);
     }
-    // Lamplight pooled on the back wall (a plane ON the wall, so it can never
-    // spill past the room's cut faces onto the page) + an invisible volume for
-    // hover/click.
     const wash = new Mesh(washGeo, lights[v].wash);
     wash.scale.set(3.3, 2.5, 1);
     wash.position.set((-HALF + PART_FACE) / 2, CLEAR * 0.52, BACK_FACE + 0.015);
@@ -576,7 +503,6 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
     return { pivot, value: 0, target: 0 };
   }
 
-  // ── Floors, rooms, residents ────────────────────────────────────────────
   const floors: FloorState[] = [];
   const toFloor = (room: number, x: number, z: number): [number, number] => {
     const a = room * (Math.PI / 2);
@@ -601,7 +527,7 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
       const rg = new Group();
       put(rg, bodyGeo, M.bodies[(ri + i) % 3], 0, 0.565, 0, true);
       put(rg, headGeo, M.head, 0, 1.3, 0, true);
-      put(rg, rbox(0.26, 0.36, 0.13, 0.05), M.pack, 0, 0.78, -0.2, true); // a student's backpack
+      put(rg, rbox(0.26, 0.36, 0.13, 0.05), M.pack, 0, 0.78, -0.2, true);
       rg.visible = false;
       g.add(rg);
 
@@ -613,8 +539,8 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
         door,
         phase: 'away',
         after: 'out',
-        t: rng() * 9, // random start: nobody begins in step
-        speed: 0.55 + rng() * 0.45, // each resident walks at their own pace
+        t: rng() * 9,
+        speed: 0.55 + rng() * 0.45,
         path: [],
         pos: [CORRIDOR[0], CORRIDOR[1]],
         node: 0,
@@ -625,7 +551,6 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
         ri,
       };
       lights[ri].resident = r;
-      // Some residents are already home when the scene appears.
       if ((ri === HERO_ROOM || rng() < 0.45) && nav.wander.length) {
         r.node = nav.wander[Math.floor(rng() * nav.wander.length)];
         r.pos = [...nav.pts[r.node]] as [number, number];
@@ -641,12 +566,8 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
   }
   block(scene, slabMats, HALF * 2, SLAB_T, HALF * 2, 0, FLOORS * FLOOR_H - SLAB_T / 2, 0);
 
-  // ── Camera: isometric-like - raised and looking down at 10deg so the room
-  // floors read, aimed at the centre of the front room. This rest pose is what
-  // the page CSS and the poster are measured against; the pointer and a slow
-  // idle drift only sway it a few degrees around the same target.
   const target = { x: -(HALF - CORE) / 2, y: FOCUS * FLOOR_H + 1.3, z: (HALF + CORE) / 2 };
-  const DIST = 22; // between the tight crop and the full pull-back
+  const DIST = 22;
   const AZ = -45 * DEG;
   const EL = 10 * DEG;
   const aim = (az: number, el: number) => {
@@ -659,9 +580,6 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
   };
   aim(AZ, EL);
 
-  // ── Light: a warm key from the open corner (the only shadow caster), a cool
-  // sky/ground fill and a cool front fill, so lit faces run warm and shaded ones
-  // run teal. The cycle in the loop eases these between DAY and DUSK.
   const hemi = new HemisphereLight(DAY.sky, DAY.gnd, DAY.hemiI);
   scene.add(hemi);
   const coolFill = new DirectionalLight(hsl(186, 60, 78), 0.5);
@@ -675,7 +593,7 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.bias = -0.0005;
   sun.shadow.normalBias = 0.05;
-  sun.shadow.intensity = 0.78; // readable, but tinted by the fill, never black
+  sun.shadow.intensity = 0.78;
   const sc = sun.shadow.camera;
   sc.left = -5.5;
   sc.right = 5.5;
@@ -686,8 +604,6 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
   scene.add(sun, sun.target);
 
   const camSway = { x: 0, y: 0 };
-  // The focal room is whichever room of the focus floor currently faces the
-  // camera (floors turn), so the lit, mostly-home room never drifts out of view.
   let hero = HERO_ROOM;
   const resize = () => {
     const w = host.clientWidth || 1;
@@ -717,13 +633,10 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
   };
   mq.addEventListener('change', onMotion);
 
-  // ── Pointer: a few degrees of camera sway, hover warms a room, click says hi.
-  // Decorative only, mouse/pen only for the sway; never intercepts page clicks
-  // (listeners are passive and the hit test is against our own rooms).
   const ray = new Raycaster();
   const ndc = new Vector2();
   const ptr = { x: 0, y: 0, moved: false, seen: false };
-  const sway = { x: 0, y: 0 }; // smoothed -1..1
+  const sway = { x: 0, y: 0 };
   let hovered = -1;
   const pick = (cx: number, cy: number) => {
     const r = host.getBoundingClientRect();
@@ -751,14 +664,13 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
     l.pulse = 1;
     const r = l.resident;
     if (!r) return;
-    if (r.phase === 'away') r.t = 0; // knock: the resident comes home
+    if (r.phase === 'away') r.t = 0;
     else if (r.phase === 'pause' && r.hop < 0) r.hop = 0;
   };
   window.addEventListener('pointermove', onMove, { passive: true });
   document.documentElement.addEventListener('pointerleave', onLeave, { passive: true });
   host.addEventListener('click', onClick);
 
-  // ── Behaviour ───────────────────────────────────────────────────────────
   const lerpAngle = (a: number, b: number, k: number) => {
     let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
     if (d < -Math.PI) d += Math.PI * 2;
@@ -768,7 +680,6 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
   const place = (r: Resident) => {
     const [fx, fz] = toFloor(r.room, r.pos[0], r.pos[1]);
     const bob = r.phase === 'walk' ? Math.abs(Math.sin(r.stride * 5.2)) * 0.035 : 0;
-    // "Hi" hop: quick rise, soft landing.
     const hop = r.hop >= 0 ? Math.sin(Math.PI * r.hop) * 0.34 : 0;
     r.g.position.set(fx, bob + hop, fz);
     r.g.rotation.y = r.heading + r.room * (Math.PI / 2);
@@ -785,7 +696,6 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
     for (let tries = 0; tries < 8; tries++) {
       const n = w[Math.floor(rng() * w.length)];
       const p = r.nav.pts[n];
-      // Prefer somewhere a little way off, so stops read as deliberate moves.
       if (n !== r.node && Math.hypot(p[0] - r.pos[0], p[1] - r.pos[1]) > 0.9) return n;
     }
     return w[Math.floor(rng() * w.length)];
@@ -804,7 +714,6 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
         }
         break;
       case 'callDoor':
-        // Wait in the corridor until the door is actually open.
         if (r.door.value > 0.9) walkTo(r, [ENTRY], 'inside');
         break;
       case 'waitDoorOut':
@@ -832,7 +741,6 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
           const dz = tz - r.pos[1];
           const d = Math.hypot(dx, dz);
           if (d > 1e-4) r.heading = lerpAngle(r.heading, Math.atan2(dx, dz), Math.min(1, dt * 10));
-          // The door starts opening as the resident approaches it to leave.
           if (r.after === 'toDoor' && Math.hypot(ENTRY[0] - r.pos[0], ENTRY[1] - r.pos[1]) < 1.1) r.door.target = 1;
           if (d <= budget) {
             r.pos = [tx, tz];
@@ -855,7 +763,6 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
               break;
             case 'arrived':
               r.phase = 'pause';
-              // Mostly short looks around; sometimes settle for a while.
               r.t = rng() < 0.25 ? 4 + rng() * 5 : 0.6 + rng() * 2.8;
               if (rng() < 0.5) r.heading += (rng() - 0.5) * Math.PI;
               break;
@@ -867,7 +774,7 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
               r.door.target = 0;
               r.g.visible = false;
               r.phase = 'away';
-              r.t = r.ri === hero ? 0.8 + rng() * 2 : 2 + rng() * 11; // long, uneven absences (short for the focal room)
+              r.t = r.ri === hero ? 0.8 + rng() * 2 : 2 + rng() * 11;
               break;
           }
         }
@@ -887,7 +794,7 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
         f.turning = -1;
         f.turnIn = 14 + rng() * 14;
       }
-      return; // residents and doors hold still mid-turn
+      return;
     }
     f.turnIn -= dt;
     if (f.turnIn <= 0) {
@@ -906,7 +813,7 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
   for (const f of floors) for (const r of f.residents) place(r);
 
   const timer = new Timer();
-  let clock = 0; // simulated seconds (dt is clamped, so this never jumps)
+  let clock = 0;
   const mixIn = new Color();
   const warmCol = new Color();
   let raf = 0;
@@ -921,23 +828,18 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
     clock += dt;
     for (const f of floors) stepFloor(f, dt);
 
-    // Hover (only re-tested when the pointer moved).
     if (ptr.moved) {
       ptr.moved = false;
       hovered = ptr.seen ? pick(ptr.x, ptr.y) : -1;
       host.style.cursor = hovered >= 0 ? 'pointer' : '';
       const hr = host.getBoundingClientRect();
       const half = Math.max(1, window.innerWidth / 2);
-      // No sway while the pointer is over the copy column (left of the stage):
-      // the building must not move while someone reads or types.
       const t = Math.max(0, Math.min(1, (ptr.x - (hr.left - 160)) / 160));
       const gain = ptr.seen ? t * t * (3 - 2 * t) : 0;
       sway.x = Math.max(-1, Math.min(1, (ptr.x - (hr.left + hr.width / 2)) / half)) * gain;
       sway.y = Math.max(-1, Math.min(1, (ptr.y - (hr.top + hr.height / 2)) / (window.innerHeight / 2))) * gain;
     }
 
-    // Camera: eased pointer sway + a slow idle drift (both zero at t = 0, so the
-    // first frame equals the poster).
     const ease = 1 - Math.exp(-dt * 3);
     camSway.x += (sway.x - camSway.x) * ease;
     camSway.y += (sway.y - camSway.y) * ease;
@@ -953,7 +855,6 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
       if (hr0 && hr0.phase === 'away') hr0.t = Math.min(hr0.t, 1.2);
     }
 
-    // Light cycle: midday -> golden hour -> midday, eased.
     const mood = MOOD0 + (1 - MOOD0) * (0.5 - 0.5 * Math.cos((clock / CYCLE_S) * Math.PI * 2));
     sun.color.copy(DAY.sun).lerp(DUSK.sun, mood);
     sun.intensity = DAY.sunI + (DUSK.sunI - DAY.sunI) * mood;
@@ -962,8 +863,6 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
     hemi.groundColor.copy(DAY.gnd).lerp(DUSK.gnd, mood);
     hemi.intensity = DAY.hemiI + (DUSK.hemiI - DAY.hemiI) * mood;
 
-    // Room lights: lamps follow who is home; hover and clicks warm a room;
-    // lamps come on one by one after the first frame (light-only intro).
     const lk = 1 - Math.exp(-dt * 3);
     lights.forEach((l, i) => {
       const r = l.resident;
@@ -997,9 +896,7 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
   return () => {
     if (stopped) return;
     stopped = true;
-    // 1. stop rendering first
     cancelAnimationFrame(raf);
-    // 2. observers + listeners
     ro.disconnect();
     io.disconnect();
     document.removeEventListener('visibilitychange', onVis);
@@ -1008,7 +905,6 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
     document.documentElement.removeEventListener('pointerleave', onLeave);
     host.removeEventListener('click', onClick);
     host.style.cursor = '';
-    // 3. dispose geometries + materials (Sets: both are shared)
     const geos = new Set<{ dispose(): void }>();
     const mats = new Set<Material>();
     scene.traverse((o) => {
@@ -1025,10 +921,8 @@ export function start(host: HTMLElement, onFirstFrame?: () => void): () => void 
       l.wash.dispose();
     });
     scene.clear();
-    // 4. + 5. free the renderer (incl. shadow map), then release the GPU context
     renderer.dispose();
     renderer.forceContextLoss();
-    // 6. detach
     renderer.domElement.remove();
   };
 }

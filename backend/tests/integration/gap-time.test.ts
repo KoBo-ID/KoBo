@@ -4,7 +4,6 @@ import { advanceAllWaitlists } from '../../src/waitlist.ts'
 import { approveApplication, caller, callerFor, newStudent, prisma, vacantRoom } from '../helpers.ts'
 import { err, joinQueue, makeKos, occupy } from './gap-helpers.ts'
 
-// Only Date is faked: faking timers would hang pg. The procedures read the clock through `new Date()`.
 const at = (iso: string) => vi.setSystemTime(new Date(iso))
 
 beforeEach(async () => {
@@ -14,7 +13,6 @@ beforeEach(async () => {
 })
 afterEach(() => vi.useRealTimers())
 
-/** A fresh room (own kos, nothing else on it) so every application in a test is independent. */
 async function freshRoom() {
   const k = await makeKos([{ n: 'T1', type: 'Standar' }])
   return { ...k, roomId: k.room('T1').id }
@@ -29,12 +27,12 @@ describe('[G-021][R-020] application.create startDate around WIB midnight', () =
       return err(callerFor(s.id).application.create({ roomId: r.roomId, startDate, durationMonths: 3 }))
     }
 
-    at('2026-11-10T16:59:59.000Z') // 23:59:59 WIB on 10 Nov
+    at('2026-11-10T16:59:59.000Z')
     expect(await apply('2026-11-10')).toBeNull()
     const yesterday = await apply('2026-11-09')
     expect([yesterday?.code, yesterday?.message]).toEqual(['BAD_REQUEST', msg])
 
-    at('2026-11-10T17:00:00.000Z') // 00:00:00 WIB on 11 Nov
+    at('2026-11-10T17:00:00.000Z')
     const stale = await apply('2026-11-10')
     expect([stale?.code, stale?.message]).toEqual(['BAD_REQUEST', msg])
     expect(await apply('2026-11-11')).toBeNull()
@@ -49,11 +47,11 @@ describe('[G-022][R-051] visit.create is strictly after today in WIB', () => {
       return err(callerFor(s.id).visit.create({ kosId: k.kos.id, date, timeSlot: 'PAGI' }))
     }
 
-    at('2026-11-10T16:59:59.000Z') // still 10 Nov in WIB
+    at('2026-11-10T16:59:59.000Z')
     expect(await book('2026-11-10')).not.toBeNull()
     expect(await book('2026-11-11')).toBeNull()
 
-    at('2026-11-10T17:00:00.000Z') // 11 Nov in WIB
+    at('2026-11-10T17:00:00.000Z')
     const today = await book('2026-11-11')
     expect([today?.code, today?.message]).toEqual(['BAD_REQUEST', 'Tanggal survey harus setelah hari ini.'])
     expect(await book('2026-11-12')).toBeNull()
@@ -77,7 +75,6 @@ describe('[G-023][R-016][R-033] the 24-hour hold, to the millisecond', () => {
       return detail.rooms.find((r) => r.roomNumber === 'H1')!.status
     }
     expect(await statusAt(86_400_000 - 1000)).toBe('booking')
-    // A-015: the hold is expired at exactly approval + 24 h.
     expect(await statusAt(86_400_000)).toBe('vacant')
     expect(await statusAt(86_400_000 + 1)).toBe('vacant')
   })
@@ -128,7 +125,6 @@ describe('[G-026][R-062][R-064] the 24-hour waitlist offer, to the millisecond',
     const k = await makeKos([{ n: 'S1', type: 'Standar' }])
     const tenancyId = await occupy(k.room('S1').id)
     const first = await joinQueue(k.kos.id)
-    // The fake clock does not tick: without this both entries share one createdAt and the FIFO tie-break is a random id.
     vi.setSystemTime(new Date(Date.now() + 1000))
     const second = await joinQueue(k.kos.id)
     at(T.toISOString())
@@ -138,7 +134,6 @@ describe('[G-026][R-062][R-064] the 24-hour waitlist offer, to the millisecond',
     expect(entry.status).toBe('OFFERED')
     expect(entry.offerExpiresAt!.getTime()).toBe(T.getTime() + 86_400_000)
 
-    // a stranger cannot take the room while the offer is live, even at the deadline itself
     vi.setSystemTime(new Date(T.getTime() + 86_400_000))
     const stranger = await newStudent()
     const live = await err(callerFor(stranger.id).application.create({ roomId: k.room('S1').id, startDate: '2026-11-13', durationMonths: 3 }))

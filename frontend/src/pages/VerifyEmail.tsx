@@ -9,7 +9,6 @@ import { useAppStore } from '../store/AppContext';
 import { safeNext } from '../lib/safeNext';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 
-/** /verifikasi-email?email=...: the 6-digit code step. Without an email there is nothing to verify, so it points to sign-in. */
 export const VerifyEmail: React.FC = () => {
   useDocumentTitle('Verifikasi email');
   const [params] = useSearchParams();

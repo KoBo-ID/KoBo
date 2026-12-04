@@ -17,10 +17,10 @@ describe('queuePosition', () => {
   const queue = [e('a', 'Deluxe', 1), e('b', 'Standar', 2), e('c', null, 3), e('d', 'Deluxe', 4), e('e', 'Standar', 5)]
   it('counts only earlier competing entries', () => {
     expect(queuePosition(queue[0], queue)).toBe(1)
-    expect(queuePosition(queue[1], queue)).toBe(1) // a is Deluxe, no competition
-    expect(queuePosition(queue[2], queue)).toBe(3) // any type: behind a and b
-    expect(queuePosition(queue[3], queue)).toBe(3) // behind a and c
-    expect(queuePosition(queue[4], queue)).toBe(3) // behind b and c
+    expect(queuePosition(queue[1], queue)).toBe(1)
+    expect(queuePosition(queue[2], queue)).toBe(3)
+    expect(queuePosition(queue[3], queue)).toBe(3)
+    expect(queuePosition(queue[4], queue)).toBe(3)
   })
   it('breaks ties on id', () => {
     const tied = [e('y', null, 1), e('x', null, 1)]

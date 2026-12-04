@@ -1,7 +1,5 @@
 import { test, expect, type Page } from './fixtures'
 
-// Counts how many listing cards React re-rendered. The DevTools hook receives every commit; a fiber whose props carry a
-// `kos` object, that has been rendered before (alternate) and has the PerformedWork flag (1) set did real work in that commit.
 const COUNT_CARD_RENDERS = `
   window.__cardRenders = 0;
   window.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
@@ -38,7 +36,6 @@ test('hovering a card re-renders only that card, not the whole list', async ({ p
   await cards.nth(1).hover()
   await page.waitForTimeout(200)
   const used = (await cardRenders(page)) - before
-  // Hover card 0 (1 render), leave it and hover card 1 (2 renders) is the most that is needed.
   expect(used, `card renders for two hovers over ${await cards.count()} cards`).toBeLessThanOrEqual(4)
 })
 
@@ -51,7 +48,6 @@ test('typing in the search box does not re-render the card list per keystroke', 
   await page.waitForTimeout(500)
   const used = (await cardRenders(page)) - before
   expect(used, `card renders while typing 11 keys over ${total} cards`).toBeLessThan(total)
-  // Typing still works: the value is there and Enter searches it.
   await expect(page.getByPlaceholder('Cari area atau lokasi…')).toHaveValue('kemanggisan')
   await page.getByPlaceholder('Cari area atau lokasi…').press('Enter')
   await expect(page).toHaveURL(/loc=loc-kemanggisan|q=kemanggisan/)
@@ -84,7 +80,6 @@ test('Back from a kos restores the search scroll position, also when the list is
   expect(y0).toBeGreaterThan(400)
   await link.click()
   await expect(page).toHaveURL(/\/kos\//)
-  // A reload on the detail page empties the query cache, so the list renders only after its data loads (the real bug).
   await page.reload()
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   await page.goBack()

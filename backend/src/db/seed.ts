@@ -6,16 +6,6 @@ import { DEMO_EMAILS, DEMO_TEMAN_CONNECTION_ID } from '../demo.ts'
 import type { PrismaClient } from './client.ts'
 import rawData from './seedData.json' with { type: 'json' }
 
-/*
- * Deterministic seed. Source: snapshot of frontend/src/data (a one-off snapshot of the old frontend mock data).
- *
- * The mock card numbers (reviewCount, totalRooms, availableRooms, rating) disagree with the mock rows
- * (e.g. kos-4 says 15 rooms but lists 2). Aggregates are computed on read now, so this seed generates
- * filler rooms, ENDED tenancies and reviews until the computed numbers match the mock card numbers.
- * Randomness comes from a fixed-seed PRNG; the only external input is `now` (dates are relative to it
- * so the demo never shows every room overdue).
- */
-
 interface MockRoom {
   id: string
   roomNumber: string
@@ -79,10 +69,6 @@ type SeedInput = {
   reviews: MockReview[]
 }
 
-/**
- * The bundled mock snapshot, or the file named by KOBO_SEED_FILE (a proposed seed in the same shape, e.g. one produced by the data job).
- * Off by default on purpose: tests and CI always use the bundled file. Read on every call so a test can switch it.
- */
 function seedInput(): SeedInput {
   const file = process.env.KOBO_SEED_FILE
   return (file ? JSON.parse(readFileSync(file, 'utf8')) : rawData) as unknown as SeedInput
@@ -109,7 +95,6 @@ const EMAIL_DOMAINS: Record<string, string[]> = {
   'unej-jember': ['mail.unej.ac.id'],
 }
 
-/** Curated student mail domains (research D). Only domains confirmed as student mail with an MX record; ui, untirta and unej stay empty. */
 const STUDENT_EMAIL_DOMAINS: Record<string, string[]> = {
   'binus-syahdan': ['binus.ac.id'],
   'binus-anggrek': ['binus.ac.id'],
@@ -128,19 +113,16 @@ const STUDENT_EMAIL_DOMAINS: Record<string, string[]> = {
   'uksw-salatiga': ['student.uksw.edu'],
 }
 
-/** Kampus Mitra is per institution: every campus whose parentId is listed here (any BINUS branch) gets the kos discount. */
 export const AFFILIATED_CAMPUSES = [
   { campusId: 'binus', label: 'BINUS University' },
 ]
 
-/** Branch campuses that belong to an institution on the Kampus Mitra list (parentId). */
 const CAMPUS_PARENT: Record<string, string> = {
   'binus-syahdan': 'binus',
   'binus-anggrek': 'binus',
   'binus-kijang': 'binus',
 }
 
-/** Microsoft Entra tenant ids of campuses with a confirmed tenant. */
 const BINUS_TENANT = '3485b963-82ba-4a6f-810f-b5cc226ff898'
 const ENTRA_TENANT_IDS: Record<string, string[]> = {
   'binus-syahdan': [BINUS_TENANT],
@@ -151,7 +133,6 @@ const ENTRA_TENANT_IDS: Record<string, string[]> = {
   'its-sukolilo': ['1d5169ac-c7cb-4275-9764-bf8c9c364a4c'],
 }
 
-/** Institution-level Campus rows used for student verification (not physical kos-proximity locations). */
 const INSTITUTION_CAMPUSES = [
   {
     id: 'binus',
@@ -187,7 +168,6 @@ const COMMENTS = [
   'Pernah ada gangguan Wi-Fi sebentar, tapi segera diperbaiki. Secara umum puas.',
 ]
 
-/** mulberry32: tiny, fast, deterministic. */
 function makeRng(seed: number) {
   let a = seed >>> 0
   const next = () => {
@@ -226,7 +206,6 @@ interface OwnerDocumentSeed {
   reason?: string | null
 }
 
-/** Everything the seed inserts, as plain rows. resetDemo() takes a slice of this instead of truncating. */
 export interface SeedRows {
   users: { id: string; isDemo?: boolean; [k: string]: unknown }[]
   campuses: object[]
@@ -241,7 +220,6 @@ export interface SeedRows {
   invoices: { id: string; tenancyId: string; [k: string]: unknown }[]
   payments: { id: string; invoiceId: string; [k: string]: unknown }[]
   reviews: { id: string; tenancyId: string; [k: string]: unknown }[]
-  /** Teman Sekamar: verified seeded students with profiles, plus the demo student's request, connection and chat. */
   matchingProfiles: { id: string; userId: string; [k: string]: unknown }[]
   partnerRequests: { id: string; fromUserId: string; toUserId: string; [k: string]: unknown }[]
   partnerConnections: { id: string; userAId: string; userBId: string; [k: string]: unknown }[]
@@ -274,7 +252,6 @@ interface MatchSeedPerson {
 }
 const L = (sleep: string, tidiness: string, smoking: string, guests: string, noise: string, social: string, study: string, ac: string, expenses: string): Lifestyle => ({ sleep, tidiness, smoking, guests, noise, social, study, ac, expenses })
 
-/** The demo student's own matching profile (Dimas, BINUS Syahdan). */
 const DEMO_MATCH: MatchSeedPerson = {
   key: 'demo',
   name: 'Dimas',
@@ -297,7 +274,6 @@ const MATCH_PEOPLE: MatchSeedPerson[] = [
   { key: 'putri', name: 'Putri Ayu', gender: 'PEREMPUAN', birthYear: 2003, campusId: 'binus-anggrek', budget: [1_000_000, 1_700_000], moveIn: '2027-02-10', intro: 'Dari Medan, semester 5 Manajemen. Ramah dan gampang cocok.', life: L('NORMAL', 'CUKUP', 'TIDAK_MAU_PEROKOK', 'SERING', 'SEDANG', 'EKSTROVERT', 'DI_LUAR', 'MALAM_SAJA', 'SEBAGIAN') },
 ]
 
-/** Two dedicated demo student accounts (Nadia & Clara, BINUS) paired to demonstrate the full "Cari Kos Bersama" / rent-with-teman flow. */
 const DEMO_TEMAN_PAIR: MatchSeedPerson[] = [
   {
     key: 'demo-teman-a',
@@ -323,7 +299,6 @@ const DEMO_TEMAN_PAIR: MatchSeedPerson[] = [
   },
 ]
 
-/** Builds the matching rows and pushes the extra verified students onto `users`. Deterministic for a given `now`. */
 function buildMatchingSeed(
   now: Date,
   baseCreated: Date,
@@ -337,7 +312,6 @@ function buildMatchingSeed(
   const DEMO_KEYS = new Set(['demo', 'demo-teman-a', 'demo-teman-b'])
   const uid = (p: MatchSeedPerson) =>
     p.key === 'demo' ? 'user-demo-student' : p.key === 'demo-teman-a' ? 'user-demo-teman-a' : p.key === 'demo-teman-b' ? 'user-demo-teman-b' : `user-match-${p.key}`
-  // Keep DEMO_MATCH and non-demo MATCH_PEOPLE first, followed by the two Teman Sekamar demo accounts.
   const profiles = [DEMO_MATCH, ...MATCH_PEOPLE, ...DEMO_TEMAN_PAIR].map((p) => {
     const userId = uid(p)
     if (!DEMO_KEYS.has(p.key)) {
@@ -383,8 +357,6 @@ function buildMatchingSeed(
   const demoId = 'user-demo-student'
   const temanAId = 'user-demo-teman-a'
   const temanBId = 'user-demo-teman-b'
-  // One request waiting for the demo student (from Bayu), one accepted request that became a live connection (Fajar),
-  // plus one accepted request pairing the two "rent with teman" demo accounts (Nadia & Clara).
   const partnerRequests = [
     { id: 'match-req-pending', fromUserId: 'user-match-bayu', toUserId: demoId, message: 'Halo Dimas, kita sama-sama di Syahdan dan budget mirip. Mau coba cocokkan?', status: 'PENDING', createdAt: ago(1 * DAYS), expiresAt: new Date(now.getTime() + 13 * DAYS) },
     { id: 'match-req-accepted', fromUserId: demoId, toUserId: 'user-match-fajar', message: 'Halo Fajar, saya juga cari kamar tenang untuk semester depan.', status: 'ACCEPTED', createdAt: ago(5 * DAYS), expiresAt: new Date(now.getTime() + 9 * DAYS), decidedAt: ago(4 * DAYS) },
@@ -413,7 +385,6 @@ function buildMatchingSeed(
     ...chat.map(([senderId, body, agoMs], i) => ({ id: `match-msg-${i + 1}`, connectionId: 'match-conn-1', senderId, body, createdAt: ago(agoMs) })),
     ...temanChat.map(([senderId, body, agoMs], i) => ({ id: `match-msg-teman-${i + 1}`, connectionId: DEMO_TEMAN_CONNECTION_ID, senderId, body, createdAt: ago(agoMs) })),
   ]
-  // The demo student has read everything except Fajar's last message. lastDigestAt is set so the worker does not mail demo addresses.
   const connectionReadStates = [
     { connectionId: 'match-conn-1', userId: demoId, lastReadAt: ago(2 * DAYS + 3_600_000), lastDigestAt: now },
     { connectionId: 'match-conn-1', userId: 'user-match-fajar', lastReadAt: now },
@@ -431,7 +402,6 @@ export function buildSeed(now: Date): SeedRows {
   const today = todayWIB(now)
   const rng = makeRng(20261001)
 
-  // ---- campuses
   const campuses = [
     ...INSTITUTION_CAMPUSES,
     ...data.campuses.map((c) => ({
@@ -448,7 +418,6 @@ export function buildSeed(now: Date): SeedRows {
     })),
   ]
 
-  // ---- users
   type UserRow = {
     id: string
     name: string
@@ -471,7 +440,7 @@ export function buildSeed(now: Date): SeedRows {
   const owners = new Map<string, MockKos['owner']>()
   for (const k of data.kos) owners.set(k.owner.id, k.owner)
   const ownerProfiles: SeedRows['ownerProfiles'] = [...owners.values()].map((o, i) => {
-    const demo = i === 0 // owner of the first kos is the demo owner
+    const demo = i === 0
     users.push({
       id: `user-${o.id}`,
       name: o.name,
@@ -494,8 +463,6 @@ export function buildSeed(now: Date): SeedRows {
     }
   })
 
-  // Two owners still in the document workflow, for the admin review queue and the owner status UI. They have no kos, and
-  // their OwnerDocument keys are fake: no file exists in storage behind them.
   const ownerDocuments: OwnerDocumentSeed[] = []
   const pendingOwners = [
     { id: 'owner-sample-menunggu', name: 'Hendra Kusuma', status: 'MENUNGGU', docStatus: 'PENDING', reason: null },
@@ -538,7 +505,6 @@ export function buildSeed(now: Date): SeedRows {
       campusEmail: 'dimas.pratama@binus.ac.id',
       campusEmailVerifiedAt: baseCreated,
       campusVerifiedVia: 'EMAIL',
-      // From the real "now", not baseCreated: the seed dates are fixed in the past and the demo student must stay verified.
       campusVerifiedUntil: new Date(now.getTime() + 365 * 86_400_000),
       verifiedCampusId: 'binus',
       isDemo: true,
@@ -574,7 +540,6 @@ export function buildSeed(now: Date): SeedRows {
     },
   )
 
-  // Verified, but at a campus that is NOT on the Kampus Mitra list: sees the discount as "tidak berlaku".
   const nonAffiliatedCampus = data.campuses.find((c) => c.id === 'ui-depok') ?? data.campuses.find((c) => !AFFILIATED_CAMPUSES.some((a) => a.campusId === c.id))
   if (nonAffiliatedCampus) {
     users.push({
@@ -599,7 +564,6 @@ export function buildSeed(now: Date): SeedRows {
     users.push(u)
   }
 
-  // ---- kos-level rows
   const kosRows: object[] = []
   const imageRows: object[] = []
   const ruleRows: object[] = []
@@ -622,7 +586,7 @@ export function buildSeed(now: Date): SeedRows {
   const invoiceRows: object[] = []
   const paymentRows: object[] = []
   const reviewRows: object[] = []
-  let seq = 0 // stable id suffix for generated rows
+  let seq = 0
 
   const addActiveTenancy = (room: RoomRow, userId: string, status: 'paid' | 'due' | 'overdue', overdueDays: number, kosFee: number) => {
     const durationMonths = 6
@@ -740,7 +704,6 @@ export function buildSeed(now: Date): SeedRows {
     )
     k.pois.forEach((p) => poiRows.push({ id: `${k.id}-${p.id}`, kosId: k.id, category: p.category, name: p.name, distanceMeters: p.distanceMeters, walkMinutes: p.walkMinutes, description: p.description }))
 
-    // rooms from mock rows
     const kosRooms: RoomRow[] = []
     for (const r of k.rooms) {
       const row: RoomRow = { id: r.id, kosId: k.id, roomNumber: r.roomNumber, floor: r.floor, type: r.roomType, size: r.size, bedType: r.bedType, priceMonthly: r.priceMonthly, occupancy: 'VACANT' }
@@ -761,7 +724,6 @@ export function buildSeed(now: Date): SeedRows {
       else addActiveTenancy(row, tenantId, r.status, r.daysOverdue ?? 3, fee)
     }
 
-    // filler rooms up to totalRooms; enough vacant ones to reach availableRooms
     const vacantNow = kosRooms.filter((r) => r.occupancy === 'VACANT').length
     const fillerCount = Math.max(0, k.totalRooms - kosRooms.length)
     let fillerVacant = Math.max(0, Math.min(fillerCount, k.availableRooms - vacantNow))
@@ -786,8 +748,6 @@ export function buildSeed(now: Date): SeedRows {
       student.campus ??= kosCampus
       addActiveTenancy(row, student.id, 'paid', 0, fee)
     }
-    // Shareable rooms near the BINUS campuses, so "Cari kos bersama" has results in the demo: the first vacant rooms fit 2-3 people,
-    // two of the three with a per-person price (the other is priced per room only).
     if (k.campusProximity.campusId.startsWith('binus-')) {
       kosRooms
         .filter((r) => r.occupancy === 'VACANT')
@@ -799,7 +759,6 @@ export function buildSeed(now: Date): SeedRows {
     }
     roomRows.push(...kosRooms)
 
-    // ENDED tenancies + reviews so computed count/avg ~ mock card numbers
     const realReviews = data.reviews.filter((r) => r.kosId === k.id)
     const fillerReviews = Math.max(0, k.reviewCount - realReviews.length)
     const targetSum = Math.round(k.rating * k.reviewCount)
@@ -848,8 +807,6 @@ export function buildSeed(now: Date): SeedRows {
     })
   })
 
-  // ---- Teman Sekamar demo data: verified students at the BINUS campuses; the demo student gets a profile, one pending
-  // request and one live connection with a short chat (both counterparts are seeded students, never the demo).
   const matching = buildMatchingSeed(
     now,
     baseCreated,
@@ -878,7 +835,6 @@ export function buildSeed(now: Date): SeedRows {
 
 export async function seed(prisma: PrismaClient, opts: { now?: Date } = {}): Promise<void> {
   const d = buildSeed(opts.now ?? new Date())
-  // Tenancies/Invoices/Payments reference users and rooms: insert parents first.
   await prisma.$transaction([
     prisma.user.createMany({ data: d.users as never }),
     prisma.campus.createMany({ data: d.campuses as never, skipDuplicates: true }),
@@ -903,8 +859,6 @@ export async function seed(prisma: PrismaClient, opts: { now?: Date } = {}): Pro
   ])
 }
 
-/** TRUNCATE every app table (identity restarted) and reseed. Backs both tests and the demo reset. */
-/** The first seeded kos shows what a fully filled building looks like: notes, a paid service and a parking fee. */
 function richFacilities(priv: string[], shared: string[]): FacilityItem[] {
   const notes: [RegExp, Partial<FacilityItem>][] = [
     [/wi-?fi/i, { note: 'Fiber, stabil untuk kuliah daring' }],
@@ -915,12 +869,6 @@ function richFacilities(priv: string[], shared: string[]): FacilityItem[] {
   return itemsFromArrays(priv, shared).map((item) => ({ ...item, ...(notes.find(([re]) => re.test(item.label))?.[1] ?? {}) }))
 }
 
-/**
- * Reference data loaded by `catalog:import` (ADR 0016). resetDb must never wipe it: it is rebuilt only by an import, and
- * nothing in the app references it with a foreign key, so excluding it from the TRUNCATE list is enough (a CASCADE only
- * follows foreign keys *to* truncated tables). Campus holds both seeded rows and imported rows: only the seeded ones
- * (dataVersion IS NULL) are replaced.
- */
 export const REFERENCE_TABLES = ['Region', 'PlaceCatalog', 'CatalogMeta', 'Campus'] as const
 
 export async function resetDb(prisma: PrismaClient, opts: { now?: Date } = {}): Promise<void> {
@@ -931,7 +879,6 @@ export async function resetDb(prisma: PrismaClient, opts: { now?: Date } = {}): 
     .map((t) => `"public"."${t.tablename}"`)
     .join(', ')
   await prisma.$executeRawUnsafe(`TRUNCATE TABLE ${list} RESTART IDENTITY CASCADE`)
-  // Kos rows are gone, so no foreign key points at a seeded campus any more.
   await prisma.$executeRaw`DELETE FROM "Campus" WHERE "dataVersion" IS NULL`
   await seed(prisma, opts)
 }

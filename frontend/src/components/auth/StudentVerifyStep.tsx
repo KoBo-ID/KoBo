@@ -33,21 +33,17 @@ function readDraft(): Draft {
     return EMPTY_DRAFT;
   }
 }
-/** Text fields only: never the photo. Cleared on finish and on sign-out. */
 export function clearKtmDraft(): void {
   try {
     sessionStorage.removeItem(DRAFT_KEY);
   } catch {
-    /* storage unavailable */
   }
 }
 
-/** Where "Cari kos" goes: the page the student came from, or the search page. */
 export const searchTarget = (next: string): string => (next === '/' ? '/search' : next);
 
 const formatFileSize = (bytes: number): string => (bytes < 1_000_000 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`);
 
-/** Plain fetch: the campus-email endpoints need no better-auth client chunk. */
 async function postAuth(path: string, body: unknown): Promise<string | null> {
   try {
     const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify(body) });
@@ -59,7 +55,6 @@ async function postAuth(path: string, body: unknown): Promise<string | null> {
   }
 }
 
-/** Shown while a KTM waits for review (step 3 and the completion screen). */
 export const StudentPendingCard: React.FC<{ slaText: string; next: string }> = ({ slaText, next }) => {
   const navigate = useNavigate();
   return (
@@ -73,7 +68,6 @@ export const StudentPendingCard: React.FC<{ slaText: string; next: string }> = (
   );
 };
 
-/** Campus-email request/confirm flow, shared by the "fastest path" card and the "Cara lain" disclosure. */
 function useCampusEmailCode() {
   const { addToast } = useAppStore();
   const trpc = useTRPC();
@@ -111,7 +105,6 @@ function useCampusEmailCode() {
   return { sentTo, code, setCode, busy, error, request, confirm, reset };
 }
 
-/** The 6-digit code form shown after a code was sent. */
 const CodeConfirmForm: React.FC<{ flow: ReturnType<typeof useCampusEmailCode> }> = ({ flow }) => (
   <form onSubmit={(e) => void flow.confirm(e)} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
     <p className="auth-step__muted" role="status">Kode dikirim ke <strong>{flow.sentTo}</strong>.</p>
@@ -123,7 +116,6 @@ const CodeConfirmForm: React.FC<{ flow: ReturnType<typeof useCampusEmailCode> }>
   </form>
 );
 
-/** SIM-005: the account email is already a campus address, so the code path is the fastest way to verify. */
 const FastPathCard: React.FC<{ email: string }> = ({ email }) => {
   const flow = useCampusEmailCode();
   return (
@@ -146,7 +138,6 @@ const FastPathCard: React.FC<{ email: string }> = ({ email }) => {
   );
 };
 
-/** Verification by campus email code or campus Microsoft/Google login (the "Cara lain" disclosure). */
 const OtherWays: React.FC<{ defaultOpen: boolean }> = ({ defaultOpen }) => {
   const { me } = useSession();
   const flow = useCampusEmailCode();
@@ -185,17 +176,13 @@ const OtherWays: React.FC<{ defaultOpen: boolean }> = ({ defaultOpen }) => {
 };
 
 interface StudentVerifyStepProps {
-  /** Safe path the student came from; "Cari kos" returns there. */
   next: string;
-  /** The KTM went in (or the student is already verified): move on to the completion screen. */
   onContinue: () => void;
-  /** "Nanti saja": the caller sends the student on to `next` or /search. */
   onLater: () => void;
 }
 
 type FieldKey = 'campus' | 'name' | 'nim' | 'file' | 'consent' | 'form';
 
-/** Step 3 of student sign-up: KTM details and photo, or the status of an earlier submission. */
 export const StudentVerifyStep: React.FC<StudentVerifyStepProps> = ({ next, onContinue, onLater }) => {
   const { me } = useSession();
   const trpc = useTRPC();
@@ -219,14 +206,12 @@ export const StudentVerifyStep: React.FC<StudentVerifyStepProps> = ({ next, onCo
     try {
       sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
     } catch {
-      /* storage unavailable */
     }
   }, [draft]);
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQ(campusQ.trim()), 250);
     return () => clearTimeout(t);
   }, [campusQ]);
-  // A fresh account has no display name for the card yet: default to the account name.
   useEffect(() => {
     if (me && !draft.nameOnCard) set({ nameOnCard: me.user.name });
   }, [me]); // eslint-disable-line react-hooks/exhaustive-deps -- prefill once the session is known
@@ -315,7 +300,6 @@ export const StudentVerifyStep: React.FC<StudentVerifyStepProps> = ({ next, onCo
   const errId = (k: FieldKey) => (errors[k] ? `${uid}-err-${k}` : undefined);
   const fieldError = (k: FieldKey) => errors[k] && <span id={errId(k)} role="alert" style={{ fontSize: 'var(--step--1)', color: 'var(--status-overdue-text)' }}>{errors[k]}</span>;
 
-  // With a campus address on the account the code path leads and the KTM form folds into a disclosure (SIM-005).
   const fastEmail = !exhausted ? sv.accountCampusEmail : null;
   const wrapKtm = (form: React.ReactNode) =>
     fastEmail ? (

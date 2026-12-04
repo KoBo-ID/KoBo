@@ -1,6 +1,5 @@
 import { formatDateID, formatDateTimeWIB } from '@kobo/shared/domain'
 
-/** Indonesian copy for every outbox template. Payload shape per template: { name: string, url: string }, except verify-email and campus-email which are code-only { name, code } (no link: mail scanners open links); waitlist-offer adds { kosName, roomNumber, expiresAt }; application-* and hold-expiring use their own typed payloads. */
 export interface RenderedEmail {
   subject: string
   html: string
@@ -12,7 +11,6 @@ export interface ApplicationNewPayload {
   studentName: string
   kosName: string
   roomNumber: string
-  /** 'YYYY-MM-DD' */
   startDate: string
   durationMonths: number
   dashboardUrl: string
@@ -23,7 +21,6 @@ export interface ApplicationApprovedPayload {
   kosName: string
   roomNumber: string
   amount: number
-  /** ISO timestamp of the 24-hour payment hold deadline. */
   holdExpiresAt: string
   myKosUrl: string
 }
@@ -42,7 +39,6 @@ export interface HoldExpiringPayload {
   kosName: string
   roomNumber: string
   amount: number
-  /** ISO timestamp of the 24-hour payment hold deadline. */
   holdExpiresAt: string
   myKosUrl: string
 }
@@ -55,7 +51,6 @@ interface LinkPayload {
 interface OfferPayload extends LinkPayload {
   kosName: string
   roomNumber: string
-  /** ISO timestamp of the offer deadline. */
   expiresAt: string
 }
 
@@ -81,7 +76,6 @@ const COPY: Record<string, Copy> = {
     action: 'Lihat Kuitansi',
     outro: 'Simpan email ini sebagai bukti pembayaran. Tagihan bulan berikutnya tersedia di halaman Kos Saya.',
   },
-  // Owner document review. Deliberately no document details: the reason is read inside KoBo after signing in.
   'owner-approved': {
     subject: 'Verifikasi pemilik kos Anda disetujui - KoBo',
     intro: 'Dokumen kepemilikan Anda sudah diperiksa dan disetujui. Anda sekarang dapat memasang kos di KoBo.',
@@ -94,14 +88,12 @@ const COPY: Record<string, Copy> = {
     action: 'Lihat Alasan dan Unggah Ulang',
     outro: 'Pemeriksaan berikutnya memakan waktu maksimal 2×24 jam kerja. Berkas dokumen Anda dihapus otomatis 90 hari setelah keputusan.',
   },
-  // Student KTM review. Deliberately no card details (no NIM, no photo): the reject reason is a fixed instruction, not card data.
   'student-approved': {
     subject: 'Status mahasiswa terverifikasi - KoBo',
     intro: 'Status mahasiswa Anda sudah terverifikasi. Anda kini dapat memakai fitur khusus mahasiswa di KoBo.',
     action: 'Cari Kos',
     outro: 'Foto KTM Anda dihapus otomatis 30 hari setelah keputusan.',
   },
-  // Teman Sekamar. Deliberately no message text, no contact and no profile detail: only that something is waiting inside KoBo.
   'matching-request': {
     subject: 'Ada permintaan teman sekamar baru - KoBo',
     intro: 'Ada permintaan teman sekamar baru untuk Anda. Buka KoBo untuk melihat profilnya dan memutuskan.',
@@ -116,7 +108,6 @@ const COPY: Record<string, Copy> = {
   },
 }
 
-/** Digest: the sender's display name only (payload { name, url, from }), never the message. Falls back to a generic subject. */
 function matchingDigestCopy(p: { from?: unknown }): Copy {
   const from = typeof p.from === 'string' && p.from.trim() ? p.from.trim().slice(0, 60) : 'teman sekamar Anda'
   return {
@@ -127,7 +118,6 @@ function matchingDigestCopy(p: { from?: unknown }): Copy {
   }
 }
 
-/** Code-only mails (sign-up and campus-email verification). There is deliberately no URL, button or link in them. */
 const CODE_COPY: Record<string, Copy> = {
   'verify-email': {
     subject: 'Kode verifikasi KoBo Anda',
@@ -171,12 +161,10 @@ Tim KoBo`
   return { subject: copy.subject, html, text }
 }
 
-/** "3 Oktober 2026 pukul 14.30 WIB" */
 function deadlineWIB(iso: string): string | null {
   return formatDateTimeWIB(iso)
 }
 
-/** The daftar tunggu offer names the kos, the room and the deadline, so its copy is built per payload. */
 function offerCopy(p: Partial<OfferPayload>): Copy | null {
   if (typeof p.kosName !== 'string' || typeof p.roomNumber !== 'string' || typeof p.expiresAt !== 'string') return null
   const deadline = deadlineWIB(p.expiresAt)
@@ -203,7 +191,6 @@ interface StudentRejectedPayload extends LinkPayload {
   max: number
 }
 
-/** The reason is one of the fixed instructions (or an operator note), never card data. */
 function studentRejectedCopy(p: Partial<StudentRejectedPayload>): Copy | null {
   if (typeof p.reason !== 'string' || typeof p.attempt !== 'number' || typeof p.max !== 'number') return null
   const out = p.attempt >= p.max ? 'Batas percobaan KTM sudah habis. Gunakan Cara lain (email kampus atau akun kampus) atau hubungi KoBo.' : 'Anda dapat mengunggah ulang KTM dari halaman Profil.'
@@ -217,7 +204,6 @@ function studentRejectedCopy(p: Partial<StudentRejectedPayload>): Copy | null {
 
 const rupiah = (n: number) => `Rp ${n.toLocaleString('id-ID')}`
 
-/** Tells the owner a rent payment was settled. Online copy never promises payout timing; manual copy never claims KoBo verification. */
 function ownerPaymentCopy(p: Partial<OwnerPaymentPayload>): Copy | null {
   if (typeof p.tenantName !== 'string' || typeof p.kosName !== 'string' || typeof p.roomNumber !== 'string' || typeof p.amount !== 'number') return null
   if (p.provider === 'MANUAL') {
@@ -240,13 +226,10 @@ interface ReminderPayload extends LinkPayload {
   kosName: string
   roomNumber: string
   amount: number
-  /** YYYY-MM-DD */
   dueDate: string
-  /** Days until the due date (0 = today). */
   days: number
 }
 
-/** H-7 / H-3 / H-1 payment reminder to the student. */
 function reminderCopy(p: Partial<ReminderPayload>): Copy | null {
   if (typeof p.kosName !== 'string' || typeof p.roomNumber !== 'string' || typeof p.amount !== 'number' || typeof p.dueDate !== 'string' || typeof p.days !== 'number') return null
   const dueText = formatDateID(p.dueDate) ?? p.dueDate
@@ -265,7 +248,6 @@ interface CustomTemplateResult {
   copy: Copy
 }
 
-/** N1: new rental application notification to the owner. */
 function applicationNewCopy(p: Partial<ApplicationNewPayload>): CustomTemplateResult | null {
   if (
     typeof p.ownerName !== 'string' ||
@@ -284,15 +266,14 @@ function applicationNewCopy(p: Partial<ApplicationNewPayload>): CustomTemplateRe
     name: p.ownerName,
     url: p.dashboardUrl,
     copy: {
-      subject: `Pengajuan sewa baru untuk Kamar ${p.roomNumber}, ${p.kosName}`, // COPY: reviewed (part 2)
-      intro: `${p.studentName} mengajukan sewa Kamar ${p.roomNumber} di ${p.kosName}, mulai ${startFormatted} selama ${p.durationMonths} bulan. Kamar belum ditahan sampai Anda menerima pengajuan ini.`, // COPY: reviewed (part 2)
-      action: 'Tinjau Pengajuan', // COPY: reviewed (part 2)
-      outro: 'Jika Anda menerima, kamar ditahan 24 jam untuk pembayaran tagihan pertama. Pengajuan lain untuk kamar yang sama akan otomatis ditolak.', // COPY: reviewed (part 2)
+      subject: `Pengajuan sewa baru untuk Kamar ${p.roomNumber}, ${p.kosName}`,
+      intro: `${p.studentName} mengajukan sewa Kamar ${p.roomNumber} di ${p.kosName}, mulai ${startFormatted} selama ${p.durationMonths} bulan. Kamar belum ditahan sampai Anda menerima pengajuan ini.`,
+      action: 'Tinjau Pengajuan',
+      outro: 'Jika Anda menerima, kamar ditahan 24 jam untuk pembayaran tagihan pertama. Pengajuan lain untuk kamar yang sama akan otomatis ditolak.',
     },
   }
 }
 
-/** N2: application approved notification to the student, with the 24-hour payment hold deadline. */
 function applicationApprovedCopy(p: Partial<ApplicationApprovedPayload>): CustomTemplateResult | null {
   if (
     typeof p.studentName !== 'string' ||
@@ -310,15 +291,14 @@ function applicationApprovedCopy(p: Partial<ApplicationApprovedPayload>): Custom
     name: p.studentName,
     url: p.myKosUrl,
     copy: {
-      subject: `Pengajuan diterima: bayar sebelum ${deadline}`, // COPY: reviewed (part 2)
-      intro: `Pengajuan sewa Anda untuk Kamar ${p.roomNumber} di ${p.kosName} diterima pemilik. Kamar ditahan untuk Anda sampai ${deadline}. Bayar tagihan pertama sebesar ${rupiah(p.amount)} sebelum batas waktu itu agar sewa aktif.`, // COPY: reviewed (part 2)
-      action: 'Bayar Tagihan Pertama', // COPY: reviewed (part 2)
-      outro: 'Jika tagihan belum dibayar sampai batas waktu, kamar dilepas untuk pengaju lain. Pembayaran yang masuk setelah batas waktu dikembalikan.', // COPY: reviewed (part 2)
+      subject: `Pengajuan diterima: bayar sebelum ${deadline}`,
+      intro: `Pengajuan sewa Anda untuk Kamar ${p.roomNumber} di ${p.kosName} diterima pemilik. Kamar ditahan untuk Anda sampai ${deadline}. Bayar tagihan pertama sebesar ${rupiah(p.amount)} sebelum batas waktu itu agar sewa aktif.`,
+      action: 'Bayar Tagihan Pertama',
+      outro: 'Jika tagihan belum dibayar sampai batas waktu, kamar dilepas untuk pengaju lain. Pembayaran yang masuk setelah batas waktu dikembalikan.',
     },
   }
 }
 
-/** N3: application rejected notification to the student (manual rejection or auto-rejected sibling). */
 function applicationRejectedCopy(p: Partial<ApplicationRejectedPayload>): CustomTemplateResult | null {
   if (
     typeof p.studentName !== 'string' ||
@@ -337,15 +317,14 @@ function applicationRejectedCopy(p: Partial<ApplicationRejectedPayload>): Custom
     name: p.studentName,
     url: p.searchUrl,
     copy: {
-      subject: `Pengajuan sewa Kamar ${p.roomNumber} di ${p.kosName} tidak diterima`, // COPY: reviewed (part 2)
-      intro: `Mohon maaf, pengajuan sewa Anda untuk Kamar ${p.roomNumber} di ${p.kosName} tidak diterima pemilik.${reasonPart}${notePart} Tidak ada biaya yang ditagihkan untuk pengajuan ini.`, // COPY: reviewed (part 2)
-      action: 'Cari Kos Lain', // COPY: reviewed (part 2)
-      outro: 'Anda dapat mengajukan sewa ke kos lain kapan saja. Status pengajuan ini juga tersimpan di halaman Kos Saya.', // COPY: reviewed (part 2)
+      subject: `Pengajuan sewa Kamar ${p.roomNumber} di ${p.kosName} tidak diterima`,
+      intro: `Mohon maaf, pengajuan sewa Anda untuk Kamar ${p.roomNumber} di ${p.kosName} tidak diterima pemilik.${reasonPart}${notePart} Tidak ada biaya yang ditagihkan untuk pengajuan ini.`,
+      action: 'Cari Kos Lain',
+      outro: 'Anda dapat mengajukan sewa ke kos lain kapan saja. Status pengajuan ini juga tersimpan di halaman Kos Saya.',
     },
   }
 }
 
-/** N4: hold-expiring reminder (~6 hours left) to the student while invoice #1 is still unpaid. */
 function holdExpiringCopy(p: Partial<HoldExpiringPayload>): CustomTemplateResult | null {
   if (
     typeof p.studentName !== 'string' ||
@@ -363,10 +342,10 @@ function holdExpiringCopy(p: Partial<HoldExpiringPayload>): CustomTemplateResult
     name: p.studentName,
     url: p.myKosUrl,
     copy: {
-      subject: `Pengingat: bayar Kamar ${p.roomNumber} sebelum ${deadline}`, // COPY: reviewed (part 2)
-      intro: `Kamar ${p.roomNumber} di ${p.kosName} masih ditahan untuk Anda, tetapi tagihan pertama sebesar ${rupiah(p.amount)} belum dibayar. Batas pembayaran: ${deadline}.`, // COPY: reviewed (part 2)
-      action: 'Bayar Sekarang', // COPY: reviewed (part 2)
-      outro: 'Setelah batas waktu, kamar dilepas untuk pengaju lain dan pengajuan Anda tidak lagi berlaku. Abaikan email ini jika Anda sudah membayar.', // COPY: reviewed (part 2)
+      subject: `Pengingat: bayar Kamar ${p.roomNumber} sebelum ${deadline}`,
+      intro: `Kamar ${p.roomNumber} di ${p.kosName} masih ditahan untuk Anda, tetapi tagihan pertama sebesar ${rupiah(p.amount)} belum dibayar. Batas pembayaran: ${deadline}.`,
+      action: 'Bayar Sekarang',
+      outro: 'Setelah batas waktu, kamar dilepas untuk pengaju lain dan pengajuan Anda tidak lagi berlaku. Abaikan email ini jika Anda sudah membayar.',
     },
   }
 }
@@ -374,7 +353,6 @@ function holdExpiringCopy(p: Partial<HoldExpiringPayload>): CustomTemplateResult
 function renderLinkEmail(copy: Copy, rawName: unknown, url: string): RenderedEmail {
   const name = typeof rawName === 'string' && rawName.trim() ? rawName.trim() : 'Pengguna KoBo'
   const text = `Halo ${name},\n\n${copy.intro}\n\n${copy.action}: ${url}\n\n${copy.outro}\n\nTim KoBo`
-  // A full document with <title> and a hidden preheader (the inbox preview line) reads less like bulk mail to filters.
   const html = `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(copy.subject)}</title></head>
 <body style="margin:0;background:#f6f8f8;font-family:Arial,Helvetica,sans-serif;color:#1b2a2a">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(copy.intro)}</div>

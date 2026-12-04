@@ -6,7 +6,6 @@ import { SafeImage } from '../ui/SafeImage';
 import { OfferBanner } from '../kos/detail/WaitlistBox';
 import { aheadOfferNotice, queueLabel, useMyWaitlist, roomTypeLabel, useWaitlistActions, WAITLIST_STATUS_LABEL } from '../../lib/waitlist';
 
-/** "Daftar Tunggu" on /my-kos: live entries first (an offer shows its banner), the history folded away. */
 export const WaitlistSection: React.FC = () => {
   const navigate = useNavigate();
   const mine = useMyWaitlist();

@@ -3,23 +3,15 @@ import { test, expect } from './fixtures'
 import { outboxCode, ownIp } from './accounts'
 import { heldRoom, newOwnerWorld, newStudent, apply, shiftDueDates, sql, trpcPost, watch, expectHttpErrors, type HeldRoom } from './seams'
 
-// Audit 2026-11-24 fixes (SIM-001 arrears at lease end, SIM-006 reject reasons, SIM-011 demo listings, plus the UI findings).
-// Each test says whether it drives real server state or a stub. Real state: own owner/student worlds (seams.ts), so parallel specs never collide.
-
 test.skip(!!process.env.BASE_URL, 'needs the e2e hooks and database, which only the local e2e server provides')
 
 const boardRow = (page: Page, roomNumber: string) => page.getByRole('row').filter({ hasText: `Kamar ${roomNumber}` })
 
-/** A demo student pays the first invoice through the API (the UI path is covered by payment-mock.spec.ts). */
 async function payFirstInvoice(held: HeldRoom) {
   const start = await trpcPost<{ paymentId: string }>(held.student.ctx, 'payment.start', { invoiceId: held.invoiceId })
   await trpcPost(held.student.ctx, 'payment.simulate', { paymentId: start.paymentId })
 }
 
-/**
- * Real state: an ACTIVE tenancy whose month 2 is past due (about 12 days) and whose month 3 is still in the future.
- * Month 1 is paid and moved well back so the months keep their numbering.
- */
 async function leaseWithArrears(browser: Parameters<typeof heldRoom>[0], label: string) {
   const held = await heldRoom(browser, { label, demo: true })
   await payFirstInvoice(held)
@@ -28,7 +20,6 @@ async function leaseWithArrears(browser: Parameters<typeof heldRoom>[0], label: 
   return held
 }
 
-/** Owner opens "Akhiri Sewa" on the board row of the room and waits for the dialog. */
 async function openEndDialog(page: Page, kosId: string, roomNumber: string) {
   await page.goto(`/owner/dashboard?kos=${kosId}`)
   const row = boardRow(page, roomNumber)
@@ -48,7 +39,7 @@ test('SIM-001 end lease, KEEP: the debt stays on the board as "Tunggakan penyewa
   try {
     const dialog = await openEndDialog(owner.page, owner.kosId, room.roomNumber)
     await expect(dialog).toContainText(/Rp\s?[\d.]+/)
-    await expect(dialog.getByRole('radio', { name: /Tetap ditagih/ })).toBeChecked() // the safe option is the default
+    await expect(dialog.getByRole('radio', { name: /Tetap ditagih/ })).toBeChecked()
     await dialog.getByRole('button', { name: 'Akhiri sewa', exact: true }).click()
     await expect(owner.page.getByText(/Sewa diakhiri\. Tunggakan Rp\s?[\d.]+ tetap tercatat sebagai tunggakan penyewa lama\./)).toBeVisible()
 
@@ -56,7 +47,6 @@ test('SIM-001 end lease, KEEP: the debt stays on the board as "Tunggakan penyewa
     const former = owner.page.getByTestId('former-arrears-section')
     await expect(former).toContainText('Tunggakan penyewa lama')
     await expect(former).toContainText(`Kamar ${room.roomNumber}`)
-    // REV1-010: the sidebar "Papan okupansi" badge counts former-tenant arrears just like the "Perlu tindakan" tab.
     await expect(owner.page.getByRole('navigation').getByRole('link', { name: /Papan okupansi/ }).first()).toContainText('1')
 
     await student.page.goto('/my-kos')
@@ -83,7 +73,7 @@ test('SIM-001 end lease, WAIVE: a reason is required, then the student row reads
     await submit.click()
     await expect(dialog.getByText('Tulis alasan minimal 5 karakter.')).toBeVisible()
     const [{ status }] = await sql<{ status: string }>('SELECT status FROM "Tenancy" WHERE id = $1', [held.tenancyId])
-    expect(status).toBe('ACTIVE') // a refused submit changes nothing
+    expect(status).toBe('ACTIVE')
 
     await dialog.getByLabel('Alasan penghapusan').fill('Penyewa pindah kota, disepakati bersama')
     await submit.click()
@@ -110,7 +100,6 @@ test('SIM-006 reject with a reason: the student reads the reason, the owner note
     await owner.page.goto(`/owner/dashboard?kos=${owner.kosId}&tab=tindakan`)
     await owner.page.getByRole('button', { name: 'Tolak', exact: true }).click()
     const dialog = owner.page.getByRole('dialog', { name: 'Tolak pengajuan?' })
-    // The reason is required: submitting without one stays open and says so.
     await dialog.getByRole('button', { name: 'Tolak Pengajuan' }).click()
     await expect(dialog.getByText('Pilih alasan penolakan.')).toBeVisible()
     await dialog.getByRole('radio', { name: 'Kamar tidak tersedia' }).check()
@@ -133,7 +122,6 @@ test('SIM-006 reject with a reason: the student reads the reason, the owner note
 })
 
 test('SIM-011 a demo listing opened by direct link: banner, a way to real kos, no booking button (stub of kos.detail)', async ({ page }) => {
-  // e2e runs with DEMO_ISOLATION=0, so the server never marks anything demoBlocked here; the server filter has backend integration tests.
   await page.route('**/api/trpc/kos.detail*', async (route) => {
     const res = await route.fetch()
     const body = await res.json()
@@ -182,7 +170,7 @@ test('sign-up: the email code field has focus on arrival, so typing the code at 
   await expect(form.getByText(`Masukkan kode 6 digit yang kami kirim ke ${email}`)).toBeVisible()
   const code = await outboxCode(email, 'verify-email')
   await expect(form.getByLabel('Kode verifikasi')).toBeFocused()
-  await page.keyboard.type(code) // no click first
+  await page.keyboard.type(code)
   await expect(form.getByLabel('Kode verifikasi')).toHaveValue(code)
 })
 
@@ -193,7 +181,6 @@ test('profile: the bill-reminder checkbox confirms each change with a toast (rea
     await student.page.goto('/profile/notifikasi')
     const box = student.page.getByRole('checkbox', { name: /Kirim pengingat/ })
     await expect(box).toBeChecked()
-    // A controlled checkbox only flips after the server answered, so click and then assert (check()/uncheck() would object).
     await box.click()
     await expect(student.page.getByText('Pengingat dimatikan.')).toBeVisible()
     await expect(box).not.toBeChecked()
@@ -214,7 +201,6 @@ test('the tenant name on the owner board opens the tenant profile and the openin
   try {
     const before = await sql('SELECT id FROM "TenantProfileView" WHERE "kosId" = $1 AND "tenantUserId" = $2', [owner.kosId, student.userId])
     expect(before).toHaveLength(0)
-    // REV1-004: an accepted tenant with no phone number reads "Belum diisi", not "Terbuka setelah disetujui".
     await sql('UPDATE "User" SET phone = NULL WHERE id = $1', [student.userId])
     await owner.page.goto(`/owner/dashboard?kos=${owner.kosId}`)
     await boardRow(owner.page, room.roomNumber).getByRole('button', { name: `Lihat profil penyewa Kamar ${room.roomNumber}` }).click()
@@ -223,7 +209,6 @@ test('the tenant name on the owner board opens the tenant profile and the openin
     await expect(dialog).toContainText('Penguji E2E')
     await expect(dialog).toContainText('Belum diisi')
     await expect(dialog).not.toContainText('Terbuka setelah disetujui')
-    // TenantProfileView is what the student's profileViewsOfMe reads: opening the profile must leave one row for this owner and kos.
     await expect.poll(async () => (await sql('SELECT id FROM "TenantProfileView" WHERE "kosId" = $1 AND "tenantUserId" = $2 AND "ownerUserId" = $3', [owner.kosId, student.userId, owner.userId])).length).toBe(1)
     expectHttpErrors(problems)
   } finally {
@@ -236,13 +221,11 @@ test('REV1-009/011/012 & SIM-016: direct demo checkout gate, month-1 discount wo
   const student = await newStudent(browser, { label: 'af-r1-stu', campus: true })
   watch(student.page, problems)
   try {
-    // REV1-009: sidebar discount copy says month 1, never "per bulan".
     await student.page.goto(`/kos/${owner.kosId}`)
     const eligible = student.page.getByTestId('sidebar-price-eligible')
     await expect(eligible).toContainText('Bulan pertama Anda:')
     await expect(eligible).not.toContainText('/ bulan')
 
-    // REV1-012: after applying, "Lihat pengajuan" goes to /my-kos?tab=applications and opens Pengajuan Sewa.
     await apply(student, owner.rooms[0].id)
     await student.page.goto(`/kos/${owner.kosId}`)
     const viewApp = student.page.getByRole('link', { name: 'Lihat pengajuan' })
@@ -250,7 +233,6 @@ test('REV1-009/011/012 & SIM-016: direct demo checkout gate, month-1 discount wo
     await viewApp.click()
     await expect(student.page.getByRole('tab', { name: /Pengajuan Sewa/ })).toHaveAttribute('aria-selected', 'true')
 
-    // REV1-011: direct /checkout/:id on a demoBlocked listing renders DemoListingBanner instead of the application form.
     await student.page.route('**/api/trpc/kos.detail*', async (route) => {
       const res = await route.fetch()
       const body = await res.json()
@@ -263,7 +245,6 @@ test('REV1-009/011/012 & SIM-016: direct demo checkout gate, month-1 discount wo
     await expect(student.page.getByRole('button', { name: 'Kirim Pengajuan' })).toHaveCount(0)
     await student.page.unroute('**/api/trpc/kos.detail*')
 
-    // SIM-016: on ?payment=...&result=success, status has no doubled text, and after 60s Periksa Status is primary and Lanjutkan Pembayaran is outline.
     await student.ctx.clock.install()
     const pay = { id: 'pay-r1', provider: 'XENDIT', status: 'PENDING', checkoutUrl: 'https://checkout-staging.xendit.co/web/r1', expiresAt: new Date(Date.now() + 20 * 60_000).toISOString(), paidAt: null, receiptNumber: null, receiptNo: null, refundReason: null }
     await student.page.route('**/api/trpc/booking.mine*', (r) =>
@@ -296,7 +277,6 @@ test('REV1-009/011/012 & SIM-016: direct demo checkout gate, month-1 discount wo
     const resumeBtn = row.getByRole('button', { name: 'Lanjutkan Pembayaran' })
     await expect(checkBtn).toBeVisible()
     await expect(resumeBtn).toBeVisible()
-    // Button uses inline VARIANT_STYLES: primary has filled background, outline has transparent background; primary comes first.
     await expect(checkBtn).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await expect(resumeBtn).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     expect(await row.getByRole('button').allTextContents()).toEqual(['Periksa Status', 'Lanjutkan Pembayaran'])
@@ -318,12 +298,10 @@ test('/kos/:id?room=<id> preselects that room: "Ajukan Sewa" goes to checkout wi
     return new URL(page.url()).searchParams.get('room')
   }
   try {
-    // Without ?room the page picks the first bookable room; the shared link must then override it, whichever that is.
     const byDefault = await checkoutRoom(`/kos/${owner.kosId}`)
     expect(owner.rooms.map((r) => r.id)).toContain(byDefault)
     const other = owner.rooms.find((r) => r.id !== byDefault)!
     expect(await checkoutRoom(`/kos/${owner.kosId}?room=${encodeURIComponent(other.id)}`)).toBe(other.id)
-    // The picker shows a selected type for the preselected room.
     await page.goto(`/kos/${owner.kosId}?room=${encodeURIComponent(other.id)}`)
     await expect(page.locator('.room-picker__option[aria-pressed="true"]')).toHaveCount(1)
     expectHttpErrors(problems)

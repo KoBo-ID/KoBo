@@ -21,7 +21,6 @@ describe('computeCheckoutTotal', () => {
       total: MIN_FIRST_INVOICE,
     })
     expect(clampDiscount(500_000, 0, 500_000)).toBe(490_000)
-    // When gross is already below MIN_FIRST_INVOICE, discount clamps to 0 so total stays gross.
     expect(computeCheckoutTotal({ monthlyRent: 100, applicationFee: 0, discountAmount: 500, discountEligible: true })).toEqual({
       rent: 100,
       applicationFee: 0,

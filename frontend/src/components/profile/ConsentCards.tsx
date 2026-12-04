@@ -28,7 +28,6 @@ const heading = (icon: React.ReactNode, text: string) => (
 const hint: React.CSSProperties = { fontSize: 'var(--step--1)', color: 'var(--text-muted)', lineHeight: 1.5, margin: 0 };
 const PHONE = /^\+?[0-9][0-9 ()-]{7,18}$/;
 
-/** Emergency contact (required before a first application) with the consent that lets KoBo message them about a late payment. */
 export const EmergencyContactCard: React.FC = () => {
   const { me } = useSession();
   const { addToast } = useAppStore();
@@ -110,7 +109,6 @@ export const EmergencyContactCard: React.FC = () => {
   );
 };
 
-/** Reminders to the student themselves (terms acceptance is recorded at signup and gated server-side at application). */
 export const RemindersCard: React.FC = () => {
   const { me } = useSession();
   const { addToast } = useAppStore();
@@ -129,7 +127,7 @@ export const RemindersCard: React.FC = () => {
           checked={!me.notifyOptOut}
           disabled={pref.isPending}
           onChange={async (e) => {
-            const on = e.target.checked; // read before any await: React may reset the controlled box meanwhile
+            const on = e.target.checked;
             await pref.mutateAsync({ optOut: !on });
             await refresh();
             addToast(on ? 'Pengingat dinyalakan.' : 'Pengingat dimatikan.', 'info');

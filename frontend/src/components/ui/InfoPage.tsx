@@ -1,6 +1,5 @@
 import React from 'react';
 
-/** Reading page for Terms, Privacy and Contact: one narrow column, open sections divided by hairlines. */
 export const InfoPage: React.FC<{ title: string; intro?: string; children: React.ReactNode }> = ({ title, intro, children }) => (
   <div className="app-container" style={{ maxWidth: '760px', paddingTop: '2.5rem', paddingBottom: '4rem' }}>
     <h1 className="page-title" style={{ fontSize: 'var(--step-3)' }}>{title}</h1>

@@ -26,7 +26,6 @@ const ATTRIBUTION_FOR: Record<string, { text: string; href: string }> = {
   'Overture Maps': { text: 'Overture Maps Foundation', href: 'https://overturemaps.org/' },
 }
 
-/** Distance in SQL for a table alias; the same formula as haversineSql. */
 function distSql(alias: string, lat: number, lng: number): Prisma.Sql {
   const a = Prisma.raw(`"${alias}"`)
   return Prisma.sql`ROUND(2 * 6371000 * ASIN(SQRT(LEAST(1.0,
@@ -35,17 +34,12 @@ function distSql(alias: string, lat: number, lng: number): Prisma.Sql {
   ))))::int`
 }
 
-/** The active place datasets, one per source ("osm-java-261025+overture-2026-10-21.0"), or 'none' when nothing is loaded. */
 export async function activePlacesVersion(db: Db): Promise<string> {
   const rows = await db.catalogMeta.findMany({ where: { dataset: { startsWith: 'places' }, status: 'active' }, select: { version: true } })
   const versions = rows.map((r) => r.version.slice(r.version.indexOf(':') + 1)).sort()
   return versions.length ? versions.join('+') : 'none'
 }
 
-/**
- * Raw candidates per category from PlaceCatalog: cells first (index), then exact distance. Unnamed rows and rows the
- * catalogue itself hides never come back. Campuses are not in this table (they live in Campus).
- */
 export async function placeCandidates(db: Db, p: LatLng, categories: readonly PlaceCategoryId[]): Promise<PlaceHit[]> {
   const wanted = categories.filter((c) => c !== 'campus')
   const perCategory = await Promise.all(
@@ -74,7 +68,6 @@ export interface RankedByCategory {
   more: PlaceHit[]
 }
 
-/** Ranked places around a point, per category, with the caps and the chain rule of the radius table. */
 export async function placesNear(db: Db, p: LatLng, categories: readonly PlaceCategoryId[] = PLACE_CATEGORIES.map((c) => c.id)): Promise<RankedByCategory[]> {
   const hits = await placeCandidates(db, p, categories)
   return categories
@@ -88,18 +81,12 @@ export interface CampusNear {
   shortName: string
   city: string
   meters: number
-  /** True when the distance is to a surveyed gate rather than the campus centre. */
   toGate: boolean
 }
 
-/**
- * Up to `n` campuses nearest to the point, within `maxMeters`. The distance is to the gate when one is known (gateLat/gateLng),
- * else to the campus point. Replaces the single-campus helper: n = 1 with the default maximum gives the old behaviour.
- */
 export async function nearestCampuses(db: Db, p: LatLng, n = 3, maxMeters = NEAREST_CAMPUS_MAX_METERS): Promise<CampusNear[]> {
   const dLat = maxMeters / 111_320
   const dLng = maxMeters / (111_320 * Math.max(0.01, Math.cos((p.lat * Math.PI) / 180)))
-  // Gate points sit within a few hundred metres of the campus point, so a box padded by 0.01 degree is safe for both.
   const pad = 0.01
   const rows = await db.campus.findMany({
     where: {
@@ -125,11 +112,6 @@ export interface AttachResult {
   rows: number
 }
 
-/**
- * Rebuilds the "what is near this kos" snapshot as references (KosPlace). Owner decisions survive: places the owner hid
- * (PlaceOverlay) stay in the snapshot flagged hidden, approved owner-added places are included. Call it when the kos is
- * created, when its point moves, or on an explicit refresh - never on a page view.
- */
 export async function attachPlaces(tx: Prisma.TransactionClient, kosId: string): Promise<AttachResult> {
   const kos = await tx.kos.findUniqueOrThrow({ where: { id: kosId }, select: { lat: true, lng: true } })
   const point = { lat: kos.lat, lng: kos.lng }
@@ -163,7 +145,6 @@ export async function attachPlaces(tx: Prisma.TransactionClient, kosId: string):
     const visible = inCat.filter((h) => !hidden.has(h.id))
     const ranked = rankPlaces(visible, cat)
     ;[...ranked.primary, ...ranked.more].forEach((h, i) => push(h, i, { added: h.source === 'owner' }))
-    // Hidden places stay in the snapshot so the owner can unhide them.
     inCat.filter((h) => hidden.has(h.id) && h.distanceM <= cat.moreRadius).slice(0, 10).forEach((h, i) => push(h, 100 + i, { hidden: true, added: h.source === 'owner' }))
   }
 
@@ -172,7 +153,6 @@ export async function attachPlaces(tx: Prisma.TransactionClient, kosId: string):
   return { catalogVersion: version, rows: rows.length }
 }
 
-/** Resolves the point to a region and stamps the kos (desaCode, regionConfidence). Returns what it wrote. */
 export async function stampKosRegion(db: Db, kosId: string, p: LatLng): Promise<{ desaCode: string | null; regionConfidence: string | null }> {
   const hit = await regionLookup(db as PrismaClient, p)
   const data = { desaCode: hit?.finestCode ?? null, regionConfidence: hit?.confidence ?? null }
@@ -189,7 +169,6 @@ export interface NearbyItem {
   mode: TravelMode
   modeLabel: string
   minutes: number
-  /** "5 mnt jalan kaki (perkiraan)" next to a number the UI must not present as a route. */
   minutesNote: string
   lat: number
   lng: number
@@ -206,17 +185,14 @@ export interface NearbyGroup {
 
 export interface NearbyView {
   groups: NearbyGroup[]
-  /** Straight-line note and the licence lines the page must show beside the list. */
   distanceNote: typeof DISTANCE_NOTE
   attribution: typeof OSM_ATTRIBUTION
-  /** Every credit the shown list needs (OSM always; Overture when one of its places is shown). */
   attributions: { text: string; href: string }[]
   catalogVersion: string | null
 }
 
 const fmt = (m: number) => (m < 1000 ? `${m} m` : `${(m / 1000).toFixed(m >= 10_000 ? 0 : 1).replace('.', ',')} km`)
 
-/** The public "Lokasi dan sekitar kos" list, built from the snapshot. Hidden places and pending owner places never appear. */
 export async function loadNearby(db: Db, kosId: string): Promise<NearbyView | null> {
   const snap = await db.kosPlace.findMany({ where: { kosId, hiddenByOwner: false }, orderBy: [{ category: 'asc' }, { rank: 'asc' }] })
   if (snap.length === 0) return null
@@ -236,7 +212,7 @@ export async function loadNearby(db: Db, kosId: string): Promise<NearbyView | nu
     const items: NearbyItem[] = []
     for (const s of snap.filter((x) => x.category === cat.id)) {
       const ref = byId.get(s.placeId)
-      if (!ref) continue // the catalogue row was removed by a newer version: the snapshot entry is skipped, not invented
+      if (!ref) continue
       const mode = s.mode as TravelMode
       const minutes = minutesFor(mode, s.distanceM)
       items.push({

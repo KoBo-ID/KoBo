@@ -5,7 +5,6 @@ import { caller, newStudent, prisma } from '../helpers.ts'
 
 beforeEach(() => resetDb(prisma))
 
-/** Independent re-derivation of the aggregates straight from rows, to check the SQL. */
 async function expectedAggregates(kosId: string) {
   const rooms = await prisma.room.findMany({ where: { kosId }, include: { tenancies: true } })
   const reviews = await prisma.review.findMany({ where: { tenancy: { room: { kosId } } } })

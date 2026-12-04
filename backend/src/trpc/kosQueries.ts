@@ -15,19 +15,14 @@ export interface KosCard {
   studentDiscountAmount: number
   electricityType: 'INCLUDED' | 'TOKEN'
   images: string[]
-  /** Mean review rating rounded to 1 decimal; null when there are no reviews. */
   rating: number | null
   reviewCount: number
-  /** Cheapest room price; null when the kos has no rooms. */
   priceMonthlyStart: number | null
   totalRooms: number
-  /** Bookable rooms: no ACTIVE tenancy, no unexpired PENDING hold, no live waitlist offer. */
   availableRooms: number
-  /** True when the kos belongs to a demo owner account (SIM-011). */
   isDemoListing: boolean
 }
 
-// Aggregates are computed on read (spec section 3): nothing cached on Kos.
 const CARD_COLUMNS = Prisma.sql`
   k.id, k.slug, k.name, k.gender::text AS gender, k.district, k.city, k.lat, k.lng,
   k."nearestCampusId", k."nearestCampusMeters", k."studentDiscountAmount",
@@ -71,20 +66,15 @@ const cardJoins = (mediaBase: string) => Prisma.sql`
   ) rm ON true`
 
 interface CardQuery {
-  /** Extra select expressions, starting with a comma-free fragment (e.g. a distance column). */
   extraSelect?: Prisma.Sql
   where?: Prisma.Sql
   orderBy?: Prisma.Sql
   limit: number
-  /** Storage.publicUrl(''): prefix that turns an uploaded photo's key into its public URL. */
   mediaBase: string
-  /** The viewer's OwnerProfile id: their own kos stay visible while their account waits for approval. */
   viewerOwnerId?: string | null
-  /** When true (DEMO_ISOLATION on and viewer is not a demo account), hide demo-owned kos from discovery queries (SIM-011). */
   excludeDemo?: boolean
 }
 
-/** The one card query behind kos.list, kos.search, kos.detail and owner.publicProfile. */
 export function queryCards<T = KosCard>(prisma: PrismaClient, q: CardQuery): Promise<T[]> {
   return prisma.$queryRaw<T[]>(Prisma.sql`
     SELECT ${CARD_COLUMNS}${q.extraSelect ? Prisma.sql`, ${q.extraSelect}` : Prisma.empty}
@@ -98,10 +88,6 @@ export function queryCards<T = KosCard>(prisma: PrismaClient, q: CardQuery): Pro
     LIMIT ${q.limit}`)
 }
 
-/**
- * Haversine in SQL: the same formula as haversineMeters in @kobo/shared/domain (R = 6,371,000 m).
- * A test pins the two within 1 m (PG rounds half-to-even, JS half-up).
- */
 export function haversineSql(lat: number, lng: number): Prisma.Sql {
   return Prisma.sql`ROUND(2 * 6371000 * ASIN(SQRT(LEAST(1.0,
     POWER(SIN(RADIANS(k.lat - ${lat}::float8) / 2), 2) +

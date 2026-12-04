@@ -2,11 +2,6 @@ import type { BrowserContext, Page } from '@playwright/test'
 import { test, expect } from './fixtures'
 import { newContext, newOwnerWorld, newStudent, apply, approve, hold, sql, trpcPost, trpcRaw, watch, expectHttpErrors, wibDate, type OwnerWorld } from './seams'
 
-// From browsing a kos to an approved hold: discovery, application, validation, the owner's decision and its consequences.
-// Every test builds its own owner, kos, rooms and students, so nothing here touches the seeded demo rows.
-// Not covered because the product has no such path: withdrawing an application (no application.withdraw, WITHDRAWN is never
-// set) and a rejection reason (the decision input only carries APPROVE or REJECT).
-
 test.skip(!!process.env.BASE_URL, 'needs the e2e hooks and database, which only the local e2e server provides')
 
 const PASSWORD = 'Sandi-rahasia-123'
@@ -105,7 +100,6 @@ test('scenario 1: checkout total equals the first invoice, with and without a ve
         if (c.discount) await expect(c.who.page.locator('aside').getByText('Diskon Kampus Mitra', { exact: true })).toBeVisible()
         else await expect(c.who.page.locator('aside').getByText('Diskon Kampus Mitra', { exact: true })).toHaveCount(0)
 
-        // What the page promised is what the owner's approval bills.
         const applicationId = await apply(c.who, c.room.id)
         await approve(owner, owner.kosId, applicationId)
         const invoice = await sql<{ amount: number }>(
@@ -132,7 +126,6 @@ test('scenario 2: a signed-out visitor signs in from the checkout and can apply 
   try {
     await page.goto(`/checkout/${owner.kosId}?room=${room.id}`)
     await expect(page.getByText(`Kamar ${room.roomNumber}`).first()).toBeVisible()
-    // The form validates first, so a signed-out visitor fills it in before being asked to sign in.
     await fillApplication(page, 'Mahasiswa BINUS')
     await page.getByRole('button', { name: 'Masuk untuk Mengajukan' }).click()
     await expect(page).toHaveURL(/[/]masuk[?]next=/)
@@ -141,7 +134,6 @@ test('scenario 2: a signed-out visitor signs in from the checkout and can apply 
     await form.getByLabel('Kata Sandi', { exact: true }).fill(PASSWORD)
     await form.getByRole('button', { name: 'Masuk ke Akun' }).click()
 
-    // Password sign-in no longer detours through a verification page; it follows ?next= back to the checkout.
     await test.step('password sign-in does not land on the verification page', async () => {
       await expect(page.getByRole('heading', { name: 'Masuk ke Akun KoBo' })).toHaveCount(0)
       await expect(page).not.toHaveURL(/verifikasi-email/)
@@ -237,12 +229,10 @@ test('scenario 3: a room approved for someone else meanwhile is refused with a c
   watch(late.page, problems)
   const room = owner.rooms[0]
   try {
-    // The late student opens the form while the room is still free...
     await late.page.goto(`/checkout/${owner.kosId}?room=${room.id}`)
     await fillApplication(late.page, 'Mahasiswa')
     await expect(late.page.getByRole('button', { name: 'Kirim Pengajuan' })).toBeVisible()
 
-    // ...and loses the room to an approved application before submitting.
     await hold(owner, first, room.id)
     await late.page.getByRole('button', { name: 'Kirim Pengajuan' }).click()
     await expect(late.page.getByRole('alert')).toContainText('Kamar ini sudah tidak tersedia untuk pengajuan.')
@@ -399,7 +389,6 @@ test('scenario 7: rejecting creates nothing, frees the room for others and tells
       const dialog = owner.page.getByRole('dialog')
       await expect(dialog).toContainText('Tolak pengajuan?')
       await expect(dialog).toContainText('Pengajuan ini akan ditolak dan tidak menahan kamar.')
-      // Audit 2026-11-24 (SIM-006): a reason is required before the rejection goes through.
       await dialog.getByRole('button', { name: 'Tolak Pengajuan' }).click()
       await expect(dialog.getByText('Pilih alasan penolakan.')).toBeVisible()
       await dialog.getByRole('radio', { name: 'Memilih pengaju lain' }).check()
@@ -510,8 +499,6 @@ test('scenario 9: approving an application for a room already offered to a queue
   const room = owner.rooms[0]
   try {
     const applicationId = await apply(applicant, room.id, { program: 'Pelamar Awal' })
-    // The room is vacant with a pending application when the queue is handed it (the only way to reach this state: an offer
-    // needs a freed room, and a freed room cannot be applied for first).
     await sql(
       `INSERT INTO "WaitlistEntry" (id, "kosId", "userId", "roomType", status, "offeredRoomId", "offerExpiresAt")
        VALUES (gen_random_uuid()::text, $1, $2, NULL, 'OFFERED', $3, now() + interval '1 day')`,

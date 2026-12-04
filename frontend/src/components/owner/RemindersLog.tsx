@@ -11,7 +11,6 @@ const KIND: Record<string, string> = {
 const CHANNEL: Record<string, string> = { EMAIL: 'Email', WHATSAPP: 'WhatsApp' };
 const when = (iso: string) => new Date(iso).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' });
 
-/** What KoBo sent the students about unpaid invoices in this kos (collapsed; count only until opened). */
 export const RemindersLog: React.FC<{ kosId: string }> = ({ kosId }) => {
   const trpc = useTRPC();
   const q = useQuery(trpc.owner.tenant.notifications.queryOptions({ kosId }));

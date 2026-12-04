@@ -7,7 +7,6 @@ import { PaymentService } from '../../src/payment/service.ts'
 import { XenditError } from '../../src/payment/xendit.ts'
 import { approveApplication, callerFor, newStudent, prisma, vacantRoom } from '../helpers.ts'
 
-// Real commits (no per-test rollback): the invoice row lock is what serialises the concurrent starts.
 beforeEach(() => resetDb(prisma))
 
 const errorFrom = async (promise: Promise<unknown>) => (await promise.then(() => null, (error: unknown) => error)) as TRPCError | null
@@ -53,9 +52,9 @@ describe('payment.start', () => {
     const xendit = stub(vi.fn().mockResolvedValue(sessionFor()))
     const call = (isDemo = false) => errorFrom(callerFor(student.id, { paymentService: xendit.service, isDemo }).payment.start({ invoiceId }))
 
-    await setHold(tenancyId, 10 * 60_000) // under Xendit's 11-minute floor
+    await setHold(tenancyId, 10 * 60_000)
     expect((await call())?.code).toBe('CONFLICT')
-    await setHold(tenancyId, 4 * 60_000) // under the mock 5-minute floor
+    await setHold(tenancyId, 4 * 60_000)
     expect((await call(true))?.code).toBe('CONFLICT')
     await setHold(tenancyId, -1000)
     expect((await call())?.code).toBe('CONFLICT')

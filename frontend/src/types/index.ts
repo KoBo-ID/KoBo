@@ -8,24 +8,20 @@ export interface Room {
   roomNumber: string;
   floor: number;
   roomType: string;
-  size: string; // e.g. "3 x 4 m"
-  bedType: string; // e.g. "Single Bed (120x200)"
+  size: string;
+  bedType: string;
   priceMonthly: number;
-  /** People the room fits, 1..4 (1 when unknown). */
   maxOccupants?: number;
-  /** Price per person when shared; null/absent when priced per room. */
   pricePerPersonMonthly?: number | null;
   status: RoomStatus;
   tenantName?: string;
   tenantPhone?: string;
   tenantCampus?: string;
-  dueDate?: string; // ISO date or "YYYY-MM-DD"
+  dueDate?: string;
   daysOverdue?: number;
   lastPaymentDate?: string;
   activeBookingRef?: string;
-  /** Daftar tunggu: a live offer holds this room for another student. */
   reservedForWaitlist?: boolean;
-  /** Daftar tunggu: the live offer on this room is the signed-in student's. */
   offeredToMe?: boolean;
 }
 
@@ -110,13 +106,11 @@ export interface Kos {
   priceMonthlyStart: number;
   studentDiscountAmount: number;
   studentDiscountLabel: string;
-  /** Listing belongs to a demo owner (shown as "Kos contoh"). */
   isDemoListing?: boolean;
   applicationFee: number;
   images: string[];
   privateAmenities: string[];
   sharedAmenities: string[];
-  /** Structured facilities and building facts (detail page only). */
   facilities?: import('@kobo/shared/facilities').FacilityItem[];
   building?: { floors: number | null; yearBuilt: number | null; areaM2: number | null; roomCount: number };
   electricityType: 'included' | 'token';
@@ -153,6 +147,5 @@ export interface LocationPin {
   };
   source: LocationSource;
   aliases?: string[];
-  /** Set for a geocoded region: how far the search reaches and how wide the map should look. */
   radiusMeters?: number;
 }

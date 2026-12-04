@@ -1,7 +1,6 @@
 import React from 'react';
 import { Skeleton } from '../ui/Skeleton';
 
-/** Same footprint as ListingCard (16:10 photo + body) so grids do not jump when data arrives. */
 export const KosCardSkeleton: React.FC = () => (
   <div
     aria-hidden="true"

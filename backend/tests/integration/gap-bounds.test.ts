@@ -6,7 +6,6 @@ import { err, GENERIC_VALIDATION, kosInput, newOwner, paidTenancy, roomInput, st
 
 beforeEach(() => resetDb(prisma))
 
-/** Every case is refused with BAD_REQUEST. The single generic Indonesian message (spec section 10) is applied by the HTTP error formatter and is asserted over HTTP below. */
 async function refused(p: Promise<unknown>) {
   const e = await err(p)
   expect(e?.code).toBe('BAD_REQUEST')
@@ -238,7 +237,6 @@ describe('[G-018][R-075] photo bounds and the 12-photo cap', () => {
 
     for (let i = 0; i < 12; i++) await prisma.kosImage.create({ data: { kosId: kos.id, key: `kos/${kos.id}/00000000-0000-4000-8000-${String(i).padStart(12, '0')}-800.webp`, order: i, width: 800, height: 600 } })
     const e = await err(o.c.owner.image.presign(base))
-    // The cap is enforced at presign or at confirm; either way the 13th photo never lands.
     if (e === null) {
       const presigned = await o.c.owner.image.presign(base)
       const confirm = await err(o.c.owner.image.confirm({ kosId: kos.id, key: presigned.key, width: 800, height: 600, order: 12 }))
@@ -328,7 +326,6 @@ describe('[G-009][R-082][R-083] region.get and owner.places.preview succeed', ()
       const { a } = await twoOwners()
       const own = callerFor(a.userId)
       const kosId = a.kos[0]!.id
-      // No snapshot yet: nothing to preview.
       expect(await own.owner.places.preview({ kosId })).toBeNull()
       const place = await prisma.placeCatalog.findFirstOrThrow({ where: { category: 'food', name: 'Warung Bu Sri' } })
       await prisma.kosPlace.create({ data: { kosId, placeId: place.id, category: 'food', distanceM: 100, mode: 'walk', rank: 1, catalogVersion: 'fixture', sourceLabel: 'OpenStreetMap' } })

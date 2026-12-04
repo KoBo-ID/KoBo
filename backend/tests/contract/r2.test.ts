@@ -2,8 +2,6 @@ import { randomUUID } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { createR2Storage } from '../../src/storage.ts'
 
-// Real-bucket contract test (spec section 9): runs only when the R2_TEST_* variables exist, i.e. on main/tags in CI.
-// It uses a dedicated `kobo-test` bucket, never the production one.
 const { R2_ENDPOINT, R2_TEST_BUCKET, R2_TEST_ACCESS_KEY_ID, R2_TEST_SECRET_ACCESS_KEY, R2_TEST_PUBLIC_BASE_URL } = process.env
 const configured = !!(R2_ENDPOINT && R2_TEST_BUCKET && R2_TEST_ACCESS_KEY_ID && R2_TEST_SECRET_ACCESS_KEY)
 
@@ -21,7 +19,6 @@ describe.skipIf(!configured)('R2 storage (real bucket)', () => {
     expect(await storage.head(key)).toBeNull()
 
     const signed = await storage.presignPut(key, 'image/webp', body.byteLength)
-    // A mismatching Content-Type must be refused: it is part of the signature.
     const wrong = await fetch(signed.url, { method: 'PUT', headers: { 'Content-Type': 'image/png' }, body })
     expect(wrong.ok).toBe(false)
 

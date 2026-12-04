@@ -2,10 +2,6 @@ import type { Browser, BrowserContext, Page } from '@playwright/test'
 import { test, expect } from './fixtures'
 import { expectHttpErrors, expireHold, expireOffer, heldRoom, newOwnerWorld, newStudent, sql, tick, trpcPost, watch, type HeldRoom, type Student } from './seams'
 
-// The queue for a full kos, beyond what waitlist.spec.ts covers (demo student, owner cancels a booking): position numbers,
-// leaving, the five-entry limit, a declined or lapsed offer passing to the next student, and the owner removing someone.
-// Each test builds its own kos whose only room is held by a student, so the kos is "full" until the hold is lapsed on purpose.
-
 test.skip(!!process.env.BASE_URL, 'needs the e2e hooks and database, which only the local e2e server provides')
 
 const closeAll = (...ctxs: BrowserContext[]) => Promise.all(ctxs.map((c) => c.close()))
@@ -17,7 +13,6 @@ async function joinApi(s: Student, kosId: string) {
   return trpcPost<{ id: string; position: number }>(s.ctx, 'waitlist.join', { kosId, roomType: null })
 }
 
-/** A full kos (its one room held) plus `waiters` queued students, joined in order. */
 async function fullKos(browser: Browser, label: string, waiters: number, problems: string[]) {
   const held = await heldRoom(browser, { label })
   const queue: { student: Student; entryId: string }[] = []
@@ -31,7 +26,6 @@ async function fullKos(browser: Browser, label: string, waiters: number, problem
   return { held, queue, closeAllOf }
 }
 
-/** The hold lapses and the waitlist pass runs until the first waiter holds the offer. */
 async function offerToFirst(held: HeldRoom, first: string, page: Page) {
   await expireHold(held.tenancyId)
   await expect
@@ -93,7 +87,6 @@ test('scenario 25: a student can queue in five kos at once, not six', async ({ b
   const others: BrowserContext[] = []
   watch(student.page, problems)
   try {
-    // Five live entries in five other kos, one per owner (an owner may register at most 5 kos, so the other kos are not all one owner's).
     for (let i = 0; i < 5; i++) {
       const other = await newOwnerWorld(browser, { label: `wl-limit-o${i}`, rooms: 1 })
       others.push(other.ctx)
@@ -128,7 +121,6 @@ test('scenario 25: an offer arrives with a banner and an email; declining passes
       await expect(banner.getByRole('button', { name: 'Ajukan Sewa' })).toBeVisible()
       await expect(banner).toContainText('Tawaran ditahan selama pemilik meninjau pengajuan Anda.')
       await second.student.page.goto('/my-kos')
-      // Audit 2026-11-24: while someone else holds a live offer the card says "Antrean berikutnya" instead of a position.
       await expect(second.student.page.getByTestId('waitlist-entry')).toContainText('Antrean berikutnya')
       await expect(second.student.page.getByTestId('waitlist-entry')).toContainText('Kamar sedang ditawarkan ke pengantre sebelum Anda')
       await expect(second.student.page.getByTestId('waitlist-offer')).toHaveCount(0)

@@ -14,24 +14,13 @@ export interface SettlementResult {
 }
 export interface SettlementOptions {
   provider: 'MOCK' | 'XENDIT'
-  /** Business ID the provider was configured with; used when the attempt row never stored one (crash recovery). */
   expectedBusinessId: string
   now?: Date
 }
 
-/** The attempt states in which an arriving "completed" still means real money that has not been booked yet. */
 const UNSETTLED = new Set(['CREATING', 'PENDING', 'EXPIRED', 'FAILED'])
 const reject = (paymentId: string, reason: string): SettlementResult => ({ outcome: 'REJECTED', paymentId, reason })
 
-/**
- * Provider-neutral settlement of one normalized event (plan Task 6). Runs inside the caller's transaction so Task 7 can
- * record the webhook fingerprint atomically. Validation failures are returned, never thrown: the caller still audits
- * the event and answers 200 so the provider does not retry forever. Only transient database errors throw.
- *
- * Lock order is Kos (completed events only: they may claim a room), Invoice, Payment, Tenancy (A-001). Kos first matches
- * advanceWaitlist and every waitlist write, so settlement and the waitlist cannot deadlock or both claim a room. An
- * attempt's invoice, and its room's kos, never change, so resolving the kos from an unlocked read is safe.
- */
 export async function applyPaymentEvent(tx: Tx, opts: SettlementOptions, event: NormalizedPaymentEvent): Promise<SettlementResult> {
   const now = opts.now ?? new Date()
   if (event.kind === 'REFUND_SUCCEEDED' || event.kind === 'REFUND_FAILED') return applyRefundEvent(tx, opts, event)
@@ -52,13 +41,11 @@ export async function applyPaymentEvent(tx: Tx, opts: SettlementOptions, event: 
     return { outcome: done.count ? 'EXPIRED' : 'IGNORED', paymentId: payment.id }
   }
 
-  // SESSION_COMPLETED
   if (payment.providerSessionId && payment.providerSessionId !== event.providerSessionId) return reject(payment.id, 'SESSION_MISMATCH')
   if (event.currency !== 'IDR') return reject(payment.id, 'CURRENCY_MISMATCH')
   const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: payment.invoiceId }, include: { tenancy: { select: { id: true } } } })
   if (event.amount !== payment.amount || event.amount !== invoice.amount) return reject(payment.id, 'AMOUNT_MISMATCH')
 
-  // Already booked or already on the refund path: a repeated delivery changes nothing.
   if (!UNSETTLED.has(payment.status)) return { outcome: 'DUPLICATE', paymentId: payment.id }
 
   await tx.$queryRaw`SELECT id FROM "Tenancy" WHERE id = ${invoice.tenancy.id} FOR UPDATE`
@@ -70,9 +57,6 @@ export async function applyPaymentEvent(tx: Tx, opts: SettlementOptions, event: 
   else if (invoice.status === 'WAIVED') refundReason = 'INVOICE_WAIVED'
   else if (tenancy.status === 'ENDED') refundReason = 'TENANCY_ENDED'
   else if (tenancy.status === 'PENDING') {
-    // The session ends with the hold, so a callback delayed by a retry can land just after it. The payment is honoured
-    // when it COMPLETED before the hold ended and nobody else has the room (a lapsed hold is ended by the next booking
-    // for the room, and a live waitlist offer reserves it).
     let holdLive = !!tenancy.expiresAt && tenancy.expiresAt > now
     if (!holdLive && tenancy.expiresAt && event.occurredAt <= tenancy.expiresAt) {
       holdLive = (await tx.waitlistEntry.count({ where: { offeredRoomId: tenancy.roomId, ...liveOffer(now) } })) === 0
@@ -80,7 +64,6 @@ export async function applyPaymentEvent(tx: Tx, opts: SettlementOptions, event: 
     if (!(isFirstInvoice && holdLive)) refundReason = 'HOLD_EXPIRED'
   }
 
-  // Money arrived whatever happens next: keep the provider identifiers the refund worker needs.
   const received = {
     providerSessionId: payment.providerSessionId ?? event.providerSessionId,
     providerPaymentRequestId: event.providerPaymentRequestId,
@@ -100,7 +83,6 @@ export async function applyPaymentEvent(tx: Tx, opts: SettlementOptions, event: 
   return { outcome: 'SETTLED', paymentId: payment.id }
 }
 
-/** Standalone transaction wrapper for callers that have no transaction of their own. */
 export const applyPaymentEventTx = (prisma: PrismaClient, opts: SettlementOptions, event: NormalizedPaymentEvent) =>
   prisma.$transaction((tx) => applyPaymentEvent(tx, opts, event))
 
@@ -115,12 +97,6 @@ export interface RefundApplyResult {
   reason?: string
 }
 
-/**
- * Records what the provider said about one refund, from either the worker (synchronous answer) or a webhook. Every
- * transition is conditional on the stored state, so whichever arrives second is a no-op and a late webhook is never
- * undone by the worker. Lock order matches settlement: Invoice, Payment, PaymentRefund. Invoice and Tenancy are
- * never changed: a refund only closes the money loop of an attempt that was not fulfilled.
- */
 export async function applyRefundResult(tx: Tx, refundId: string, o: RefundResultInput): Promise<RefundApplyResult> {
   const ref = await tx.paymentRefund.findUnique({ where: { id: refundId }, select: { payment: { select: { id: true, invoiceId: true } } } })
   if (!ref) return { outcome: 'REJECTED', reason: 'REFUND_NOT_FOUND' }
@@ -133,14 +109,12 @@ export async function applyRefundResult(tx: Tx, refundId: string, o: RefundResul
   const providerRefundId = refund.providerRefundId ?? o.providerRefundId
 
   if (o.state === 'PENDING') {
-    // Only a refund nobody has answered yet moves to SUBMITTED.
     if (refund.status !== 'PENDING') return { outcome: 'DUPLICATE' }
     await tx.paymentRefund.update({ where: { id: refundId }, data: { status: 'SUBMITTED', providerRefundId, submittedAt: o.at, lastError: null } })
     return { outcome: 'SUBMITTED' }
   }
   if (o.state === 'SUCCEEDED') {
     if (refund.status === 'SUCCEEDED') return { outcome: 'DUPLICATE' }
-    // The provider is the source of truth: a success also repairs a refund this side had marked FAILED.
     await tx.paymentRefund.update({ where: { id: refundId }, data: { status: 'SUCCEEDED', providerRefundId, succeededAt: o.at, lastError: null } })
     await tx.payment.update({ where: { id: refund.paymentId }, data: { status: 'REFUNDED', refundedAt: o.at, failureCode: null } })
     return { outcome: 'REFUNDED' }
@@ -161,7 +135,6 @@ async function applyRefundEvent(
   const found =
     (await tx.paymentRefund.findUnique({ where: { referenceId: event.referenceId }, select: { id: true } })) ??
     (await tx.paymentRefund.findUnique({ where: { providerRefundId: event.providerRefundId }, select: { id: true } })) ??
-    // An operator re-queue gives the row a fresh reference; a late callback for the ORIGINAL reference still finds it.
     (await originalReference(tx, event.referenceId))
   if (!found) return { outcome: 'UNMATCHED', paymentId: null }
 

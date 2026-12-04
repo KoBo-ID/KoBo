@@ -31,7 +31,6 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
 
-  // The user menu closes on Escape (returning focus to its button) and on a press outside it.
   useEffect(() => {
     if (!profileDropdownOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -50,10 +49,6 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
     };
   }, [profileDropdownOpen]);
 
-  /* On Home the bar starts transparent over the full-viewport hero and only
-     turns solid once the hero has scrolled past it. Every other route keeps
-     the solid bar. Only colours change between states - heights, paddings and
-     border widths are identical - so no element ever moves. */
   const isHome = location.pathname === '/';
   const [overHero, setOverHero] = useState(isHome);
   useEffect(() => {
@@ -65,8 +60,6 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
     if (!hero) return;
     const headerPx =
       parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-height')) || 72;
-    // Shrink the root by the bar's height: the hero counts as "under the bar"
-    // until its bottom edge passes the bar's bottom edge.
     const io = new IntersectionObserver(([entry]) => setOverHero(entry.isIntersecting), {
       rootMargin: `-${headerPx}px 0px 0px 0px`,
     });
@@ -75,9 +68,6 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
   }, [isHome]);
   const solid = !overHero;
 
-  // The chips exist to lift the controls off the hero art. Once the bar itself
-  // is solid they are redundant, so they fade out entirely rather than sitting
-  // as grey blocks on a white bar.
   const chipFill = solid ? 'transparent' : 'rgba(255, 255, 255, 0.3)';
   const chipBorder = solid ? 'transparent' : 'rgba(255, 255, 255, 0.6)';
   const fade =
@@ -97,10 +87,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
   const activeRentalsCount = useLiveTenancyCount();
   const activeVisitsCount = useScheduledVisitCount();
 
-  // Teman Sekamar: owners do not see it. The unread query only runs for a signed-in student; a FORBIDDEN (unverified) leaves
-  // `data` undefined, so no badge and no error is shown.
   const showMatching = !me?.isOwner;
-  // Poll only for students who can use matching (verified, or demo): an unverified student would get a 403 every minute.
   const unread = useMatchingUnread(!!me && showMatching && (me.campusVerified || me.user.isDemo));
   const matchingCount = showMatching && unread.data ? unread.data.messages + unread.data.requests : 0;
   const matchActive = location.pathname.startsWith(MATCH_BASE);
@@ -130,7 +117,6 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
           width: '100%',
         }}
       >
-        {/* Zone 1: Brand Group */}
         <Link
           to="/"
           className="kobo-header__brand"
@@ -140,9 +126,6 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
             gap: '0.6rem',
             textDecoration: 'none',
             flexShrink: 0,
-            /* Same chip treatment as "Kos Saya". Padding and radius are applied
-               in BOTH states so only the colours cross-fade and the logo never
-               shifts position. */
             padding: '0.3rem 0.8rem 0.3rem 0.5rem',
             borderRadius: '12px',
             backgroundColor: chipFill,
@@ -150,8 +133,6 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
             transition: fade,
           }}
         >
-          {/* The favicon mark is already brand teal on transparent, so it needs
-              no coloured tile behind it. */}
           <img
             src="/favicon.svg"
             alt=""
@@ -172,7 +153,6 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
           </span>
         </Link>
 
-        {/* Zone 2: Navigation Actions (Kos Saya + User Profile only) */}
         <nav className="kobo-header__nav" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexShrink: 0 }}>
           {showMatching && (
             <Link
@@ -195,7 +175,6 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
               }}
             >
               <Users size={16} />
-              {/* Phones: the label hides (same rule as Kos Saya); the aria-label keeps the name. */}
               <span className="kobo-nav-mykos__label">Teman Sekamar</span>
               {matchingCount > 0 && (
                 <span
@@ -262,8 +241,6 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
             )}
           </Link>
 
-          {/* Logged out: a single sign-in chip. Logged in: avatar + menu. */}
-          {/* Session still resolving (e.g. back from Google): a neutral placeholder, never the logged-out chip. */}
           {!me && sessionLoading && (
             <span aria-hidden="true" className="kobo-header__chip" style={{ width: '5.5rem', height: '2.4rem', borderRadius: '10px', backgroundColor: chipFill, border: `1px solid ${chipBorder}`, opacity: 0.6 }} />
           )}
@@ -301,7 +278,6 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
             </button>
           )}
 
-          {/* User Profile Trigger */}
           {me && (
           <div ref={profileRef} style={{ position: 'relative' }}>
             <button
@@ -355,7 +331,6 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
               )}
             </button>
 
-            {/* Dropdown Menu */}
             {profileDropdownOpen && (
               <div
                 className="animate-slide-up"

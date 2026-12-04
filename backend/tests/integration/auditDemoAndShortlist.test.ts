@@ -14,15 +14,12 @@ describe('[SIM-011] demo listings flag and DEMO_ISOLATION filtering', () => {
     const realKos = await prisma.kos.findFirstOrThrow({ where: { owner: { user: { isDemo: false } }, archivedAt: null }, select: { id: true } })
     const realStudent = await newStudent()
 
-    // With DEMO_ISOLATION off (test default), everyone sees both demo and real listings, properly flagged.
     const unfiltered = await caller.kos.list()
     expect(unfiltered.find((k) => k.id === demoKos.id)?.isDemoListing).toBe(true)
     expect(unfiltered.find((k) => k.id === realKos.id)?.isDemoListing).toBe(false)
 
-    // Turn DEMO_ISOLATION on.
     process.env.DEMO_ISOLATION = '1'
 
-    // Anonymous viewer: demo listings excluded from list and search.
     const anonList = await caller.kos.list()
     expect(anonList.some((k) => k.isDemoListing)).toBe(false)
     expect(anonList.some((k) => k.id === demoKos.id)).toBe(false)
@@ -32,7 +29,6 @@ describe('[SIM-011] demo listings flag and DEMO_ISOLATION filtering', () => {
     expect(anonSearch.some((k) => k.isDemoListing)).toBe(false)
     expect(anonSearch.some((k) => k.id === demoKos.id)).toBe(false)
 
-    // Real signed-in student: demo listings excluded from list and search.
     const realList = await callerFor(realStudent.id).kos.list()
     expect(realList.some((k) => k.isDemoListing)).toBe(false)
     expect(realList.some((k) => k.id === demoKos.id)).toBe(false)
@@ -40,7 +36,6 @@ describe('[SIM-011] demo listings flag and DEMO_ISOLATION filtering', () => {
     const realSearch = await callerFor(realStudent.id).kos.search({})
     expect(realSearch.some((k) => k.isDemoListing)).toBe(false)
 
-    // Demo viewer: sees everything, with accurate flags (even if callerFor omits options.isDemo, DB is checked).
     const demoList = await callerFor(DEMO_STUDENT_ID).kos.list()
     expect(demoList.find((k) => k.id === demoKos.id)?.isDemoListing).toBe(true)
     expect(demoList.find((k) => k.id === realKos.id)?.isDemoListing).toBe(false)
@@ -49,7 +44,6 @@ describe('[SIM-011] demo listings flag and DEMO_ISOLATION filtering', () => {
     expect(demoSearch.find((k) => k.id === demoKos.id)?.isDemoListing).toBe(true)
     expect(demoSearch.find((k) => k.id === realKos.id)?.isDemoListing).toBe(false)
 
-    // Direct kos.detail for a demo listing still returns it flagged for anonymous and real viewers.
     const anonDetail = await caller.kos.detail({ id: demoKos.id })
     expect(anonDetail.id).toBe(demoKos.id)
     expect(anonDetail.isDemoListing).toBe(true)
@@ -115,7 +109,6 @@ describe('[SIM-010] roommate shortlist shareable room', () => {
         rooms: {
           create: [
             { roomNumber: 'S1', floor: 1, type: 'Standar', size: '3x3', bedType: 'Single', priceMonthly: 1_500_000, maxOccupants: 1, occupancy: 'VACANT' },
-            // Occupied shareable room must not be returned.
             { roomNumber: 'S2', floor: 1, type: 'Berdua', size: '4x4', bedType: 'Twin', priceMonthly: 2_400_000, maxOccupants: 2, occupancy: 'OCCUPIED' },
           ],
         },
@@ -156,7 +149,6 @@ describe('[SIM-010] roommate shortlist shareable room', () => {
     expect(singleEntry.priceFrom).toBe(1_500_000)
     expect(singleEntry.shareable).toBeNull()
 
-    // M3 pair cost = 1_300_000 * 2 = 2_600_000 < M2 (3_000_000); M1 is single (1_800_000) so priceFrom stays 1_800_000.
     expect(mixedEntry.priceFrom).toBe(1_800_000)
     expect(mixedEntry.shareable).toEqual({
       roomId: m3.id,

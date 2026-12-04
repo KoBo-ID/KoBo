@@ -93,9 +93,7 @@ const ApplicationForm: React.FC<{ kos: KosDetail; room: KosDetail['rooms'][numbe
     : null;
   const notAffiliated = kos.studentDiscountAmount > 0 && !!discountStatus.data?.verified && !discountStatus.data.affiliated;
 
-  // Before a first application: the emergency contact (with consent) and the current Syarat. The server enforces it too.
   const missingProfile = !!me && me.profileConsentsRequired && (!me.emergencyContact || !me.termsCurrent);
-  // The Syarat are accepted right here (the Profile page no longer carries the button).
   const acceptTerms = useMutation(trpc.auth.acceptTerms.mutationOptions({
     onSuccess: () => qc.invalidateQueries({ queryKey: trpc.auth.me.queryKey() }),
   }));

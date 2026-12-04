@@ -8,8 +8,6 @@ interface RulesAccordionProps {
 }
 
 export const RulesAccordion: React.FC<RulesAccordionProps> = ({ rules }) => {
-  // Collapsed by default: every group title and its fine stay visible in one short list, and the section
-  // never grows past a normal window. A group opens on demand.
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const allOpen = rules.length > 0 && expanded.size === rules.length;
 

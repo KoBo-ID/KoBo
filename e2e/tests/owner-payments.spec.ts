@@ -2,12 +2,9 @@ import type { Page } from '@playwright/test'
 import { test, expect } from './fixtures'
 import { expireAttempt, expireHold, heldRoom, newOwnerWorld, shiftDueDates, sql, trpcPost, trpcRaw, watch, expectHttpErrors, type HeldRoom } from './seams'
 
-// The owner records money that arrived outside the app ("Tandai Lunas") and sends billing reminders.
-// Demo-account restriction does not apply: payment.recordManual has no isDemo check, so there is nothing to refuse.
-
 test.skip(!!process.env.BASE_URL, 'needs the e2e hooks and database, which only the local e2e server provides')
 
-const FIRST_INVOICE = 1_525_000 // 1.500.000 rent + 25.000 application fee, no campus discount
+const FIRST_INVOICE = 1_525_000
 
 const openBoard = (page: Page, kosId: string) => page.goto(`/owner/dashboard?kos=${kosId}`)
 const boardRow = (page: Page, roomNumber: string) => page.getByRole('row').filter({ hasText: `Kamar ${roomNumber}` })
@@ -221,7 +218,6 @@ test('scenario 23: the billing reminder opens a WhatsApp message with the invoic
   const room = owner.rooms[0]
   watch(owner.page, problems)
   try {
-    // Month 1 paid by hand; month 2 then exists and is pushed 45 days into the past so it is overdue.
     expect((await recordViaApi(held)).status).toBe(200)
     await shiftDueDates(held.tenancyId, 45)
     const [next] = await sql<{ id: string; amount: number }>(`SELECT id, amount FROM "Invoice" WHERE "tenancyId" = $1 AND status = 'UNPAID' ORDER BY "dueDate" LIMIT 1`, [held.tenancyId])
@@ -245,7 +241,6 @@ test('scenario 23: the billing reminder opens a WhatsApp message with the invoic
     await expect(link).toHaveAttribute('target', '_blank')
 
     await test.step('sending a reminder changes no money and no status', async () => {
-      // Sorted: the dates were moved, so due-date order no longer matches month order.
       expect((await invoiceStatuses(held.tenancyId)).sort()).toEqual(['PAID', 'UNPAID', 'UNPAID'])
       expect(await sql('SELECT id FROM "Payment" WHERE "invoiceId" = $1', [next.id])).toHaveLength(0)
     })

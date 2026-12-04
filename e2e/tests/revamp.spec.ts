@@ -75,7 +75,6 @@ test('each page sets its own tab title and Home returns on back', async ({ page 
   const kosName = (await cardLink.innerText()).trim()
   await cardLink.click()
   await expect(page).toHaveURL(/\/kos\//)
-  // Search's own title also starts with "KoBo |", so require the kos name to prove Detail set it.
   await expect(page).toHaveTitle(new RegExp(`^KoBo \\| ${kosName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}, .+$`))
   await page.goBack()
   await page.goBack()
@@ -94,7 +93,6 @@ test('popular-campus chips fit the hero at 1280x650 and wrap to at most two rows
   await page.screenshot({ path: test.info().outputPath('chips-1280x650.png') })
   await page.setViewportSize({ width: 390, height: 844 })
   await expect.poll(() => chips.evaluateAll((els) => new Set(els.map((el) => Math.round(el.getBoundingClientRect().top))).size)).toBeLessThanOrEqual(2)
-  // The real tap target is the ::before overlay, positioned against the padding box (inside the border).
   const hits = await chips.evaluateAll((els) =>
     els.map((el) => {
       const rect = el.getBoundingClientRect()
@@ -108,7 +106,6 @@ test('popular-campus chips fit the hero at 1280x650 and wrap to at most two rows
     }),
   )
   for (const hit of hits) expect(hit.height).toBeGreaterThanOrEqual(44)
-  // Wrapped rows must not share tap area.
   for (let i = 0; i < hits.length; i++) {
     for (let j = i + 1; j < hits.length; j++) {
       const a = hits[i], b = hits[j]
@@ -199,8 +196,6 @@ test('a long kos name is truncated with an ellipsis, not clipped', async ({ brow
     const h3 = owner.page.getByRole('heading', { name: owner.kosName, exact: true })
     await expect(h3).toBeVisible()
     const result = await h3.evaluate((el) => {
-      // The inline link keeps its full text width and the h3 clips it, so the link's own box cannot prove
-      // containment; instead check that the stretched link still wins a hit test just below the title.
       const rect = el.getBoundingClientRect()
       const hit = document.elementFromPoint(rect.left + 8, rect.bottom + 6)
       return {
@@ -220,12 +215,10 @@ test('a new kos explains missing rules and locations without empty POI filters',
   try {
     await owner.page.goto(`/kos/${owner.kosId}`)
     await expect(owner.page.getByText('Pemilik belum mengisi tata tertib dan denda.', { exact: true })).toBeVisible()
-    // Either the old empty message (no snapshot) or the catalogue list: never a filter chip without places behind it.
     await expect(owner.page.getByRole('heading', { name: 'Lokasi dan sekitar kos' })).toBeVisible()
     const chips = await owner.page.locator('.nearby-chips button').count()
     if (chips === 0) await expect(owner.page.getByText('Belum ada data lokasi untuk kos ini.', { exact: true })).toBeVisible()
     else {
-      // Opens on Sorotan when there is anything to highlight; either way the open view lists a place or offers "Tampilkan ... lagi" for places beyond the primary radius.
       expect(chips).toBeLessThanOrEqual(16)
       await expect(owner.page.locator('.nearby-route, .kos-poi button[aria-expanded]').first()).toBeVisible()
     }

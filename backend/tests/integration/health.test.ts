@@ -104,7 +104,7 @@ describe('Healthchecks pings', () => {
     const [url, init] = fetch.mock.calls[0] as unknown as [string, { signal: AbortSignal }]
     expect(url).toBe('https://hc-ping.com/abc-key/outbox')
     expect(init.signal).toBeInstanceOf(AbortSignal)
-    beat('outbox', T0 + 15_000) // throttled: at most one ping a minute per worker
+    beat('outbox', T0 + 15_000)
     expect(fetch).toHaveBeenCalledTimes(1)
     beat('outbox', T0 + 61_000)
     expect(fetch).toHaveBeenCalledTimes(2)

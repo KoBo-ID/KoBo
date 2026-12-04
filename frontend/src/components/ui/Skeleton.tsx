@@ -8,7 +8,6 @@ interface SkeletonProps {
   style?: React.CSSProperties;
 }
 
-/** Gradient-shimmer placeholder. All styling (tokens, sweep, reduced motion) lives in styles/skeleton.css. */
 export const Skeleton: React.FC<SkeletonProps> = ({
   width = '100%',
   height = '1rem',

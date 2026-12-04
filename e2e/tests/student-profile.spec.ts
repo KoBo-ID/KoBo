@@ -6,9 +6,6 @@ async function closeAll(...contexts: (BrowserContext | undefined)[]) {
   await Promise.all(contexts.map((c) => c?.close().catch(() => undefined)))
 }
 
-// Items 2, 3 and 4: emergency contact with consent, the owner's tenant profile, and the payment reminder worker.
-// The server runs with REQUIRE_PROFILE_CONSENTS=0 (see start-server.mjs); the gate itself is covered by integration tests.
-
 test('a student saves an emergency contact with consent, keeps it after a reload, and can withdraw it', async ({ browser, problems }) => {
   const student = await newStudent(browser, { label: 'ec-student' })
   watch(student.page, problems)
@@ -66,7 +63,6 @@ test('the owner opens the tenant profile: phone and emergency contact appear onl
     await approve(owner, owner.kosId, applicationId)
     const [view] = await sql<{ n: string }>('SELECT count(*)::text AS n FROM "TenantProfileView" WHERE "tenantUserId" = $1', [student.userId])
     expect(Number(view.n)).toBe(1)
-    // Approved: the same call the modal makes now returns the number and the contact the student consented to share.
     const again = await trpcGet<{ phone: string | null; emergencyContact: { name: string } | null; accepted: boolean }>(owner.ctx, `owner.tenant.tenantProfile?input=${encodeURIComponent(JSON.stringify({ kosId: owner.kosId, applicationId }))}`)
     expect(again).toMatchObject({ accepted: true, phone: '081200000011', emergencyContact: { name: 'Pak Budi' } })
   } finally {
@@ -92,7 +88,6 @@ test('the reminder worker sends H-1 once, tells the owner, and never touches a s
     }
     await sql('UPDATE "User" SET "notifyOptOut" = true WHERE id = $1', [quiet.userId])
 
-    // 10:00 WIB today, so the quiet hours never decide this test.
     const [{ d }] = await sql<{ d: string }>(`SELECT to_char((now() AT TIME ZONE 'Asia/Jakarta')::date, 'YYYY-MM-DD') AS d`)
     const at = new Date(`${d}T10:00:00+07:00`)
     await tick(owner.ctx, 'notify', at)

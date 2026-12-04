@@ -12,7 +12,6 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { safeNext } from '../lib/safeNext';
 import { useAppStore } from '../store/AppContext';
 
-/** Landing page of the emailed reset link: /reset-password?token=... (or ?error=INVALID_TOKEN). */
 export const ResetPassword: React.FC = () => {
   useDocumentTitle('Atur ulang kata sandi');
   const navigate = useNavigate();
@@ -21,7 +20,6 @@ export const ResetPassword: React.FC = () => {
   const linkError = params.get('error');
   const { refreshSession } = useAuthActions();
   const { addToast } = useAppStore();
-  // `next` rides the emailed link (SIM-022); it always goes through safeNext.
   const nextRaw = params.get('next');
   const next = nextRaw ? safeNext(nextRaw) : null;
   const nextQuery = next && next !== '/' ? `?next=${encodeURIComponent(next)}` : '';

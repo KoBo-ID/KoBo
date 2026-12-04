@@ -3,9 +3,6 @@ import { test, expect } from './fixtures'
 import { outboxCode, uniqueIp } from './accounts'
 import { expireSession, hold, newContext, newOwnerWorld, newStudent, sql, trpcPost, trpcRaw, watch, expectHttpErrors, wibDate } from './seams'
 
-// Edge cases around the booking flow: signed-out visitors, a session that dies mid-form, read-only demo accounts,
-// an unverified e-mail address, and whether the prices on screen are the prices the server bills.
-
 test.skip(!!process.env.BASE_URL, 'needs the e2e hooks and database, which only the local e2e server provides')
 
 const digits = (text: string | null) => Number((text ?? '').replace(/\D/g, ''))

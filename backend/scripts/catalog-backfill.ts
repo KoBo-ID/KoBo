@@ -1,10 +1,3 @@
-// Operator tool: stamp region + nearby snapshot on existing kos, once the Region and PlaceCatalog tables are loaded.
-//
-//   npm run catalog:backfill -w backend              (only kos without a desaCode)
-//   npm run catalog:backfill -w backend -- --all     (rebuild every kos, e.g. after a new catalogue version)
-//
-// The old per-kos text rows (Poi) are left alone: they carry no coordinates, so they cannot be matched to catalogue rows without
-// guessing. kos.detail shows `nearby` when a snapshot exists and the Poi list otherwise.
 import '../src/env.ts'
 import { createPrisma } from '../src/db/client.ts'
 import { requireEnv } from '../src/env.ts'

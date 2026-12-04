@@ -4,13 +4,11 @@ import { GraduationCap, Hourglass } from 'lucide-react';
 import { useSession } from '../../lib/session';
 import { safeNext } from '../../lib/safeNext';
 
-/** True when a signed-in, non-demo user has no live student verification (the server is the enforcer; this only guides). */
 export function useNeedsVerification(): boolean {
   const { me } = useSession();
   return !!me && me.studentVerificationRequired && !me.user.isDemo && !me.isOwner && !me.campusVerified;
 }
 
-/** `/profile/verifikasi?next=<this page>` so verifying brings the student back here. Never loops back to /profile itself. */
 export function useVerifyLink(): string {
   const { pathname, search } = useLocation();
   const next = safeNext(`${pathname}${search}`, '/');
@@ -19,7 +17,6 @@ export function useVerifyLink(): string {
 
 const submittedLabel = (iso: string) => `${new Date(iso).toLocaleString('id-ID', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })} WIB`;
 
-/** One line for signed-out visitors next to the booking actions: the gate is explained before they hit it. */
 export const StudentOnlyNote: React.FC = () => {
   const { me, isLoading } = useSession();
   if (me || isLoading) return null;
@@ -31,7 +28,6 @@ export const StudentOnlyNote: React.FC = () => {
   );
 };
 
-/** Banner above a form the server refuses to unverified students. Never replaces the form. */
 export const VerifyPrompt: React.FC<{ what: string }> = ({ what }) => {
   const { me } = useSession();
   const needs = useNeedsVerification();

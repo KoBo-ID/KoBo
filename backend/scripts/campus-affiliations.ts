@@ -1,8 +1,3 @@
-// Operator tool: the platform-wide "Kampus Mitra" list (students of these campuses get the kos discount).
-//
-//   npx tsx scripts/campus-affiliations.ts list
-//   npx tsx scripts/campus-affiliations.ts add <campusId> "<label>"    (a parent campus also covers its branches)
-//   npx tsx scripts/campus-affiliations.ts remove <campusId>           (sets active = false; the row stays)
 import '../src/env.ts'
 import { createPrisma } from '../src/db/client.ts'
 import { requireEnv } from '../src/env.ts'

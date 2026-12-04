@@ -21,20 +21,17 @@ import {
 test.describe('D3 — Rental Application, Approval, Discount, Payment, Kuitansi & Lease Lifecycle (P1)', () => {
   test('D3-01/D3-02: StartDate/Duration BVA & MIN_FIRST_INVOICE Rp 10.000 frontend-vs-backend clamp parity', async ({ browser }) => {
     const t0 = Date.now()
-    // Create kos with rent=500_000, fee=0, discount=500_000 to test MIN_FIRST_INVOICE=10_000 clamp
     const own = await newApprovedOwner(browser, { label: 'd3-clamp', rooms: 1, price: 500_000, discount: 500_000 })
     await sql(`UPDATE "Kos" SET "applicationFee" = 0 WHERE id = $1`, [own.kosId])
 
     const stu = await newVerifiedStudent(browser, { label: 'd3-clamp-stu', campusId: 'binus-syahdan', consents: true })
     stu.probe.allowHttp(/400.*application\.create/)
 
-    // BVA: yesterday, +121d, duration 0, duration 13
     const yest = await trpcRaw(stu.page, 'application.create', { roomId: own.rooms[0].id, startDate: wibDate(-1), durationMonths: 1 })
     const far = await trpcRaw(stu.page, 'application.create', { roomId: own.rooms[0].id, startDate: wibDate(121), durationMonths: 1 })
     const dur0 = await trpcRaw(stu.page, 'application.create', { roomId: own.rooms[0].id, startDate: wibDate(2), durationMonths: 0 })
     const dur13 = await trpcRaw(stu.page, 'application.create', { roomId: own.rooms[0].id, startDate: wibDate(2), durationMonths: 13 })
 
-    // Open /checkout/:id and read displayed first payment estimate
     await stu.page.goto(`/checkout/${own.kosId}?room=${own.rooms[0].id}&duration=1`)
     await stu.page.waitForSelector('h1')
     const checkoutText = await stu.page.locator('main').innerText()
@@ -42,7 +39,6 @@ test.describe('D3 — Rental Application, Approval, Discount, Payment, Kuitansi 
     const snap = await stu.probe.snap('d3-checkout-min-invoice-mismatch')
     const dom = await stu.probe.measureDom()
 
-    // Submit application & approve -> inspect real Invoice #1 amount in DB
     const app = await trpcPost<{ id: string }>(stu.page, 'application.create', {
       roomId: own.rooms[0].id,
       startDate: wibDate(2),
@@ -126,7 +122,6 @@ test.describe('D3 — Rental Application, Approval, Discount, Payment, Kuitansi 
       [app.id],
     )
 
-    // 1. Trigger 503 outage -> payment.start fails 502, then retry succeeds
     await xendit.outage(stu.page, row.invoiceId)
     const failStart = await trpcRaw(stu.page, 'payment.start', { invoiceId: row.invoiceId })
     expect(failStart.status).toBe(502)
@@ -136,7 +131,6 @@ test.describe('D3 — Rental Application, Approval, Discount, Payment, Kuitansi 
     })
     expect(okStart.kind).toBe('REDIRECT')
 
-    // 2. Owner tries manual payment while online attempt is live -> MUST be 409 CONFLICT
     const manBlocked = await trpcRaw(own.page, 'payment.recordManual', {
       kosId: own.kosId,
       invoiceId: row.invoiceId,
@@ -145,7 +139,6 @@ test.describe('D3 — Rental Application, Approval, Discount, Payment, Kuitansi 
     })
     expect(manBlocked.status).toBe(409)
 
-    // Check owner dashboard ?tab=tindakan whether "Tandai lunas" / "Catat" button is enabled during AWAITING_ONLINE
     await own.page.goto('/owner/dashboard?tab=tindakan')
     await own.page.waitForTimeout(500)
     const tindakanBtn = own.page.getByRole('button', { name: /Tandai lunas|Catat/i }).first()
@@ -153,7 +146,6 @@ test.describe('D3 — Rental Application, Approval, Discount, Payment, Kuitansi 
       ? await tindakanBtn.isEnabled({ timeout: 3000 }).catch(() => false)
       : false
 
-    // 3. Test ?result=cancel return UX (60s lockout bug check)
     await stu.page.goto(`/my-kos?payment=${okStart.paymentId}&result=cancel`, { waitUntil: 'commit', timeout: 15_000 })
     await stu.page.waitForSelector('h1', { timeout: 15_000 })
     await stu.page.waitForTimeout(1000)
@@ -161,12 +153,10 @@ test.describe('D3 — Rental Application, Approval, Discount, Payment, Kuitansi 
     const waitingVisibleAfterCancel = await stu.page.getByText(/Menunggu konfirmasi pembayaran/i).isVisible().catch(() => false)
     const cancelSnap = await stu.probe.snap('d3-mykos-after-cancel')
 
-    // 4. Complete payment via real Xendit webhook
     const wh = await webhook(stu.page, sessionCompleted(okStart.paymentId, row.amount))
     expect(wh.status).toBe(200)
     expect(wh.json.result).toBe('SETTLED')
 
-    // 5. Owner raises room price AFTER approval -> verify MyKos display vs Invoice #2 agreedMonthlyRent
     const mineKos = await trpcGet<{ id: string; rooms: { id: string; roomNumber: string; floor: number; type: string; size: string; bedType: string }[] }[]>(own.page, 'owner.myKos')
     const r0 = mineKos.find((k) => k.id === own.kosId)!.rooms[0]
     await trpcPost(own.page, 'owner.room.update', {
@@ -184,7 +174,7 @@ test.describe('D3 — Rental Application, Approval, Discount, Payment, Kuitansi 
       [row.tenancyId],
     )
     expect(invoices.length).toBe(2)
-    expect(invoices[1].amount).toBe(1_500_000) // agreedMonthlyRent locked!
+    expect(invoices[1].amount).toBe(1_500_000)
 
     await stu.page.goto('/my-kos')
     await stu.page.waitForTimeout(500)
@@ -193,7 +183,6 @@ test.describe('D3 — Rental Application, Approval, Discount, Payment, Kuitansi 
     const myKosDom = await stu.probe.measureDom()
     const myKosSnap = await stu.probe.snap('d3-mykos-active-pricelock')
 
-    // 6. Kuitansi check: authorized student & owner view + unauthorized stranger IDOR
     const [{ receiptNo }] = await sql<{ receiptNo: number }>(`SELECT "receiptNo" FROM "Payment" WHERE id = $1`, [okStart.paymentId])
     await own.page.goto(`/kuitansi/${receiptNo}`)
     await expect(own.page.getByText(/LUNAS/i)).toBeVisible()
@@ -208,7 +197,6 @@ test.describe('D3 — Rental Application, Approval, Discount, Payment, Kuitansi 
     const idorKuitansi = await trpcRaw(stranger.page, 'kuitansi.get', { receiptNo }, 'GET')
     expect(idorKuitansi.status).toBe(404)
 
-    // 7. Post-tenancy review & owner reply
     const rev = await trpcPost<{ id: string }>(stu.page, 'review.create', {
       tenancyId: row.tenancyId,
       rating: 5,
@@ -286,11 +274,9 @@ test.describe('D3 — Rental Application, Approval, Discount, Payment, Kuitansi 
     )
     const pay = await trpcPost<{ paymentId: string }>(stu.page, 'payment.start', { invoiceId: row.invoiceId })
 
-    // Expire the 24h hold and backdate invoice dueDate so it's in the past
     await sql(`UPDATE "Tenancy" SET "expiresAt" = now() - interval '2 hours', status = 'ENDED', "endedAt" = now() - interval '1 hour' WHERE id = $1`, [row.tenancyId])
     await sql(`UPDATE "Invoice" SET "dueDate" = CURRENT_DATE - 5 WHERE id = $1`, [row.invoiceId])
 
-    // Late webhook arrives after hold ended -> MUST queue refund and NEVER revive tenancy
     await xendit.refundMode(stu.page, pay.paymentId, 'FAILED')
     const wh = await webhook(stu.page, sessionCompleted(pay.paymentId, row.amount))
     expect(wh.status).toBe(200)
@@ -301,7 +287,6 @@ test.describe('D3 — Rental Application, Approval, Discount, Payment, Kuitansi 
     expect(tenAfter.status).toBe('ENDED')
     expect(payAfter.status).toBe('REFUND_FAILED')
 
-    // Check owner dashboard ?tab=tindakan for simultaneous all-clear banner + failed-refund alert
     await own.page.goto('/owner/dashboard?tab=tindakan')
     await own.page.waitForTimeout(500)
     const dashText = await own.page.locator('main').innerText()
@@ -311,7 +296,6 @@ test.describe('D3 — Rental Application, Approval, Discount, Payment, Kuitansi 
     const dashSnap = await own.probe.snap('d3-owner-allclear-refund-clash')
     const dashDom = await own.probe.measureDom()
 
-    // Check D3-12: student applies to another kos -> owner calls tenantProfile -> does lapsed ENDED hold count as overdue?
     const own2 = await newApprovedOwner(browser, { label: 'd3-tp2', rooms: 1, price: 1_200_000, discount: 0 })
     const app2 = await trpcPost<{ id: string }>(stu.page, 'application.create', {
       roomId: own2.rooms[0].id,

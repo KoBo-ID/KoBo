@@ -5,11 +5,6 @@ import { MATCH_BASE, formatChatTime } from '../../lib/matching';
 import '../../styles/matching.css';
 import '../../styles/matching-chat.css';
 
-/**
- * The list of connections in Pesan. Props: `connections` (newest activity first); `activeId` marks the open conversation.
- * Each row links to /teman-sekamar/pesan/:id and shows the partner name, the time of the last message, the unread count
- * and an "Berakhir" tag when the connection ended.
- */
 export const ConversationList: React.FC<{ connections: PartnerConnectionView[]; activeId?: string }> = ({ connections, activeId }) => (
   <ul className="mc-convs" aria-label="Percakapan">
     {connections.map((c) => {

@@ -5,22 +5,14 @@ export interface StepperProps {
   steps: {
     id: string;
     label: string;
-    /** Overrides the position-based state (e.g. a KTM under review is 'current', not done). */
     status?: 'done' | 'current' | 'pending';
-    /** Short state text shown under the label and read by screen readers (e.g. "Menunggu pemeriksaan"). */
     caption?: string;
   }[];
-  /** 0-based index of the step being shown. */
   current: number;
-  /** 0-based index of the furthest step reached; only steps up to it can be clicked. */
   furthest: number;
   onStepClick?: (index: number) => void;
 }
 
-/**
- * Numbered progress for a multi-step form. Done steps show a check, upcoming steps are named for screen readers, so
- * colour is never the only signal. Below 40rem the labels fold into one "Langkah n dari N" live line (styles: auth-page.css).
- */
 export const Stepper: React.FC<StepperProps> = ({ steps, current, furthest, onStepClick }) => {
   const shown = Math.min(Math.max(current, 0), steps.length - 1);
   return (

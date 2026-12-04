@@ -1,4 +1,3 @@
-// A-014: lifecycle error branches and operator CLIs that had no test.
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -14,7 +13,6 @@ beforeEach(() => resetDb(prisma))
 const BACKEND = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const errorFrom = async (p: Promise<unknown>) => (await p.then(() => null, (e: unknown) => e)) as TRPCError | null
 
-/** Run a backend script against the test database, like `npm run <script> -w backend -- args`. */
 function runScript(script: string, args: string[]) {
   const r = spawnSync(process.execPath, ['--import', 'tsx', `scripts/${script}`, ...args], {
     cwd: BACKEND,
@@ -60,7 +58,6 @@ describe('payment.start provider branches', () => {
     expect(e?.code).toBe('BAD_GATEWAY')
     expect(e?.message).not.toContain('secret-detail')
     expect(await prisma.payment.findFirstOrThrow({ where: { invoiceId } })).toMatchObject({ status: 'FAILED', failureCode: 'PROVIDER_ERROR' })
-    // The failed attempt frees the invoice: a retry opens a new attempt.
     const retry = xendit(vi.fn().mockResolvedValue(session('https://checkout.xendit.co/web/ps_ok')) as never)
     expect((await callerFor(student.id, { paymentService: retry }).payment.start({ invoiceId })).kind).toBe('REDIRECT')
   })
@@ -120,4 +117,3 @@ describe('owners:approve CLI', () => {
     expect(r.out).toContain('Usage')
   })
 })
-

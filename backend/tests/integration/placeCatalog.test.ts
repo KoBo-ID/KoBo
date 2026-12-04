@@ -21,7 +21,6 @@ async function ownerWithKos() {
   const owner = await prisma.ownerProfile.findFirstOrThrow({ where: { kos: { some: {} } }, include: { kos: { take: 2, orderBy: { id: 'asc' } } } })
   return { userId: owner.userId, kos: owner.kos[0]!, other: await prisma.kos.findFirstOrThrow({ where: { ownerId: { not: owner.id } } }) }
 }
-/** Moves a seeded kos to the fixture origin so the fixture places are around it. */
 async function kosAtOrigin() {
   const o = await ownerWithKos()
   await prisma.kos.update({ where: { id: o.kos.id }, data: { lat: ORIGIN.lat, lng: ORIGIN.lng } })
@@ -331,7 +330,6 @@ describe('region, campus and search', () => {
 
   it('kos.search filters by regionCode at any level and keeps other filters', async () => {
     const { kos } = await ownerWithKos()
-    // The seed sits around Jakarta, inside the fixture province's box: move every other kos away so only this one can match.
     await prisma.kos.updateMany({ where: { id: { not: kos.id } }, data: { lat: -2, lng: 120, desaCode: null } })
     await prisma.kos.update({ where: { id: kos.id }, data: { desaCode: '99.01.01.1001', regionConfidence: 'polygon' } })
     for (const regionCode of ['99', '99.01', '99.01.01', '99.01.01.1001']) {
@@ -351,7 +349,6 @@ describe('region, campus and search', () => {
       expect((await caller.kos.search({ regionCode })).map((k) => k.id)).toEqual([kos.id])
     }
     expect(await caller.kos.search({ regionCode: '99.01.02' })).toEqual([])
-    // Every hit really lies inside the region: nothing outside leaks in through the fallback.
     const hits = await caller.kos.search({ regionCode: '99' })
     expect(hits.every((k) => k.id !== other.id)).toBe(true)
   })

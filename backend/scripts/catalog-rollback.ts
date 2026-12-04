@@ -1,10 +1,3 @@
-// Operator tool: go back to an earlier catalogue version by loading its file again.
-//
-//   npm run catalog:rollback -w backend -- list
-//   npm run catalog:rollback -w backend -- <regions|places|campuses> <file-of-the-earlier-version>
-//
-// The importer is idempotent and removes rows of any other version, so the result is exactly the earlier file. Keep the previous
-// `*.csv.gz` next to the new one (Bryan's rule: never delete a loaded version's file until the next one has been checked).
 import '../src/env.ts'
 import { createPrisma } from '../src/db/client.ts'
 import { requireEnv } from '../src/env.ts'

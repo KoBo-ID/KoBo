@@ -9,7 +9,7 @@ test('offline search observations and reconnect',async({page})=>{
  await page.context().setOffline(true)
  await page.getByRole('button',{name:'Cari',exact:true}).click()
  await expect(page).toHaveURL(/q=audit-offline-absent/)
- await page.waitForTimeout(5000) // Observe a sustained offline state, not a readiness assertion.
+ await page.waitForTimeout(5000)
  const offline={url:new URL(page.url()).pathname+new URL(page.url()).search,domCards:await page.locator('.search-cards-grid h3').count(),firstCardVisible:await page.locator('.search-cards-grid h3').first().isVisible(),alertCount:await page.getByRole('alert').count(),loadingVisible:await page.getByText('Memuat daftar kos').isVisible()}
  await page.screenshot({path:'notes/analysis/2026-10-27-workflow/artifacts/offline-stale-search.png'})
  await page.context().setOffline(false)

@@ -2,8 +2,6 @@ import { test, expect } from '../gap/fixtures'
 import { apply, approve, expectHttpErrors, newOwnerWorld, newStudent, sql, trpcPost, trpcRaw, watch } from '../gap/helpers'
 import { wibDate } from './seams'
 
-// Owner workspace gaps: inbox counts from hand-made rows, the student's rupiah after approval, and the cross-owner wall in the browser.
-
 test.skip(!!process.env.BASE_URL, 'needs the e2e hooks and database, which only the local e2e server provides')
 
 const VIEWPORTS = [
@@ -22,7 +20,6 @@ test('[G-050][R-104] "Perlu tindakan" counts exactly the pending applications an
     await apply(second, owner.rooms[1].id)
     await trpcPost(first.page, 'visit.create', { kosId: owner.kosId, date: wibDate(3), timeSlot: 'PAGI' })
 
-    // Before the decision the student sees a pending application, not a held room (spec: no hold before approval).
     await first.page.goto('/my-kos')
     await first.page.getByRole('tab', { name: /Pengajuan Sewa/ }).click()
     await expect(first.page.getByText('Menunggu Pemilik').first()).toBeVisible()
@@ -35,10 +32,8 @@ test('[G-050][R-104] "Perlu tindakan" counts exactly the pending applications an
 
     await approve(owner, owner.kosId, appA)
     await owner.page.reload()
-    // one pending application (second student) + one scheduled survey; the approved one is now the student's to pay
     await expect(owner.page.getByRole('tab', { name: /Perlu tindakan/ })).toContainText('2')
 
-    // The student's first payment is rent + application fee - student discount, in whole rupiah: 1,500,000 + 25,000 - 200,000.
     for (const vp of VIEWPORTS) {
       await first.page.setViewportSize(vp)
       await first.page.goto('/my-kos')
@@ -75,7 +70,6 @@ test('[G-051][R-002] owner B never sees owner A\'s kos in the browser, cannot re
     const [stored] = await sql<{ roomNumber: string; priceMonthly: number }>('SELECT "roomNumber", "priceMonthly" FROM "Room" WHERE id = $1', [roomA.id])
     expect(stored).toEqual({ roomNumber: roomA.roomNumber, priceMonthly: 1_500_000 })
 
-    // B's own write works and survives a reload, on the public page the students use.
     const roomB = b.rooms[0]
     await trpcPost(b.page, 'owner.room.update', { kosId: b.kosId, roomId: roomB.id, roomNumber: roomB.roomNumber, floor: 1, type: 'Standar', size: '3 x 3 m', bedType: 'Single', priceMonthly: 1_800_000 })
     await b.page.goto(`/kos/${b.kosId}`)

@@ -5,21 +5,15 @@ export interface KosSection {
   label: string;
 }
 
-/**
- * Sticky in-page navigation for Kelola properti: plain anchors (keyboard and middle-click work), the URL hash follows the
- * section in view, and an IntersectionObserver marks the current one with aria-current. No library.
- */
 export const KosSectionNav: React.FC<{ sections: KosSection[] }> = ({ sections }) => {
   const [active, setActive] = useState(() => {
     const hash = window.location.hash.slice(1);
     return sections.some((s) => s.id === hash) ? hash : (sections[0]?.id ?? '');
   });
 
-  // A click wins over the spy while the browser is still scrolling to the target (the last sections cannot reach the band).
   const lockedUntil = useRef(0);
   const evaluate = useRef<() => void>(() => {});
 
-  // Scroll-spy: the last section touching the band below the sticky bars is the current one.
   useEffect(() => {
     const els = sections.map((s) => document.getElementById(s.id)).filter((el): el is HTMLElement => !!el);
     if (els.length === 0 || typeof IntersectionObserver === 'undefined') return;
@@ -41,7 +35,6 @@ export const KosSectionNav: React.FC<{ sections: KosSection[] }> = ({ sections }
     return () => observer.disconnect();
   }, [sections]);
 
-  // Keep the address in step without adding history entries.
   useEffect(() => {
     if (active && window.location.hash.slice(1) !== active && sections[0]?.id !== active) {
       window.history.replaceState(window.history.state, '', `#${active}`);

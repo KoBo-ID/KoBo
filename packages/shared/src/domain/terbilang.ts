@@ -1,7 +1,6 @@
 const ONES = ['', 'Satu', 'Dua', 'Tiga', 'Empat', 'Lima', 'Enam', 'Tujuh', 'Delapan', 'Sembilan', 'Sepuluh', 'Sebelas']
 const SCALES = ['', 'Ribu', 'Juta', 'Miliar']
 
-/** 1..999 in Indonesian words, Title Case, no trailing currency. */
 function below1000(n: number): string[] {
   const out: string[] = []
   const h = Math.floor(n / 100)
@@ -18,7 +17,6 @@ function below1000(n: number): string[] {
   return out
 }
 
-/** Integer rupiah 0..999,999,999,999 in Indonesian words: terbilang(1250000) is "Satu Juta Dua Ratus Lima Puluh Ribu Rupiah". */
 export function terbilang(n: number): string {
   if (!Number.isInteger(n) || n < 0 || n > 999_999_999_999) throw new RangeError('terbilang: integer 0..999999999999 required')
   if (n === 0) return 'Nol Rupiah'
@@ -27,7 +25,6 @@ export function terbilang(n: number): string {
   groups.forEach((g, i) => {
     if (g === 0) return
     const scale = SCALES[3 - i]!
-    // "Seribu", not "Satu Ribu"; "Satu Juta" and "Satu Miliar" keep Satu.
     if (scale === 'Ribu' && g === 1) words.push('Seribu')
     else words.push(...below1000(g), ...(scale ? [scale] : []))
   })

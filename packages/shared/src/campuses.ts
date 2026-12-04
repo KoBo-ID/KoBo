@@ -17,7 +17,6 @@ export interface CampusGroup {
 
 const branch = (id: string, label: string, city: string, province: string, lat: number, lng: number): CampusBranch => ({ id, label, city, province, lat, lng })
 
-// Coordinates for the 18 retained ids are carried over from the original campus dataset.
 export const CAMPUS_CATALOG: CampusGroup[] = [
   { id:'binus', name:'Universitas Bina Nusantara', shortName:'BINUS', aliases:['binus','bina nusantara','universitas bina nusantara'], branches:[
     branch('binus-syahdan','Kemanggisan - Syahdan','Jakarta','DKI Jakarta',-6.2001,106.7852), branch('binus-anggrek','Kemanggisan - Anggrek','Jakarta','DKI Jakarta',-6.1952,106.7821), branch('binus-kijang','Kemanggisan - Kijang','Jakarta','DKI Jakarta',-6.2081,106.7876), branch('binus-alam-sutera','Alam Sutera','Tangerang','Banten',-6.2248,106.6497), branch('binus-bekasi','Bekasi','Bekasi','Jawa Barat',-6.2231,107.0012), branch('binus-bandung','Bandung','Bandung','Jawa Barat',-6.9147,107.6021), branch('binus-malang','Malang','Malang','Jawa Timur',-7.9366,112.6597), branch('binus-semarang','Semarang','Semarang','Jawa Tengah',-6.9847,110.4092), branch('binus-senayan','Senayan','Jakarta','DKI Jakarta',-6.2243,106.8005),

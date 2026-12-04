@@ -75,7 +75,6 @@ test('each page sets its own tab title and Home returns on back', async ({ page 
   const kosName = (await cardLink.innerText()).trim()
   await cardLink.click()
   await expect(page).toHaveURL(/\/kos\//)
-  // Search's own title also starts with "KoBo |", so require the kos name to prove Detail set it.
   await expect(page).toHaveTitle(new RegExp(`^KoBo \\| ${kosName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}, .+$`))
   await page.goBack()
   await page.goBack()
@@ -179,8 +178,6 @@ test('a long kos name is truncated with an ellipsis, not clipped', async ({ brow
     const h3 = owner.page.getByRole('heading', { name: owner.kosName, exact: true })
     await expect(h3).toBeVisible()
     const result = await h3.evaluate((el) => {
-      // The inline link keeps its full text width and the h3 clips it, so the link's own box cannot prove
-      // containment; instead check that the stretched link still wins a hit test just below the title.
       const rect = el.getBoundingClientRect()
       const hit = document.elementFromPoint(rect.left + 8, rect.bottom + 6)
       return {
@@ -200,7 +197,6 @@ test('a new kos explains missing rules and locations without empty POI filters',
   try {
     await owner.page.goto(`/kos/${owner.kosId}`)
     await expect(owner.page.getByText('Pemilik belum mengisi tata tertib dan denda.', { exact: true })).toBeVisible()
-    // Either the old empty message (no snapshot) or the catalogue list: never a filter chip without places behind it.
     await expect(owner.page.getByRole('heading', { name: 'Lokasi dan sekitar kos' })).toBeVisible()
     const chips = await owner.page.locator('.kos-poi__categories button').count()
     const groups = await owner.page.locator('[data-testid^="nearby-"]').count()

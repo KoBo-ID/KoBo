@@ -72,7 +72,6 @@ describe('[G-042][R-100] public and student-facing payloads leak nothing private
     const kosId = a.kos[0]!.id
     const mine = await newStudent()
     await prisma.user.update({ where: { id: mine.id }, data: { phone: '0812111222' } })
-    // Owner contact details on a listing may be intentional (UNSPECIFIED); every other account's email, and every non-owner's phone, must stay private.
     const others = await prisma.user.findMany({ where: { id: { not: mine.id } }, select: { email: true, phone: true, ownerProfile: { select: { id: true } } } })
     const payloads: Record<string, unknown> = {
       'kos.list': await caller.kos.list(),
@@ -119,7 +118,6 @@ describe('[G-043][R-093] the owner inbox never carries the emergency contact', (
 })
 
 describe('[G-044][R-108] sign-up input limits', () => {
-  // F-002 (fixed): better-auth stored any sign-up name length; profile editing caps it at 80.
   it('refuses a name over the 80-character profile limit and creates no account', async () => {
     const email = `gap-name-${Date.now()}@kobo.test`
     const res = await request('/api/auth/sign-up/email', { body: { name: 'x'.repeat(81), email, password: 'Sandi-rahasia-123' } })

@@ -1,8 +1,5 @@
-// Structured facilities (Kamar and Gedung scopes). Pure: used by the server (validation, derived arrays) and the client (form, detail page).
-
 export type FacilityScope = 'KAMAR' | 'GEDUNG'
 export type FacilityGroup = 'KAMAR' | 'KEAMANAN' | 'PARKIR' | 'UTILITAS' | 'LAYANAN' | 'DAPUR' | 'LAINNYA'
-/** Facilities that are not offered are simply not listed. */
 export type FacilityStatus = 'INCLUDED' | 'PAID'
 
 export interface FacilityItem {
@@ -10,9 +7,7 @@ export interface FacilityItem {
   scope: FacilityScope
   group: FacilityGroup
   status: FacilityStatus
-  /** Rupiah per month (or per use, described in `note`) when `status` is PAID. */
   fee?: number | null
-  /** Short detail: "100 Mbps", "15 motor", "12 kg per bulan". */
   note?: string
 }
 
@@ -31,7 +26,6 @@ export const FACILITY_GROUPS: { id: FacilityGroup; label: string; scope: Facilit
   { id: 'LAINNYA', label: 'Lainnya', scope: 'GEDUNG' },
 ]
 
-/** Suggestions the owner form offers (one tap to add); owners can still type their own. */
 export const FACILITY_PRESETS: { label: string; group: FacilityGroup }[] = [
   { label: 'AC', group: 'KAMAR' },
   { label: 'Kamar mandi dalam', group: 'KAMAR' },
@@ -60,7 +54,6 @@ export const FACILITY_PRESETS: { label: string; group: FacilityGroup }[] = [
 export const groupLabel = (group: FacilityGroup) => FACILITY_GROUPS.find((g) => g.id === group)?.label ?? 'Lainnya'
 export const scopeOfGroup = (group: FacilityGroup): FacilityScope => (group === 'KAMAR' ? 'KAMAR' : 'GEDUNG')
 
-/** The flat arrays that search filters and older code read: every listed item, by scope. */
 export function amenityArrays(items: readonly FacilityItem[]): { privateAmenities: string[]; sharedAmenities: string[] } {
   return {
     privateAmenities: items.filter((i) => i.scope === 'KAMAR').map((i) => i.label),
@@ -76,7 +69,6 @@ const GROUP_HINTS: [RegExp, FacilityGroup][] = [
   [/dapur|kulkas|dispenser|galon|cuci|jemur|tamu|rooftop|mushola/i, 'DAPUR'],
 ]
 
-/** Rows saved before structured facilities existed: every string becomes an included item, grouped by keyword. */
 export function itemsFromArrays(privateAmenities: readonly string[], sharedAmenities: readonly string[]): FacilityItem[] {
   return [
     ...privateAmenities.map((label): FacilityItem => ({ label, scope: 'KAMAR', group: 'KAMAR', status: 'INCLUDED' })),
@@ -89,7 +81,6 @@ export function itemsFromArrays(privateAmenities: readonly string[], sharedAmeni
   ]
 }
 
-/** What the client shows as the status text: "Termasuk", "Berbayar" or the fee. */
 export function statusLabel(item: Pick<FacilityItem, 'status' | 'fee'>, formatMoney: (n: number) => string): string {
   if (item.status === 'INCLUDED') return 'Termasuk'
   return item.fee ? formatMoney(item.fee) : 'Berbayar'

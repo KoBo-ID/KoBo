@@ -7,11 +7,9 @@ import { approveApplication, callerFor, newStudent, prisma, vacantRoom } from '.
 
 beforeEach(async () => {
   await resetDb(prisma)
-  // The seed has live tenancies with unpaid invoices; settle them so each test only sees the invoices it builds.
   await prisma.invoice.updateMany({ data: { status: 'PAID' } })
 })
 
-/** A moment at `hour` o'clock WIB on the WIB calendar day `date` (WIB = UTC+7, no DST). */
 const wib = (date: string, hour = 10) => new Date(`${date}T${String(hour).padStart(2, '0')}:00:00+07:00`)
 
 async function activeInvoice(over: { phone?: string | null; contact?: boolean; optOut?: boolean; isDemo?: boolean } = {}) {

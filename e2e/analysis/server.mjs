@@ -10,7 +10,6 @@ console.log(`DB host=${target.hostname} port=${target.port} name=${target.pathna
 const env = { ...process.env, E2E_DATABASE_URL: target.href, E2E_PORT: '3100', R2_ENDPOINT: '', R2_PUBLIC_BUCKET: '', R2_PUBLIC_ACCESS_KEY_ID: '', R2_PUBLIC_SECRET_ACCESS_KEY: '', R2_PUBLIC_BASE_URL: '', GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: '', RESEND_API_KEY: '', GEOCODER: 'off', PAYMENT_PROVIDER: 'mock', FRONTEND_DIST: '' }
 delete env.FRONTEND_DIST
 const child = spawn(process.execPath, ['e2e/start-server.mjs'], { env, stdio: ['ignore', 'pipe', 'pipe'] })
-// Logs may include verification links and account details; retain only startup lifecycle markers.
 for (const stream of [child.stdout, child.stderr]) stream.on('data', data => {
   const text = String(data)
   if (/KoBo server listening/.test(text)) console.log('KoBo server listening on port 3100')
@@ -18,4 +17,3 @@ for (const stream of [child.stdout, child.stderr]) stream.on('data', data => {
 })
 child.on('exit', code => { console.log(`Server exited with code ${code}`); process.exitCode = code ?? 1 })
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => child.kill(sig))
-

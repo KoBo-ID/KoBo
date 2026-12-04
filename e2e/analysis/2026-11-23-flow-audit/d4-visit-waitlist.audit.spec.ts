@@ -21,7 +21,6 @@ test.describe('D4 — Survey Visits & FIFO Waitlist (P1)', () => {
     const stu = await newVerifiedStudent(browser, { label: 'd4-visit-stu', campusId: 'binus-syahdan', consents: true })
     stu.probe.allowHttp(/400.*visit\.create|409.*visit/)
 
-    // BVA: date=todayWIB rejected; notes 301 rejected; own kos rejected
     const todayRes = await trpcRaw(stu.page, 'visit.create', { kosId: own.kosId, date: wibDate(0), timeSlot: 'PAGI' })
     const notes301 = await trpcRaw(stu.page, 'visit.create', {
       kosId: own.kosId,
@@ -34,7 +33,6 @@ test.describe('D4 — Survey Visits & FIFO Waitlist (P1)', () => {
     expect(notes301.status).toBe(400)
     expect(ownSelf.status).toBe(403)
 
-    // Open VisitModal in UI -> check aria-pressed & textarea maxLength & stale reopen state
     await stu.page.goto(`/kos/${own.kosId}`)
     await stu.page.getByRole('button', { name: /Jadwalkan Survey Gratis/i }).click()
     await stu.page.waitForTimeout(250)
@@ -49,7 +47,6 @@ test.describe('D4 — Survey Visits & FIFO Waitlist (P1)', () => {
         notesMaxLength: ta ? ta.maxLength : null,
       }
     })
-    // Type notes, close, reopen -> check if notes reset
     const ta = stu.page.locator('[role="dialog"] textarea')
     await ta.fill('Catatan percobaan sebelum tutup')
     await stu.page.keyboard.press('Escape')
@@ -60,14 +57,12 @@ test.describe('D4 — Survey Visits & FIFO Waitlist (P1)', () => {
     const snap = await stu.probe.snap('d4-visit-modal')
     await stu.page.keyboard.press('Escape')
 
-    // S-4: Create valid visit -> backdate to yesterday -> create new visit -> verify old auto-cancelled
     const v1 = await trpcPost<{ id: string }>(stu.page, 'visit.create', { kosId: own.kosId, date: wibDate(2), timeSlot: 'SIANG' })
     await sql(`UPDATE "Visit" SET date = CURRENT_DATE - 2 WHERE id = $1`, [v1.id])
     const v2 = await trpcPost<{ id: string }>(stu.page, 'visit.create', { kosId: own.kosId, date: wibDate(3), timeSlot: 'PAGI' })
     const [v1Row] = await sql<{ status: string }>(`SELECT status FROM "Visit" WHERE id = $1`, [v1.id])
     expect(v1Row.status).toBe('CANCELLED')
 
-    // Complete v2 by owner -> retry cancel by student MUST fail 409
     await trpcPost(own.page, 'owner.visit.complete', { kosId: own.kosId, visitId: v2.id })
     const cancelCompleted = await trpcRaw(stu.page, 'visit.cancel', { visitId: v2.id })
     expect(cancelCompleted.status).toBe(409)
@@ -123,7 +118,6 @@ test.describe('D4 — Survey Visits & FIFO Waitlist (P1)', () => {
     const w3 = await newVerifiedStudent(browser, { label: 'd4-w3', campusId: 'binus-syahdan', consents: true })
     w3.probe.allowHttp(/409.*application\.create/)
 
-    // Occupy the single room with holder
     const hApp = await trpcPost<{ id: string }>(holder.page, 'application.create', {
       roomId: own.rooms[0].id,
       startDate: wibDate(2),
@@ -132,11 +126,9 @@ test.describe('D4 — Survey Visits & FIFO Waitlist (P1)', () => {
     await trpcPost(own.page, 'application.decide', { kosId: own.kosId, applicationId: hApp.id, decision: 'APPROVE' })
     const [{ tenancyId }] = await sql<{ tenancyId: string }>(`SELECT "tenancyId" FROM "RentalApplication" WHERE id = $1`, [hApp.id])
 
-    // w1 and w2 join waitlist in FIFO order
     const e1 = await trpcPost<{ id: string }>(w1.page, 'waitlist.join', { kosId: own.kosId, roomType: null })
     const e2 = await trpcPost<{ id: string }>(w2.page, 'waitlist.join', { kosId: own.kosId, roomType: null })
 
-    // Owner ends holder's tenancy -> w1 gets OFFERED
     await trpcPost(own.page, 'owner.tenancy.end', { kosId: own.kosId, tenancyId })
     const [e1Offered] = await sql<{ status: string; offerExpiresAt: Date }>(
       `SELECT status, "offerExpiresAt" FROM "WaitlistEntry" WHERE id = $1`,
@@ -144,7 +136,6 @@ test.describe('D4 — Survey Visits & FIFO Waitlist (P1)', () => {
     )
     expect(e1Offered.status).toBe('OFFERED')
 
-    // Non-offeree w3 MUST be refused
     const w3Blocked = await trpcRaw(w3.page, 'application.create', {
       roomId: own.rooms[0].id,
       startDate: wibDate(3),
@@ -152,7 +143,6 @@ test.describe('D4 — Survey Visits & FIFO Waitlist (P1)', () => {
     })
     expect(w3Blocked.status).toBe(409)
 
-    // w1 submits application -> links applicationId -> check OfferBanner UX & advance clock past offerExpiresAt!
     const w1App = await trpcPost<{ id: string }>(w1.page, 'application.create', {
       roomId: own.rooms[0].id,
       startDate: wibDate(3),
@@ -166,25 +156,21 @@ test.describe('D4 — Survey Visits & FIFO Waitlist (P1)', () => {
     expect(e1StillHeld.status).toBe('OFFERED')
     expect(e1StillHeld.applicationId).toBe(w1App.id)
 
-    // Check kos.search availableRooms divergence while offer is past offerExpiresAt with PENDING app!
     const searchRes = await trpcGet<{ id: string; availableRooms: number }[]>(w3.page, 'kos.search', { q: own.kosName.slice(0, 15) })
     const foundInSearch = searchRes.find((k) => k.id === own.kosId)
     const searchAvailableRoomsMismatch = (foundInSearch?.availableRooms ?? 0) > 0
 
-    // Owner rejects w1's application -> w1 becomes EXPIRED and w2 becomes OFFERED atomically!
     await trpcPost(own.page, 'application.decide', { kosId: own.kosId, applicationId: w1App.id, decision: 'REJECT' })
     const [e1AfterRej] = await sql<{ status: string }>(`SELECT status FROM "WaitlistEntry" WHERE id = $1`, [e1.id])
     const [e2Offered] = await sql<{ status: string }>(`SELECT status FROM "WaitlistEntry" WHERE id = $1`, [e2.id])
     expect(e1AfterRej.status).toBe('EXPIRED')
     expect(e2Offered.status).toBe('OFFERED')
 
-    // Now test BUG: w2 applies (linking applicationId), then w2 declines the offer! Does w2's RentalApplication stay PENDING?
     const w2App = await trpcPost<{ id: string }>(w2.page, 'application.create', {
       roomId: own.rooms[0].id,
       startDate: wibDate(3),
       durationMonths: 1,
     })
-    // Visit /kos/:id as w2 to check if OfferBanner still shows "Ajukan Sewa" & "Lewati" after applying
     await w2.page.goto(`/kos/${own.kosId}`)
     await w2.page.waitForTimeout(400)
     const bannerStillShowsLewati = await w2.page.getByRole('button', { name: /Lewati/i }).isVisible().catch(() => false)

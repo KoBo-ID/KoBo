@@ -11,9 +11,7 @@ export type Dataset = 'regions' | 'places' | 'campuses'
 export interface ImportOptions {
   file: string
   dryRun?: boolean
-  /** Rows per transaction. */
   batchSize?: number
-  /** Expected sha256 of the file (from the *.meta.json next to it); a mismatch aborts before any write. */
   expectedSha256?: string
   log?: (line: string) => void
 }
@@ -112,19 +110,12 @@ export async function importPlaces(prisma: PrismaClient, opts: ImportOptions): P
     summary.written += batch.length
     opts.log?.(`places batch ${i + 1}: ${summary.written}/${summary.rows}`)
   }
-  // Rows from the same source(s) that this version no longer lists are gone upstream: remove them. Other sources are untouched (D3).
   summary.removedStale = await prisma.$executeRaw`DELETE FROM "PlaceCatalog" WHERE source = ANY(${sources}::text[]) AND "dataVersion" <> ${version}`
-  // One CatalogMeta dataset per source (places-osm, places-overture): loading one source never supersedes another's active version.
   await markActive(prisma, `places-${sources.join('+')}`, version, summary.rows, file.sha256, { sources, licences: [...new Set(file.rows.map((r) => r.licence))] })
   await prisma.$executeRaw`ANALYZE "PlaceCatalog"`
   return summary
 }
 
-/**
- * Campuses: new rows are inserted whole; for an id that already exists (the hand-seeded campuses) only the catalogue
- * fields are filled in - name, short name, city, coordinates and emailDomains stay as they are, because ids and the
- * campus-email discount depend on them.
- */
 export async function importCampuses(prisma: PrismaClient, opts: ImportOptions): Promise<ImportSummary> {
   const file = readCatalogFile(opts.file)
   const version = checkFile(file, 'campuses', opts.expectedSha256)
@@ -151,10 +142,6 @@ export async function importCampuses(prisma: PrismaClient, opts: ImportOptions):
   return summary
 }
 
-/**
- * Rollback = load the file of an earlier version again. The files are kept next to each other as `<dataset>.<version>.csv.gz`;
- * the importer is idempotent and removes rows of any other version, so this restores the earlier state exactly.
- */
 export async function rollbackTo(prisma: PrismaClient, dataset: Dataset, file: string, log?: (l: string) => void): Promise<ImportSummary> {
   const run = dataset === 'regions' ? importRegions : dataset === 'places' ? importPlaces : importCampuses
   return run(prisma, { file, log })

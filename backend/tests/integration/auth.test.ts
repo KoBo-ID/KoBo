@@ -75,7 +75,6 @@ describe('resending the verification email', () => {
 })
 
 describe('emailed links', () => {
-  // A link built on the wrong origin (e.g. localhost on Railway) "goes nowhere"; the reset link must use baseURL.
   it('the reset-password link starts with the configured baseURL; verify-email carries a code and no link', async () => {
     await registerAndSignIn('sari@example.com')
     await request('/api/auth/request-password-reset', { body: { email: 'sari@example.com', redirectTo: '/reset-password' } })
@@ -103,7 +102,7 @@ describe('code-only email verification', () => {
     const good = (await lastEmail('verify-email', 'sari@example.com'))!.payload.code
     const wrong = good === '000000' ? '111111' : '000000'
     for (let i = 0; i < 5; i++) expect((await otp({ email: 'sari@example.com', otp: wrong })).status).toBe(400)
-    expect((await otp({ email: 'sari@example.com', otp: good })).status).toBe(403) // TOO_MANY_ATTEMPTS: the code is dead
+    expect((await otp({ email: 'sari@example.com', otp: good })).status).toBe(403)
     expect(await verified()).toBe(false)
   })
 
@@ -111,7 +110,7 @@ describe('code-only email verification', () => {
     await signUp()
     const good = (await lastEmail('verify-email', 'sari@example.com'))!.payload.code
     const wrong = good === '000000' ? '111111' : '000000'
-    const ip = nextIp() // one browser: both attempts from the same address
+    const ip = nextIp()
     expect((await otp({ email: 'sari@example.com', otp: wrong }, ip)).status).toBe(400)
     expect((await otp({ email: 'sari@example.com', otp: good }, ip)).status).toBe(200)
     expect(await verified()).toBe(true)
@@ -193,7 +192,6 @@ describe('rate limiting', () => {
     const ip = nextIp()
     const statuses: number[] = []
     for (let i = 0; i < 5; i++) statuses.push((await attempt(ip, { 'x-forwarded-for': `203.0.113.${i + 1}` })).status)
-    // 3 per 10 s by default: attempts 4 and 5 are throttled even though every XFF differs.
     expect(statuses.slice(0, 3).every((s) => s !== 429)).toBe(true)
     expect(statuses.slice(3)).toEqual([429, 429])
   })
@@ -217,7 +215,6 @@ describe('rate limiting', () => {
       )
     for (let i = 0; i < 3; i++) await send('198.51.100.1')
     expect((await send('198.51.100.1')).status).toBe(429)
-    // Same cf-connecting-ip, different X-Forwarded-For: a separate bucket, because only XFF is configured.
     expect((await send('198.51.100.2')).status).not.toBe(429)
   })
 
@@ -227,7 +224,6 @@ describe('rate limiting', () => {
       xffAuth.handler(
         new Request(`${baseURL}/api/auth/send-verification-email`, {
           method: 'POST',
-          // No cf-connecting-ip at all, as behind Vercel -> Railway.
           headers: { origin: baseURL, 'content-type': 'application/json', 'x-forwarded-for': xff },
           body: JSON.stringify({ email: 'nobody@example.com' }),
         }),
@@ -236,7 +232,6 @@ describe('rate limiting', () => {
     const b = '198.51.100.22'
     for (let i = 0; i < 3; i++) expect((await resend(a)).status).not.toBe(429)
     expect((await resend(a)).status).toBe(429)
-    // A different client is unaffected by a's exhausted bucket.
     for (let i = 0; i < 3; i++) expect((await resend(b)).status).not.toBe(429)
     expect((await resend(b)).status).toBe(429)
   })
@@ -310,7 +305,7 @@ describe('demo guards', () => {
     expect(res.status).toBe(403)
     expect(((await res.json()) as { code: string }).code).toBe('DEMO_ACCOUNT_READONLY')
     const accounts = await prisma.account.count({ where: { user: { email: 'ratna.hendrawan@kobo.test' } } })
-    expect(accounts).toBe(0) // still no way to sign in with a password
+    expect(accounts).toBe(0)
   })
 
   it('blocks email change, account deletion and campus-email changes for demo users', async () => {

@@ -21,7 +21,6 @@ beforeEach(() => resetDb(prisma))
 const err = async (p: Promise<unknown>) => (await p.then(() => null, (e: unknown) => e)) as TRPCError | null
 const code = async (p: Promise<unknown>) => (await err(p))?.code
 
-/** Network-free SheerID: tests set the step each verification reports. */
 class FakeSheerId implements SheerIdClient {
   steps = new Map<string, SheerIdVerificationState>()
   purged: string[] = []
@@ -237,6 +236,6 @@ describe('POST /api/webhooks/sheerid', () => {
     const res = await post(app, body, sign(body))
     expect(res.status).toBe(200)
     expect((await prisma.user.findUniqueOrThrow({ where: { id: s.id } })).campusVerifiedVia).toBe('SHEERID')
-    expect((await post(app, body, sign(body))).status).toBe(200) // retries are harmless
+    expect((await post(app, body, sign(body))).status).toBe(200)
   })
 })

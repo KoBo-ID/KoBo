@@ -56,7 +56,6 @@ export const PoiRadar: React.FC<PoiRadarProps> = ({ pois }) => {
           Belum ada data lokasi untuk kos ini.
         </p>
       ) : (<>
-      {/* Category Filter Chips */}
       <div className="kos-poi__categories" aria-label="Filter kategori lokasi">
         {categories.map((cat) => {
           const isActive = activeCategory === cat.id;
@@ -89,7 +88,6 @@ export const PoiRadar: React.FC<PoiRadarProps> = ({ pois }) => {
         })}
       </div>
 
-      {/* POI Listing Cards */}
       <div style={{ display: 'flex', flexDirection: 'column' }}>
         {filteredPois.map((poi) => (
           <div
@@ -118,7 +116,6 @@ export const PoiRadar: React.FC<PoiRadarProps> = ({ pois }) => {
               </div>
             </div>
 
-            {/* Distance */}
             <span
               style={{
                 fontSize: 'var(--step--1)',

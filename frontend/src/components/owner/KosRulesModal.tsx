@@ -36,7 +36,6 @@ export const KosRulesModal: React.FC<KosRulesModalProps> = ({ kosId, kosName, on
   const [groups, setGroups] = useState<Group[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Initialise once, when the current rules first arrive; later refetches must not overwrite edits.
   useEffect(() => {
     if (groups !== null || !detail.data) return;
     setGroups(

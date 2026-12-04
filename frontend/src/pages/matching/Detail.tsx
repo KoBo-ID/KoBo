@@ -44,7 +44,6 @@ const DetailBody: React.FC = () => {
     );
   }
   if (q.isError) {
-    // One friendly copy for every hidden case (blocked, inactive, deleted): it never says why.
     if (isNotFound(q.error)) {
       return (
         <div className="mt-stack">

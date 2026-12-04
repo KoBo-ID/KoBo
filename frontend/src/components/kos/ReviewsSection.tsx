@@ -12,9 +12,7 @@ interface ReviewsSectionProps {
   kosId: string;
   ratingOverall: number | null;
   reviewCount: number;
-  /** Kos-level means of each aspect (1 decimal); null when nobody rated it. */
   subRatings: { cleanliness: number | null; wifi: number | null; owner: number | null; quietness: number | null };
-  /** Server reviews, newest first. The section shows the highest rated first (stable, so newest first among equals). */
   reviews: Review[];
 }
 
@@ -76,7 +74,6 @@ export const ReviewsSection: React.FC<ReviewsSectionProps> = ({
   const trpc = useTRPC();
   const { me } = useSession();
   const kosReviews = useMemo(() => [...serverReviews].sort((a, b) => b.ratingOverall - a.ratingOverall), [serverReviews]);
-  // Only a tenant who has actually lived (or lives) here can review, once per tenancy.
   const mine = useQuery({ ...trpc.booking.mine.queryOptions(), enabled: !!me });
   const tenancies = (mine.data ?? []).filter((t) => t.kos.id === kosId);
   const writable = tenancies.find((t) => t.canReview);
@@ -122,7 +119,6 @@ export const ReviewsSection: React.FC<ReviewsSectionProps> = ({
           <p>{reviewCount > 0 ? `Berdasarkan ${reviewCount} ulasan` : 'Belum ada ulasan'}</p>
         </div>
 
-        {/* Read-only aspect ratings: label and stars share one row. */}
         <div className="kos-reviews__aspects">
           {SUB_RATING_ROWS.map(({ key, label }) => {
             const value = subRatings[key];
@@ -168,7 +164,6 @@ export const ReviewsSection: React.FC<ReviewsSectionProps> = ({
         />
       )}
 
-      {/* The same renderer keeps initial and expanded reviews consistent. */}
       <div className="kos-reviews__list">
         {kosReviews.slice(0, 5).map((review) => <ReviewItem key={review.id} review={review} />)}
         <div id={extraReviewsId} hidden={!showAllReviews} className="kos-reviews__extra">

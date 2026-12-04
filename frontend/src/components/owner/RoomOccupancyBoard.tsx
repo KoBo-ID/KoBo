@@ -16,25 +16,20 @@ export const STATUS_META: Record<RoomStatus, { label: string; dot: string }> = {
 
 const STATUS_ORDER: RoomStatus[] = ['paid', 'due', 'overdue', 'vacant', 'booking'];
 const COLUMN_COUNT = 6;
-/** Kamar, Harga, Penghuni, Jatuh tempo, Status, Aksi: fixed tracks (see .od-col-*), Penghuni absorbs spare width. */
 const COLUMN_CLASSES = ['room', 'price', 'tenant', 'due', 'status', 'actions'];
 
 interface RoomOccupancyBoardProps {
   kosName: string;
   rooms: BoardRoom[];
-  /** The room whose payment or move-out request is in flight; its actions are disabled. */
   busyRoomId?: string | null;
   onOpenWhatsApp: (room: BoardRoom) => void;
   onMarkPaid: (room: BoardRoom) => void;
   onEndTenancy: (room: BoardRoom) => void;
-  /** Opens the tenant's profile for this tenancy. */
   onOpenProfile?: (tenancyId: string) => void;
-  /** Optional controlled status filter (the dashboard KPI tiles drive it). */
   filterStatus?: RoomStatus | 'all';
   onFilterStatusChange?: (status: RoomStatus | 'all') => void;
 }
 
-/** Owner-safe payment labels. Xendit collection is "terverifikasi"; nothing here claims funds were paid out. */
 const PAYMENT_LABEL: Record<string, string | null> = {
   AWAITING_ONLINE: 'Penyewa sedang membayar online',
   VERIFIED: 'Pembayaran terverifikasi',
@@ -81,7 +76,6 @@ export const RoomOccupancyBoard: React.FC<RoomOccupancyBoardProps> = ({
   ];
 
   const countStyle: React.CSSProperties = {
-    // Darker than --text-muted: the segmented buttons sit on --bg-muted, where muted measures 4.2:1.
     color: 'hsl(215, 19%, 36%)',
     fontVariantNumeric: 'tabular-nums',
     fontWeight: 600,
@@ -91,7 +85,6 @@ export const RoomOccupancyBoard: React.FC<RoomOccupancyBoardProps> = ({
 
   const btnClass = 'kobo-icon-btn kobo-icon-btn--sm kobo-icon-btn--ghost';
 
-  /** The one-click action beside the status. Vacant rooms have none: a room fills through a real booking. */
   const renderPrimaryAction = (room: BoardRoom) => {
     const busy = busyRoomId === room.id;
     switch (room.status) {
@@ -213,7 +206,6 @@ export const RoomOccupancyBoard: React.FC<RoomOccupancyBoardProps> = ({
 
             {visibleFloors.map((floor) => (
               <React.Fragment key={floor}>
-                {/* Floor band: tinted, uppercase label plus room count, so it never reads as a data row. Hidden when only one floor shows. */}
                 {visibleFloors.length > 1 && (
                   <tr role="row" className="kobo-table__group od-floor">
                     <th role="rowheader" colSpan={COLUMN_COUNT} scope="colgroup">

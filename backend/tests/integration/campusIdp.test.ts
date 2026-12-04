@@ -9,9 +9,6 @@ import { createCampusIdp, MICROSOFT_CONSUMER_TENANT, validateClaims } from '../.
 import { resetDb } from '../../src/db/seed.ts'
 import { baseURL, cookieFrom, demoCookie, nextIp, paymentService, prisma, registerAndSignIn, secret, storage } from '../helpers.ts'
 
-/* No external network: the token endpoint is a fake fetch, and ID tokens are signed with a local key pair served as the JWKS
- * by a local HTTP server, so verification runs through the real jose remote-JWKS path. */
-
 let jwksKeys: Record<string, unknown>[] = []
 let jwksHits = 0
 let jwksServer: Server
@@ -23,7 +20,6 @@ const KID = 'test-key-1'
 let privateKey: Awaited<ReturnType<typeof generateKeyPair>>['privateKey']
 let jwk: Record<string, unknown>
 
-/** code -> ID token the fake token endpoint hands out; also records the PKCE verifier it received. */
 const issued = new Map<string, string>()
 const verifiers = new Map<string, string>()
 
@@ -57,7 +53,7 @@ async function mint(provider: 'microsoft' | 'google', nonce: string, over: Recor
 interface Flow {
   state: string
   nonce: string
-  cookie: string // session cookie + flow cookie
+  cookie: string
   location: URL
   startRes: Response
 }
@@ -69,7 +65,6 @@ async function start(sessionCookie: string, provider: 'microsoft' | 'google', a 
   return { state: location.searchParams.get('state')!, nonce: location.searchParams.get('nonce')!, cookie: `${sessionCookie}; ${cookieFrom(res)}`, location, startRes: res }
 }
 
-/** Run start + callback for a token minted from `over`. Returns the callback's redirect target. */
 async function flow(sessionCookie: string, provider: 'microsoft' | 'google', over: Record<string, unknown> = {}, mintNonce?: (n: string) => string) {
   const f = await start(sessionCookie, provider)
   const code = `code-${++codeSeq}`
@@ -164,7 +159,7 @@ describe('verifyIdToken through the real JWKS path', () => {
 
   it('refetches on an unknown kid, so a rotated key works without waiting out a cache', async () => {
     const i = fresh()
-    await verify(i, await sign(mk())) // primes the cache with the old key
+    await verify(i, await sign(mk()))
     const next = await generateKeyPair('RS256', { extractable: true })
     jwksKeys = [jwk, { ...(await exportJWK(next.publicKey)), kid: 'rotated', alg: 'RS256', use: 'sig' }]
     try {
@@ -232,7 +227,6 @@ describe('campus account callback', () => {
     const cookie = await registerAndSignIn('sari@example.com')
     const { to, res, f, code } = await flow(cookie, 'microsoft', { tid: itb.entraTenantIds[0], oid: 'oid-sari' })
     expect(to).toContain('campus=verified')
-    // PKCE: the verifier sent to the token endpoint hashes to the challenge sent to the IdP.
     expect(createHash('sha256').update(verifiers.get(code)!).digest('base64url')).toBe(f.location.searchParams.get('code_challenge'))
     expect(res.headers.getSetCookie().join('\n')).toMatch(/kobo_campus_idp=;[^]*Max-Age=0/i)
 
@@ -281,7 +275,6 @@ describe('campus account callback', () => {
     ]
     for (const [name, over, nonce] of cases) expect((await flow(cookie, 'microsoft', over, nonce)).to, name).toContain('campus=idp-invalid')
 
-    // Tampered signature and an unknown key id.
     const f = await start(cookie, 'microsoft')
     const good = await mint('microsoft', f.nonce, { tid })
     const [h, p, s] = good.split('.')
@@ -317,7 +310,6 @@ describe('campus account callback', () => {
     await prisma.user.update({ where: { email: 'sari@example.com' }, data: { campusVerifiedVia: null, campusEmailVerifiedAt: null, campusVerifiedUntil: null, campusIdpTenant: null, campusIdpSubject: null } })
     const again = await call(app, `/api/auth/campus-idp/callback?code=${first.code}&state=${encodeURIComponent(first.f.state)}`, { cookie: first.f.cookie })
     expect(again.headers.get('location')).toContain('campus=idp-invalid')
-    // And with the cleared cookie a browser would now send:
     const cleared = await call(app, `/api/auth/campus-idp/callback?code=${first.code}&state=${encodeURIComponent(first.f.state)}`, { cookie })
     expect(cleared.headers.get('location')).toContain('campus=idp-invalid')
     expect((await userRow('sari@example.com')).campusVerifiedVia).toBeNull()
@@ -358,7 +350,6 @@ describe('campus account callback', () => {
     expect((await flow(a, 'microsoft', { tid: itb.entraTenantIds[0], oid: 'same-oid' })).to).toContain('campus=verified')
     expect((await flow(b, 'microsoft', { tid: itb.entraTenantIds[0], oid: 'same-oid' })).to).toContain('campus=idp-taken')
     expect((await userRow('b@example.com')).campusVerifiedVia).toBeNull()
-    // The same user may redo it.
     expect((await flow(a, 'microsoft', { tid: itb.entraTenantIds[0], oid: 'same-oid' })).to).toContain('campus=verified')
   })
 })
@@ -378,7 +369,6 @@ describe('campus-idp start', () => {
     expect(res.headers.get('location')).toContain('campus=idp-unavailable')
     expect(res.headers.getSetCookie().join('')).not.toContain('kobo_campus_idp')
     expect((await call(onlyGoogle, '/api/auth/campus-idp/start?provider=google', { cookie })).headers.get('location')).toContain('accounts.google.com')
-    // The real idp itself also refuses a provider with no credentials.
     const bare = createCampusIdp({ google: GOOGLE })
     await expect(bare.authorizationUrl({ provider: 'microsoft', state: 's', nonce: 'n', codeVerifier: 'v', redirectUri: 'r' })).rejects.toThrow(/not configured/)
   })

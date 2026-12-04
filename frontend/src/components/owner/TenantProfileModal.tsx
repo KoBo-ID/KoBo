@@ -12,7 +12,6 @@ type Target = { kosId: string; applicationId: string; tenancyId?: undefined } | 
 const row: React.CSSProperties = { display: 'grid', gridTemplateColumns: '9rem minmax(0, 1fr)', columnGap: '1rem', alignItems: 'baseline', fontSize: 'var(--step--1)' };
 const label: React.CSSProperties = { color: 'var(--text-muted)' };
 
-/** "Profil penyewa": what the student has shared with this owner. Opening it is logged; phone and emergency contact appear once accepted. */
 export const TenantProfileModal: React.FC<{ target: Target; onClose: () => void }> = ({ target, onClose }) => {
   const trpc = useTRPC();
   const q = useQuery({ ...trpc.owner.tenant.tenantProfile.queryOptions(target), staleTime: 0, gcTime: 0, retry: false });

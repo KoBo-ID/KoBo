@@ -1,8 +1,5 @@
 import { test, expect, loginAs } from '../gap/fixtures'
 
-// Accessibility and feel sweep (G-02, G-04, G-06, G-07, X-06): one interactive element per control, no heading skips on Detail,
-// labelled lightbox and visit notes, a single "Kos Saya" on phones.
-
 test.skip(!!process.env.BASE_URL, 'uses the shared demo accounts and the seeded kos of the local e2e server')
 
 test('[G-02] the Detail page never nests a button inside a link', async ({ page }) => {
@@ -54,7 +51,6 @@ test('[G-07] at 390px the header does not repeat "Kos Saya" next to the dock', a
   await loginAs(page, 'student')
   await page.goto('/search')
   await expect(page.getByRole('navigation', { name: 'Navigasi seluler' })).toBeVisible()
-  // The dock carries the label; the header keeps only its icon (the footer link further down is a separate list).
   await expect(page.locator('header').getByText('Kos Saya', { exact: true }).filter({ visible: true })).toHaveCount(0)
   await expect(page.getByRole('navigation', { name: 'Navigasi seluler' }).getByText('Kos Saya', { exact: true })).toBeVisible()
 })

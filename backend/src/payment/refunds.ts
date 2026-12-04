@@ -7,9 +7,7 @@ import { heartbeatJob } from '../health.ts'
 import { startPeriodic, type StopWorker } from '../worker.ts'
 
 export const REFUND_MAX_ATTEMPTS = 8
-/** A claimed row is invisible to other workers for this long; a crash mid-call simply becomes a retry. */
 export const REFUND_LEASE_SECONDS = 120
-/** 1, 2, 4 ... 64 minutes, capped at six hours. */
 export const refundBackoffSeconds = (attempt: number) => Math.min(21_600, 60 * 2 ** Math.max(0, attempt - 1))
 
 export function providerRefundReason(reason: string): CreateRefundInput['reason'] {
@@ -35,18 +33,8 @@ interface ClaimedRefund {
   attempts: number
 }
 
-/**
- * Error codes meaning a refund for this payment already exists or is running (a resubmission after a lost response, or a
- * concurrent one). The outcome arrives by webhook, and failing the refund here would wrongly mark money as not returned.
- * Xendit documents REFUND_IN_PROGRESS and REFUND_AMOUNT_EXCEEDED on POST /refunds; DUPLICATE_ERROR is kept defensively.
- */
 const IN_FLIGHT_CODES = new Set(['REFUND_IN_PROGRESS', 'REFUND_AMOUNT_EXCEEDED', 'DUPLICATE_ERROR'])
 
-/**
- * Claims due refunds (EmailOutbox lease pattern), calls the provider outside any lock, and records the answer.
- * Safe to run from several processes: SKIP LOCKED plus the lease means each row is worked by one at a time, and the
- * stable referenceId (also sent as the idempotency key) means a repeated submission cannot refund twice.
- */
 export async function drainPaymentRefunds(
   prisma: PrismaClient,
   service: Pick<PaymentService, 'defaultProvider' | 'mockProvider' | 'xenditWebhook'>,
@@ -99,7 +87,6 @@ export async function drainPaymentRefunds(
       const snapshot = await provider.createRefund({
         referenceId: row.referenceId,
         providerPaymentRequestId: payment.providerPaymentRequestId,
-        // for-user-id is for sub-accounts only; the master business must not send itself.
         providerBusinessId: payment.providerBusinessId && payment.providerBusinessId !== service.xenditWebhook?.businessId ? payment.providerBusinessId : undefined,
         amount: row.amount,
         currency: 'IDR',
@@ -131,12 +118,10 @@ export async function drainPaymentRefunds(
   return result
 }
 
-/** Not started from createApp: tests call drainPaymentRefunds() directly. Returns a stop function. */
 export function startRefundWorker(prisma: PrismaClient, service: Pick<PaymentService, 'defaultProvider' | 'mockProvider' | 'xenditWebhook'>, intervalMs = 15_000): StopWorker {
   return startPeriodic('refunds', intervalMs, heartbeatJob('refunds', intervalMs, () => drainPaymentRefunds(prisma, service)))
 }
 
-/** Refunds that need a human: failed ones, and ones submitted long ago that no callback ever closed. */
 export function listStuckRefunds(prisma: PrismaClient, now = new Date(), submittedOlderThanMs = 24 * 3600_000) {
   return prisma.paymentRefund.findMany({
     where: { OR: [{ status: 'FAILED' }, { status: 'SUBMITTED', submittedAt: { lt: new Date(now.getTime() - submittedOlderThanMs) } }] },
@@ -145,11 +130,6 @@ export function listStuckRefunds(prisma: PrismaClient, now = new Date(), submitt
   })
 }
 
-/**
- * Operator action for a FAILED refund: queue it again under a FRESH reference id. The old reference may be replayed by
- * the provider's idempotency (returning the old failure), and a refund that did reach the provider must never be
- * submitted twice, so the caller must have checked the provider dashboard first (`confirmNotRefunded`).
- */
 export async function requeueRefund(prisma: PrismaClient, refundId: string, opts: { confirmNotRefunded: boolean; now?: Date }): Promise<{ referenceId: string }> {
   if (!opts.confirmNotRefunded) throw new Error('Confirm in the provider dashboard that no refund exists for this payment (confirmNotRefunded).')
   const now = opts.now ?? new Date()
@@ -170,7 +150,6 @@ export async function requeueRefund(prisma: PrismaClient, refundId: string, opts
   })
 }
 
-/** Operator action once the provider dashboard shows the final outcome of a refund the callbacks never closed. */
 export function resolveRefund(prisma: PrismaClient, refundId: string, outcome: 'SUCCEEDED' | 'FAILED', now = new Date()) {
   return prisma.$transaction((tx) => applyRefundResult(tx, refundId, { state: outcome, providerRefundId: null, failureCode: outcome === 'FAILED' ? 'OPERATOR_MARKED_FAILED' : null, at: now }))
 }

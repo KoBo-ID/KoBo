@@ -29,7 +29,6 @@ export const OwnerLayout: React.FC = () => {
   const [params, setParams] = useSearchParams();
   const kosQuery = useQuery(trpc.owner.myKos.queryOptions());
   const kosList = kosQuery.data ?? [];
-  // The selection lives in the URL (`?kos=`), so it survives reloads and can be linked.
   const selectedKos = pickKos(kosList, params.get('kos'));
   const selectKos = (id: string) => {
     const next = new URLSearchParams(params);
@@ -45,7 +44,6 @@ export const OwnerLayout: React.FC = () => {
   const ownerStatus = gate.status;
   const { logout } = useAuthActions();
   const navigate = useNavigate();
-  // OwnerGuard only renders this layout for a signed-in owner, so `me` is set; the fallbacks cover the sign-out frame.
   const userName = me?.user.name ?? '';
   const userEmail = me?.user.email ?? '';
   const userImage = me?.user.image ?? null;
@@ -183,7 +181,6 @@ export const OwnerLayout: React.FC = () => {
 
         <div className="os-topbar">
           <div className="os-topbar__left">
-            {/* The active kos lives here at every width, so long names show in full. One kos: plain name. */}
             {kosList.length > 1 ? (
               <div className="os-topbar__picker">{renderKosPicker('0', 'kobo-popover-anchor--block')}</div>
             ) : (

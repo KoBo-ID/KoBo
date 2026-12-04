@@ -1,10 +1,8 @@
-// Campus identity provider port (Microsoft Entra / Google Workspace OIDC) and its implementation.
 import { createHash } from 'node:crypto'
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose'
 
 export type CampusIdpProvider = 'microsoft' | 'google'
 
-/** Verified ID token claims. Never the `email` claim: identity is tid+oid (Microsoft) or hd+sub (Google). */
 export type IdClaims = { provider: 'microsoft'; tid: string; oid: string; iss: string } | { provider: 'google'; sub: string; hd: string }
 
 export interface CampusIdp {
@@ -13,14 +11,6 @@ export interface CampusIdp {
   verifyIdToken(input: { provider: CampusIdpProvider; idToken: string; nonce: string }): Promise<IdClaims>
 }
 
-/*
- * Real implementation: Microsoft Entra (multi-tenant "organizations" authority) and Google Workspace, Authorization Code + PKCE.
- * The ID token signature is checked by jose against the provider's remote JWKS (RS256 only; jose caches and refetches on an
- * unknown kid, with a cooldown), then the claims by the pure validateClaims(). Identity is tid+oid / hd+sub, NEVER the email or preferred_username claim.
- * A campus ID token proves "this person holds an account in tenant X"; it is never used to log in or to create an Account row.
- */
-
-/** The Microsoft consumer (personal account) tenant. Anyone can have one, so it proves nothing about a campus. */
 export const MICROSOFT_CONSUMER_TENANT = '9188040d-6c67-4c5b-b112-36a304b66dad'
 
 const MS_AUTHORITY = 'https://login.microsoftonline.com/organizations'
@@ -29,14 +19,13 @@ const ENDPOINTS = {
     authorize: `${MS_AUTHORITY}/oauth2/v2.0/authorize`,
     token: `${MS_AUTHORITY}/oauth2/v2.0/token`,
     jwks: `${MS_AUTHORITY}/discovery/v2.0/keys`,
-    // Only the identity claims we need: no email, no profile.
     scope: 'openid',
   },
   google: {
     authorize: 'https://accounts.google.com/o/oauth2/v2/auth',
     token: 'https://oauth2.googleapis.com/token',
     jwks: 'https://www.googleapis.com/oauth2/v3/certs',
-    scope: 'openid email', // `email` makes Google include `hd`; the email value itself is never read.
+    scope: 'openid email',
   },
 } as const
 
@@ -58,7 +47,6 @@ export interface ClaimContext {
 
 const str = (v: unknown) => (typeof v === 'string' && v.length > 0 ? v : null)
 
-/** Pure claim validation after the signature has been verified. Throws CampusIdpError. Never reads email / preferred_username. */
 export function validateClaims(provider: CampusIdpProvider, payload: Record<string, unknown>, ctx: ClaimContext): IdClaims {
   const aud = payload.aud
   if (!(aud === ctx.clientId || (Array.isArray(aud) && aud.includes(ctx.clientId)))) throw new CampusIdpError('aud')
@@ -87,9 +75,7 @@ export function validateClaims(provider: CampusIdpProvider, payload: Record<stri
 export interface CampusIdpConfig {
   microsoft?: { clientId: string; clientSecret: string } | null
   google?: { clientId: string; clientSecret: string } | null
-  /** Test seam: override a provider's JWKS URL (e.g. a local server). Default: the provider's real JWKS endpoint. */
   jwksUrls?: Partial<Record<CampusIdpProvider, string>>
-  /** Minimum ms between JWKS refetches triggered by an unknown kid (jose default 30 s). */
   jwksCooldownMs?: number
   fetch?: typeof fetch
   now?: () => Date
@@ -150,7 +136,6 @@ export function createCampusIdp(config: CampusIdpConfig): CampusIdp {
       const c = creds(provider)
       let payload: JWTPayload
       try {
-        // Microsoft's issuer is per tenant, so it is matched against the tid claim in validateClaims().
         ;({ payload } = await jwtVerify(idToken, keySet(provider), {
           algorithms: ['RS256'],
           audience: c.clientId,

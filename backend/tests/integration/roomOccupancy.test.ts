@@ -41,7 +41,6 @@ describe('room occupancy (owner.room.create / update)', () => {
     await owner.room.update({ ...base, pricePerPersonMonthly: null } as never)
     expect((await prisma.room.findUniqueOrThrow({ where: { id } })).pricePerPersonMonthly).toBeNull()
     await owner.room.update({ ...base, maxOccupants: 1 } as never)
-    // Now one person: a per-person price can no longer be set without raising the capacity.
     expect((await err(owner.room.update({ ...base, pricePerPersonMonthly: 400_000 } as never)))?.code).toBe('BAD_REQUEST')
     await owner.room.update({ ...base, maxOccupants: 2, pricePerPersonMonthly: 400_000 } as never)
     expect(await prisma.room.findUniqueOrThrow({ where: { id } })).toMatchObject({ maxOccupants: 2, pricePerPersonMonthly: 400_000 })
@@ -89,7 +88,6 @@ describe('matching seed and demo reset', () => {
     expect(conns).toHaveLength(1)
     expect(conns[0]!.messages.length).toBeGreaterThanOrEqual(3)
     expect(conns[0]!.userAId < conns[0]!.userBId).toBe(true)
-    // Every seeded profile belongs to a verified student.
     expect(await prisma.matchingProfile.count({ where: { user: { campusEmailVerifiedAt: null, isDemo: false } } })).toBe(0)
   })
 
@@ -155,7 +153,6 @@ describe('matching seed and demo reset', () => {
     expect(await prisma.matchingProfile.findUniqueOrThrow({ where: { userId: DEMO_STUDENT_ID } })).toMatchObject({ active: true })
     expect(await prisma.matchingProfile.findUniqueOrThrow({ where: { userId: DEMO_TEMAN_A_ID } })).toMatchObject({ active: true })
     expect((await prisma.matchingProfile.findUniqueOrThrow({ where: { id: bystander.id } })).intro).toBe('edit sah')
-    // Running it twice is harmless.
     await resetDemo(prisma)
     expect(await state()).toEqual(before)
   })

@@ -3,10 +3,6 @@ import { describe, expect, it } from 'vitest'
 import '../../src/env.ts'
 import { XenditPaymentProvider } from '../../src/payment/xendit.ts'
 
-// Real Xendit Test Mode contract test (mirrors tests/contract/r2.test.ts):
-// Opt-in only so regular `npm test` stays network-free and never creates sessions in your Xendit dashboard.
-// Run manually from backend/ with:
-//   $env:RUN_XENDIT_CONTRACT='1'; npx vitest run tests/contract/xendit.test.ts
 const secretApiKey = process.env.XENDIT_SECRET_API_KEY?.trim() ?? ''
 const businessId = process.env.XENDIT_BUSINESS_ID?.trim() ?? ''
 const returnOrigin = (process.env.PAYMENT_RETURN_ORIGIN ?? process.env.BETTER_AUTH_URL ?? '').trim().replace(/\/+$/, '')

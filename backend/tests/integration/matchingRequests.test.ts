@@ -4,7 +4,6 @@ import { acceptRequest, cancelRequest, declineRequest, endConnection, expireRequ
 import { callerFor, prisma } from '../helpers.ts'
 import { err } from './gap-helpers.ts'
 
-// The clock is pinned: core functions take `now`. tRPC calls use the real clock, so fixtures sit around the real "now" taken once here.
 const NOW = new Date()
 const DAY = 86_400_000
 const at = (days: number) => new Date(NOW.getTime() + days * DAY)
@@ -19,7 +18,6 @@ interface Opts {
   verified?: boolean
   name?: string
 }
-/** A verified student with a matching profile (old enough to send by default). Returns ids. */
 async function mk(o: Opts = {}) {
   const n = ++seq
   const user = await prisma.user.create({
@@ -71,7 +69,6 @@ async function connect(x: { id: string }, y: { id: string }) {
 
 beforeEach(async () => {
   await resetDb(prisma)
-  // The seed has demo requests and a demo chat; these tests count rows globally, so start from empty matching tables.
   await prisma.partnerMessage.deleteMany()
   await prisma.connectionReadState.deleteMany()
   await prisma.sharedShortlistItem.deleteMany()
@@ -110,7 +107,6 @@ describe('send', () => {
     const e = await err(send(young, b))
     expect(e?.code).toBe('FORBIDDEN')
     expect(e?.message).toBe('Profil baru bisa mengirim permintaan 24 jam setelah dibuat.')
-    // Exactly 24 h is enough.
     const edge = await mk({ ageDays: 1 })
     await expect(send(edge, b)).resolves.toBeTruthy()
     expect(await code(send(await mk({ paused: true }), b))).toBe('FORBIDDEN')
@@ -194,7 +190,6 @@ describe('send', () => {
     for (let i = 0; i < 10; i++) await pending(a, await mk(), { createdAt: at(-5 - i) })
     const e = await err(send(a, await mk()))
     expect(e?.code).toBe('TOO_MANY_REQUESTS')
-    // A cancelled slot frees one.
     const first = await prisma.partnerRequest.findFirstOrThrow({ where: { fromUserId: a.id } })
     await cancelRequest(prisma, a.id, first.id, NOW)
     await expect(send(a, await mk())).resolves.toBeTruthy()
@@ -233,7 +228,6 @@ describe('cancel and decline', () => {
     expect(d.status).toBe('DECLINED')
     expect(d.decidedAt?.getTime()).toBe(NOW.getTime())
     expect(await code(declineRequest(prisma, b.id, w.id, NOW))).toBe('CONFLICT')
-    // The sender sees the stored status; the frontend renders DECLINED as "Tidak dilanjutkan".
     const sentBox = await listRequests(prisma, a.id, { box: 'sent' }, NOW)
     expect(sentBox.items.find((i) => i.id === w.id)?.status).toBe('DECLINED')
   })
@@ -275,7 +269,6 @@ describe('accept', () => {
     expect([row.userAId, row.userBId].sort()).toEqual([a.id, b.id].sort())
     const mails = await prisma.emailOutbox.findMany({ where: { template: 'matching-accept' } })
     expect(mails.map((m) => m.to)).toEqual([(await prisma.user.findUniqueOrThrow({ where: { id: a.id } })).email])
-    // Sender opted out: no accept mail.
     const c = await mk({ optOut: true })
     const w = await send(c, b)
     await acceptRequest(prisma, b.id, w.id, NOW)
@@ -325,7 +318,6 @@ describe('accept', () => {
     expect((await prisma.partnerRequest.findUniqueOrThrow({ where: { id: v.id } })).status).toBe('PENDING')
     const box = await listRequests(prisma, b.id, { box: 'received' }, NOW)
     expect(box.items.find((i) => i.id === v.id)?.blockedByCap).toBe(true)
-    // Ending one connection unblocks it.
     const live = await prisma.partnerConnection.findFirstOrThrow({ where: { OR: [{ userAId: b.id }, { userBId: b.id }] } })
     await endConnection(prisma, b.id, live.id, NOW)
     await expect(acceptRequest(prisma, b.id, v.id, NOW)).resolves.toBeTruthy()

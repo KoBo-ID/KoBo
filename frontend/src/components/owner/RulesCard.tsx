@@ -7,10 +7,6 @@ import { Skeleton } from '../ui/Skeleton';
 import { useTRPC } from '../../lib/trpc';
 import { formatRupiah } from '../../lib/ownerWorkspace';
 
-/**
- * Tata tertib & denda on Kelola properti: what renters read before applying, with the one place to change it.
- * Reads the same kos.detail query the public page and the rules editor use.
- */
 export const RulesCard: React.FC<{ kosId: string; onEdit: () => void }> = ({ kosId, onEdit }) => {
   const trpc = useTRPC();
   const detail = useQuery(trpc.kos.detail.queryOptions({ id: kosId }));

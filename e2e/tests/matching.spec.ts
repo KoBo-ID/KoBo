@@ -3,9 +3,6 @@ import { newStudent, watch, expectHttpErrors, trpcRaw, type Student } from './se
 import { signUpVerified, ownIp } from './accounts'
 import { MATCH, fillCore, backdateProfile, navLink } from './matching-helpers'
 
-// Teman Sekamar end to end: two fresh verified students of the same gender (A, B) and a bystander (C), each in its own browser
-// context. The steps run in order and share state, so the describe is serial.
-
 test.describe.configure({ mode: 'serial' })
 
 test.describe('teman sekamar', () => {
@@ -102,7 +99,6 @@ test.describe('teman sekamar', () => {
     await boxA.fill('Halo Bela, salam kenal!')
     await boxA.press('Enter')
     await expect(a.locator('.mc-msg').filter({ hasText: 'Halo Bela, salam kenal!' })).toBeVisible()
-    // B has the thread open and polls every 10 s.
     await expect(b.locator('.mc-msg').filter({ hasText: 'Halo Bela, salam kenal!' })).toBeVisible({ timeout: 15_000 })
 
     const boxB = b.getByLabel('Tulis pesan')
@@ -110,7 +106,6 @@ test.describe('teman sekamar', () => {
     await boxB.press('Enter')
     await expect(a.locator('.mc-msg').filter({ hasText: 'Halo juga Alya' })).toBeVisible({ timeout: 15_000 })
 
-    // Contact details need a second tap.
     await boxA.fill('Ini nomorku 081234567890')
     await boxA.press('Enter')
     await expect(a.getByText('Yakin bagikan kontak?')).toBeVisible()
@@ -122,7 +117,6 @@ test.describe('teman sekamar', () => {
   test('the unread badge in the Navbar follows new messages', async () => {
     const a = A.page
     const b = B.page
-    // A reopens the thread, then leaves it.
     await a.goto(connectionPath)
     await expect(a.locator('.mc-msg').filter({ hasText: 'Halo juga Alya' })).toBeVisible()
     await a.goto(MATCH)
@@ -138,9 +132,6 @@ test.describe('teman sekamar', () => {
     await expect(navLink(a)).toHaveAccessibleName('Teman Sekamar')
   })
 
-  // App bug (R3-B8 report, bug 1): a thread opened while still empty never marks a message that arrives by polling as read,
-  // because ChatThread's firstRun flag stays true and the stale connection.unread (0) makes the first incoming message look like the
-  // initial load. Expected: A reads B's live reply, leaves, and the Navbar badge is gone. Actual: it still says "1 belum dibaca".
   test('a message read live in an open thread clears the Navbar badge after leaving (see .orchestration/reports/R3-B8.md)', async () => {
     const a = A.page
     await a.goto(MATCH)
@@ -189,7 +180,6 @@ test.describe('teman sekamar', () => {
     await expect(c.getByText('Halo Bela, salam kenal!')).toHaveCount(0)
     const raw = await trpcRaw(c, 'matching.message.send', { connectionId: connectionId(), body: 'Halo' })
     expect(raw.status, 'a stranger cannot post into the thread').toBeGreaterThanOrEqual(400)
-    // Deliberate refusals show up as browser console errors.
     expectHttpErrors(problems.B, 400, 403, 404, 405)
     expectHttpErrors(problems.C, 400, 403, 404, 405)
   })

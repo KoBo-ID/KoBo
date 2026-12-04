@@ -47,7 +47,6 @@ test.describe('D5 — Teman Sekamar (Roommate Matching — Run 3, P1)', () => {
     const b = await newVerifiedStudent(browser, { label: 'd5-b', campusId: 'binus-syahdan' })
     a.probe.allowHttp(/400.*matching|404.*matching|403.*matching/)
 
-    // 1. BVA: budgetMin > budgetMax, underage birthYear, contact info in intro
     const badBudget = await trpcRaw(a.page, 'matching.profile.upsert', {
       displayName: 'Budi',
       gender: 'LAKI_LAKI',
@@ -92,11 +91,9 @@ test.describe('D5 — Teman Sekamar (Roommate Matching — Run 3, P1)', () => {
     expect(underage.status).toBe(400)
     expect(contactIntro.status).toBe(400)
 
-    // 2. Create A in remote location (Bandung, radius 1km) & B at 2.2km away so TOO_NARROW widenHint (+2km -> 3km) triggers!
     await createMatchProfile(a.page, { displayName: 'Andi Bandung', lat: -6.8915, lng: 107.6107, radiusKm: 1, backdateHours: 48 })
     const bProfId = await createMatchProfile(b.page, { displayName: 'Bagas Bandung', lat: -6.9110, lng: 107.6107, radiusKm: 5, backdateHours: 48 })
 
-    // Inspect raw discover API response for PII leaks (email, phone, userId, birthYear)
     const discBefore = await trpcGet<{ items: unknown[]; emptyReason?: string; widenHint?: { radiusKm: number; extra: number } }>(
       a.page,
       'matching.discover',
@@ -106,7 +103,6 @@ test.describe('D5 — Teman Sekamar (Roommate Matching — Run 3, P1)', () => {
     const serialized = JSON.stringify({ discBefore, detailB })
     const piiLeakFound = /"userId"|"birthYear"|"email"|"phone"|@example\.com/i.test(serialized)
 
-    // Visit /teman-sekamar as A -> check nested <main>, TOO_NARROW widen CTA bug!
     await a.page.goto('/teman-sekamar')
     await a.page.waitForTimeout(500)
     const discDom = await a.probe.measureDom()
@@ -122,12 +118,10 @@ test.describe('D5 — Teman Sekamar (Roommate Matching — Run 3, P1)', () => {
     }
     const widenSnap = await a.probe.snap('d5-discover-widen-bug')
 
-    // 3. Test malformed URL query ?jarak=999 on /teman-sekamar -> does it crash to ErrorState?
     await a.page.goto('/teman-sekamar?jarak=999')
     await a.page.waitForTimeout(500)
     const malformedUrlShowsError = await a.page.getByText(/Data yang dikirim tidak valid|Coba Lagi/i).first().isVisible().catch(() => false)
 
-    // 4. Test D5-08: Real verified student calling matching.request.send targeting demo profile 'match-profile-demo'
     const realToDemoReq = await trpcRaw(a.page, 'matching.request.send', {
       profileId: 'match-profile-demo',
       message: 'Halo dari real user',
@@ -198,7 +192,6 @@ test.describe('D5 — Teman Sekamar (Roommate Matching — Run 3, P1)', () => {
     const youngProfId = await createMatchProfile(young.page, { displayName: 'Feri Baru', radiusKm: 5 })
     const matureProfId = await createMatchProfile(mature.page, { displayName: 'Gilang Lama', radiusKm: 5, backdateHours: 48 })
 
-    // 1. <24h profile cannot SEND request, CAN receive & accept!
     const tooYoungSend = await trpcRaw(young.page, 'matching.request.send', { profileId: matureProfId })
     expect(tooYoungSend.status).toBe(403)
 
@@ -209,7 +202,6 @@ test.describe('D5 — Teman Sekamar (Roommate Matching — Run 3, P1)', () => {
     const acc = await trpcPost<{ id: string }>(young.page, 'matching.request.accept', { requestId: req.id })
     const connId = acc.id
 
-    // 2. Live 2-way messaging + contact confirm flow + 1001-char rejection + IDOR check
     const tooLongMsg = await trpcRaw(young.page, 'matching.message.send', { connectionId: connId, body: 'a'.repeat(1001) })
     expect(tooLongMsg.status).toBe(400)
 
@@ -227,13 +219,11 @@ test.describe('D5 — Teman Sekamar (Roommate Matching — Run 3, P1)', () => {
     })
     expect(contactConfirmed.sent).toBe(true)
 
-    // Stranger IDOR on chat & shortlist MUST be 404
     const idorMsg = await trpcRaw(stranger.page, 'matching.message.list', { connectionId: connId }, 'GET')
     const idorShortlist = await trpcRaw(stranger.page, 'matching.shortlist.list', { connectionId: connId }, 'GET')
     expect(idorMsg.status).toBe(404)
     expect(idorShortlist.status).toBe(404)
 
-    // 3. KosTogether: verify maxOccupants>=2 is SHAREABLE and maxOccupants===1 is ASK_OWNER
     const candsRaw = await trpcGet<unknown>(young.page, 'matching.shortlist.kosCandidates', {
       connectionId: connId,
     })
@@ -250,7 +240,6 @@ test.describe('D5 — Teman Sekamar (Roommate Matching — Run 3, P1)', () => {
     await young.page.waitForTimeout(400)
     const kosTogetherSnap = await young.probe.snap('d5-kos-together-desktop')
 
-    // Mobile 390px chat check
     const mob = await newAuditContext(browser, { width: 390, height: 844 })
     await mob.ctx.addCookies(await young.ctx.cookies())
     await mob.page.goto(`/teman-sekamar/pesan/${connId}`)
@@ -259,12 +248,10 @@ test.describe('D5 — Teman Sekamar (Roommate Matching — Run 3, P1)', () => {
     const mobChatSnap = await mob.probe.snap('d5-chat-mobile-390')
     await mob.ctx.close()
 
-    // 4. Safety: Block terminates connection & locks chat/shortlist
     await trpcPost(mature.page, 'matching.safety.block', { profileId: youngProfId })
     const sendAfterBlock = await trpcRaw(young.page, 'matching.message.send', { connectionId: connId, body: 'Masih bisa?' })
     expect(sendAfterBlock.status).toBe(403)
 
-    // 5. CRITICAL BUG CHECK: hiddenByReportsAt user calling matching.profile.setActive({ active: true })!
     await sql(`UPDATE "MatchingProfile" SET active = false, "hiddenByReportsAt" = now() WHERE id = $1`, [youngProfId])
     const reactivateHidden = await trpcRaw(young.page, 'matching.profile.setActive', { active: true })
     const hiddenBypassSucceeded = reactivateHidden.status === 200

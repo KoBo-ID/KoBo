@@ -24,21 +24,18 @@ test.describe('D2 — Auth, Stepped Onboarding & Student Verification (P1)', () 
     const { ctx, page, probe } = await newAuditContext(browser)
     probe.allowHttp(/400.*sign-up|400.*verify-email|403.*verify-email/)
 
-    // 1. UI check: bad WhatsApp number during sign-up shows wrong error copy?
     await page.goto('/masuk')
     await page.getByRole('button', { name: /Daftar baru/i }).click()
     await page.waitForTimeout(250)
     const masukDom = await probe.measureDom()
     const hasMainIdOnMasuk = await page.evaluate(() => Boolean(document.getElementById('main')))
 
-    // Direct API test for whitespace-only name
     const wsRes = await ctx.request.post(`${BASE_URL}/api/auth/sign-up/email`, {
       data: { name: '   ', email: `ws-${Date.now()}@example.com`, password: 'Sandi-audit-123' },
       headers: { origin: BASE_URL, 'cf-connecting-ip': uniqueIp() },
     })
     const whitespaceNameAccepted = wsRes.ok()
 
-    // Direct API test for bad WhatsApp number -> inspect code & message
     const badWaEmail = `badwa-${Date.now()}@example.com`
     const badWaRes = await ctx.request.post(`${BASE_URL}/api/auth/sign-up/email`, {
       data: { name: 'Budi Santoso', email: badWaEmail, phone: '123', password: 'Sandi-audit-123' },
@@ -46,7 +43,6 @@ test.describe('D2 — Auth, Stepped Onboarding & Student Verification (P1)', () 
     })
     const badWaBody = await badWaRes.json().catch(() => ({}))
 
-    // UI bad WA test to verify verbatim displayed error
     let uiBadWaError = ''
     try {
       await page.locator('input[name="name"], input[type="text"]').first().fill('Budi Santoso', { timeout: 5000 })
@@ -67,7 +63,6 @@ test.describe('D2 — Auth, Stepped Onboarding & Student Verification (P1)', () 
     } catch {}
     const badWaSnap = await probe.snap('d2-signup-bad-wa')
 
-    // 2. Email OTP attempt #5 vs #6 lockout test
     const otpEmail = `otp-lock-${Date.now()}@example.com`
     const headers = { origin: BASE_URL, 'cf-connecting-ip': uniqueIp() }
     const up = await ctx.request.post(`${BASE_URL}/api/auth/sign-up/email`, {
@@ -86,7 +81,6 @@ test.describe('D2 — Auth, Stepped Onboarding & Student Verification (P1)', () 
       })
       attemptStatuses.push(r.status())
     }
-    // Attempt #6 with the RIGHT code should be locked out (403 TOO_MANY_ATTEMPTS)
     const attempt6 = await ctx.request.post(`${BASE_URL}/api/auth/email-otp/verify-email`, {
       data: { email: otpEmail, otp: realOtp },
       headers,
@@ -148,7 +142,6 @@ test.describe('D2 — Auth, Stepped Onboarding & Student Verification (P1)', () 
     const t0 = Date.now()
     const { ctx, page, probe } = await newAuditContext(browser)
     const { email } = await signUpVerified(page, 'd2-reset')
-    // Request reset password and open link in a fresh signed-out browser context (like a real email client click)
     const reqRes = await ctx.request.post(`${BASE_URL}/api/auth/request-password-reset`, {
       data: { email, redirectTo: `${BASE_URL}/reset-password` },
       headers: { origin: BASE_URL, 'cf-connecting-ip': uniqueIp() },
@@ -165,13 +158,11 @@ test.describe('D2 — Auth, Stepped Onboarding & Student Verification (P1)', () 
     await fresh.page.getByRole('button', { name: /Simpan Kata Sandi Baru/i }).click()
     await expect(fresh.page.getByText(/Kata sandi baru Anda sudah aktif/i)).toBeVisible()
 
-    // Click "Masuk" CTA inside main (not navbar)
     await fresh.page.locator('main').getByRole('button', { name: /^Masuk$/i }).click()
     await fresh.page.waitForURL(/\/masuk/)
     const masukUrl = fresh.page.url()
     const leakedResetTokenInNext = masukUrl.includes('reset-password')
 
-    // Sign in with new password and see where we land!
     await fresh.page.getByLabel(/^Email$/i).waitFor({ state: 'visible', timeout: 10_000 })
     await fresh.page.getByLabel(/^Email$/i).fill(email)
     await fresh.page.getByLabel(/Kata Sandi/i).first().fill('Sandi-baru-123')
@@ -226,14 +217,12 @@ test.describe('D2 — Auth, Stepped Onboarding & Student Verification (P1)', () 
     probe.allowHttp(/400.*campus-email|400.*ktm|403.*ktm|412.*application|400.*studentVerification/)
     const { userId } = await signUpVerified(page, 'd2-ktm')
 
-    // 1. Non-curated .ac.id rejected
     const badCampus = await ctx.request.post(`${BASE_URL}/api/auth/campus-email/request`, {
       data: { email: 'mhs@kampus-fiktif.ac.id' },
       headers: { origin: BASE_URL, 'cf-connecting-ip': uniqueIp() },
     })
     expect(badCampus.status()).toBe(400)
 
-    // 2. Spoofed JPEG magic bytes rejected by ktmConfirm
     const preSpoof = await trpcPost<{ key: string; url: string }>(page, 'studentVerification.ktmPresign', {
       contentType: 'image/jpeg',
       contentLength: 23,
@@ -248,7 +237,6 @@ test.describe('D2 — Auth, Stepped Onboarding & Student Verification (P1)', () 
     })
     expect(spoofConfirm.status).toBe(400)
 
-    // 3. Upload valid KTM -> CLI reject 3 times -> verify 4th presign FORBIDDEN -> check /profile UI lockout bug
     for (let attempt = 1; attempt <= 3; attempt++) {
       const pre = await trpcPost<{ key: string; url: string }>(page, 'studentVerification.ktmPresign', {
         contentType: 'image/jpeg',
@@ -271,14 +259,12 @@ test.describe('D2 — Auth, Stepped Onboarding & Student Verification (P1)', () 
       expect(cli.status, `CLI reject #${attempt}: ${cli.stderr} ${cli.stdout}`).toBe(0)
     }
 
-    // 4th presign MUST be refused (403 FORBIDDEN)
     const fourthPre = await trpcRaw(page, 'studentVerification.ktmPresign', {
       contentType: 'image/jpeg',
       contentLength: MINIMAL_JPEG.length,
     })
     expect(fourthPre.status).toBe(403)
 
-    // Visit /profile and check if StudentVerificationCard hides/disables KTM upload when attemptsLeft === 0
     await page.goto('/profile')
     await page.waitForSelector('h1')
     const profileDom = await probe.measureDom()
@@ -288,7 +274,6 @@ test.describe('D2 — Auth, Stepped Onboarding & Student Verification (P1)', () 
     const ktmToggleStillOffered = await page.getByRole('button', { name: /Unggah KTM/i }).isVisible().catch(() => false)
     const snapLockout = await probe.snap('d2-profile-ktm-exhausted')
 
-    // CLI reset -> upload valid KTM -> CLI approve future date -> verify unlocks student status!
     const resetCli = runBackendCli('scripts/review-students.ts', ['reset', userId])
     expect(resetCli.status).toBe(0)
 
@@ -312,13 +297,11 @@ test.describe('D2 — Auth, Stepped Onboarding & Student Verification (P1)', () 
     const approveCli = runBackendCli('scripts/review-students.ts', ['approve', docOk.id, `${futureYear}-06-01`])
     expect(approveCli.status, `CLI approve: ${approveCli.stderr}`).toBe(0)
 
-    // Verify OIDC callback error redirect handling (/api/auth/campus-idp/callback?error=access_denied)
     await page.goto('/api/auth/campus-idp/callback?error=access_denied')
     await page.waitForURL(/\/profile/)
     await page.waitForTimeout(400)
     const oidcBannerVisible = await page.getByText(/Verifikasi akun kampus dibatalkan|tidak valid/i).isVisible().catch(() => false)
 
-    // Verify expired campusVerifiedUntil blocks studentProcedure
     await sql(`UPDATE "User" SET "campusVerifiedUntil" = now() - interval '1 minute' WHERE id = $1`, [userId])
     const expiredApp = await trpcRaw(page, 'application.create', {
       roomId: 'room-pk-2',
@@ -327,7 +310,6 @@ test.describe('D2 — Auth, Stepped Onboarding & Student Verification (P1)', () 
     })
     expect(expiredApp.status).toBe(412)
 
-    // Restore valid verification, test P1 consents gate via /profile UI
     await sql(`UPDATE "User" SET "campusVerifiedUntil" = now() + interval '180 days' WHERE id = $1`, [userId])
     const noConsentsApp = await trpcRaw(page, 'application.create', {
       roomId: 'room-pk-2',

@@ -15,7 +15,6 @@ const submitInput = ownerDocSubmitInput
 async function stateOf(prisma: PrismaClient, userId: string): Promise<OwnerVerificationState> {
   const p = await prisma.ownerProfile.findUniqueOrThrow({ where: { userId }, select: { verificationStatus: true, verificationReason: true, verificationAttempts: true, ownershipType: true } })
   const rows = await prisma.ownerDocument.findMany({ where: { userId, deletedAt: null }, orderBy: { createdAt: 'asc' }, select: { kind: true, status: true, createdAt: true } })
-  // Newest document per kind: an older REJECTED row is history once the owner has replaced it.
   const latest = new Map<OwnerDocKind, (typeof rows)[number]>()
   for (const r of rows) latest.set(r.kind, r)
   return {
@@ -31,7 +30,6 @@ async function stateOf(prisma: PrismaClient, userId: string): Promise<OwnerVerif
 export const ownerVerificationRouter = router({
   status: ownerOnlyProcedure.query(({ ctx }): Promise<OwnerVerificationState> => stateOf(ctx.prisma, ctx.user.id)),
 
-  /** A short-lived presigned PUT into the private bucket. The key is built here, never by the browser. */
   presign: ownerOnlyProcedure.input(ownerDocPresignInput).mutation(async ({ ctx, input }): Promise<OwnerDocPresign> => {
     limiterFor(ctx).check(`owner-doc-presign:${ctx.user.id}`, 30, HOUR, 'Terlalu banyak unggahan dokumen. Coba lagi dalam satu jam.')
     const p = await ctx.prisma.ownerProfile.findUniqueOrThrow({ where: { userId: ctx.user.id }, select: { verificationStatus: true } })
@@ -42,7 +40,6 @@ export const ownerVerificationRouter = router({
     return { key, url: signed.url, headers: signed.headers, expiresInSeconds: PRESIGN_EXPIRES_SECONDS }
   }),
 
-  /** Trust nothing from the browser: HEAD and peek each object, then file the documents and move to MENUNGGU in one transaction. */
   submit: ownerOnlyProcedure.input(submitInput).mutation(async ({ ctx, input }): Promise<OwnerVerificationState> => {
     const userId = ctx.user.id
     const docs = input.documents
@@ -54,7 +51,6 @@ export const ownerVerificationRouter = router({
     if (p.verificationStatus === 'DISETUJUI') throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Akun pemilik Anda sudah terverifikasi.' })
     if (p.verificationAttempts >= OWNER_MAX_ATTEMPTS) throw new TRPCError({ code: 'FORBIDDEN', message: 'Batas pengiriman dokumen sudah tercapai. Hubungi tim KoBo untuk bantuan.' })
 
-    // Documents approved in an earlier round stay; the rest must come with this submission.
     const kept = await ctx.prisma.ownerDocument.findMany({ where: { userId, status: 'APPROVED', deletedAt: null }, select: { kind: true } })
     const keptKinds = new Set(kept.map((k) => k.kind))
     if (docs.some((d) => keptKinds.has(d.kind))) throw bad('Dokumen yang sudah disetujui tidak perlu dikirim ulang.')
@@ -81,7 +77,6 @@ export const ownerVerificationRouter = router({
     const now = new Date()
     try {
       await ctx.prisma.$transaction(async (tx) => {
-        // The conditional update is the race guard: two submits, or a submit racing a decision, leave count 0 for the loser.
         const claim = await tx.ownerProfile.updateMany({
           where: { userId, verificationStatus: { in: ['BELUM_KIRIM', 'DITOLAK'] }, verificationAttempts: { lt: OWNER_MAX_ATTEMPTS } },
           data: { verificationStatus: 'MENUNGGU', verificationReason: null, verificationAttempts: { increment: 1 } },

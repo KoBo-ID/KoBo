@@ -27,7 +27,6 @@ export const AUTH_TITLES: Record<AuthView, string> = {
 
 type SessionMe = ReturnType<typeof useSession>['me'];
 
-/** Non-sensitive sign-up progress that survives a refresh. Never the password, the OTP or a file. */
 const SIGNUP_KEY = 'kobo.signup';
 export { readPendingGoogleTerms, clearPendingGoogleTerms };
 export interface SignupDraft {
@@ -35,7 +34,6 @@ export interface SignupDraft {
   email: string;
   phone: string;
   role: 'seeker' | 'owner';
-  /** Furthest step reached, 1-based. */
   step: number;
   next: string;
 }
@@ -51,20 +49,16 @@ export function writeSignup(patch: Partial<SignupDraft>): void {
   try {
     sessionStorage.setItem(SIGNUP_KEY, JSON.stringify({ ...readSignup(), ...patch }));
   } catch {
-    /* storage unavailable: the flow still works, it just cannot resume */
   }
 }
 export function clearSignup(): void {
   try {
     sessionStorage.removeItem(SIGNUP_KEY);
   } catch {
-    /* storage unavailable */
   }
 }
 
-/** Where the emailed password-reset link lands (a lazy SPA page). */
 const RESET_REDIRECT = '/reset-password';
-/** On /masuk?next=X the reset link keeps X (through safeNext) so the whole trip ends where it began. */
 const resetRedirect = (): string => {
   const raw = new URLSearchParams(window.location.search).get('next');
   if (!raw) return RESET_REDIRECT;
@@ -82,33 +76,20 @@ const GoogleMark: React.FC<{ mono?: boolean }> = ({ mono = false }) => (
 );
 
 const linkButton: React.CSSProperties = { color: 'var(--primary)', fontWeight: 700, textDecoration: 'underline' };
-/** 16px on phones: anything smaller makes iOS zoom the page on focus. */
 const fieldStyle: React.CSSProperties = { fontSize: 'var(--step-0)' };
 const column = (gap: string): React.CSSProperties => ({ display: 'flex', flexDirection: 'column', gap });
 
 interface AuthFormProps {
-  /** `modal`: the title lives in the dialog header. `page`: the form renders its own h1 and the page frames the two blocks. */
   variant: 'modal' | 'page';
-  /** Which side of the /masuk toggle is active; the owner side gets its own heading. */
   role?: 'seeker' | 'owner';
-  /** Called after a successful sign-in (before an owner is sent to their workspace). Page variant: return true when the caller routed the user itself. */
   onDone: (me?: SessionMe) => boolean | void;
-  /** Page variant: the sign-up step the URL says we are on (0 = sign-in, 1 = account form, 2 = email code). */
   signupStep?: 0 | 1 | 2;
-  /** Page variant: the form moved to another sign-up step (the caller mirrors it in `?langkah=`). */
   onSignupStep?: (step: 0 | 1 | 2) => void;
-  /** Page variant: the email code was accepted and the session exists; the caller shows the next step. */
   onVerified?: () => void;
   onViewChange?: (view: AuthView) => void;
-  /** Message to show on first render (a failed Google round trip). */
   initialError?: string | null;
 }
 
-/**
- * The whole sign-in / register / forgot-password flow, shared by the dialog (pages/AuthModal) and the full page
- * (pages/AuthPage). It renders two sibling blocks: `.auth-main` (form) and `.auth-quick` (one-click tester accounts),
- * so each host decides how they are laid out.
- */
 export const AuthForm: React.FC<AuthFormProps> = ({ variant, role = 'seeker', onDone, signupStep, onSignupStep, onVerified, onViewChange, initialError = null }) => {
   const { addToast } = useAppStore();
   const { demoLogin, refreshSession } = useAuthActions();
@@ -142,12 +123,10 @@ export const AuthForm: React.FC<AuthFormProps> = ({ variant, role = 'seeker', on
     if (isPage && stepOf(next) !== stepOf(view)) onSignupStep?.(stepOf(next));
   };
 
-  // Keep what was typed (never the password) so a refresh or the browser Back button does not lose it.
   useEffect(() => {
     if (isPage) writeSignup({ name, email, phone });
   }, [isPage, name, email, phone]);
 
-  // The URL is the source of truth for the sign-up step: browser Back and Forward move the form with it.
   useEffect(() => {
     if (!isPage || signupStep === undefined) return;
     setViewState((v) => {
@@ -162,8 +141,6 @@ export const AuthForm: React.FC<AuthFormProps> = ({ variant, role = 'seeker', on
     await refreshSession();
     const me = qc.getQueryData(trpc.auth.me.queryKey());
     addToast(welcome, 'success');
-    // Read before onDone navigates away. An owner always lands on their dashboard unless a route guard sent them
-    // to a specific `?next=/owner/...` page; a renter stays where they were.
     const nextParam = isPage ? new URLSearchParams(window.location.search).get('next') : null;
     const hasOwnNext = /^\/owner(\/|$)/.test(safeNext(nextParam));
     if (onDone(me) === true) return;
@@ -171,7 +148,6 @@ export const AuthForm: React.FC<AuthFormProps> = ({ variant, role = 'seeker', on
     else if (defaultDest && !hasOwnNext) navigate(defaultDest, { replace: true });
   };
 
-  /** Full-page round trip to Google and back to this page. better-auth stays out of the initial chunk. */
   const startGoogle = async () => {
     setError(null);
     setBusy('google');
@@ -192,10 +168,8 @@ export const AuthForm: React.FC<AuthFormProps> = ({ variant, role = 'seeker', on
     }
   };
 
-  /** Require Terms & Privacy agreement before redirecting out to Google OAuth. */
   const handleGoogle = () => {
     setError(null);
-    // Not configured on the server: no round trip, just say so.
     if (providers.data && !providers.data.google) {
       setError('Masuk dengan Google belum tersedia saat ini.');
       return;
@@ -236,11 +210,9 @@ export const AuthForm: React.FC<AuthFormProps> = ({ variant, role = 'seeker', on
     setError(null);
     setNotice(null);
     try {
-      // The auth client is a separate chunk, fetched only when someone actually submits.
       const { authClient } = await import('../../lib/authClient');
       if (view === 'forgot') {
         const { error: err } = await authClient.requestPasswordReset({ email: email.trim(), redirectTo: resetRedirect() });
-        // The server answers the same for unknown emails, so this never reveals who has an account.
         if (err) setError(messageForError(err));
         else setView('forgot-sent');
       } else if (isRegister) {
@@ -308,7 +280,6 @@ export const AuthForm: React.FC<AuthFormProps> = ({ variant, role = 'seeker', on
         onBack={() => switchView(view === 'verify-sent' ? 'register' : 'login')}
         backLabel={view === 'verify-sent' ? 'Ganti email' : 'Kembali ke Masuk'}
         onVerified={async () => {
-          // On the stepped page the account now exists: show the next step instead of leaving.
           if (isPage && onVerified) {
             await refreshSession();
             addToast('Email terverifikasi.', 'success');
@@ -353,7 +324,6 @@ export const AuthForm: React.FC<AuthFormProps> = ({ variant, role = 'seeker', on
         {errorBanner}
 
         <form onSubmit={handleSubmit} style={column('0.8rem')}>
-          {/* Register on the full page lays these four out 2x2 (auth-page.css) so the form fits one screen. */}
           <div className={isRegister ? 'auth-fields auth-fields--reg' : 'auth-fields'} style={column('0.8rem')}>
           {isRegister && (
             <Input
@@ -428,7 +398,6 @@ export const AuthForm: React.FC<AuthFormProps> = ({ variant, role = 'seeker', on
           </Button>
         </form>
 
-        {/* Email and password stay the default path; Google is the alternative below the divider. */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', color: 'var(--text-muted)', fontSize: 'var(--step--2)' }}>
           <span style={{ flex: 1, height: '1px', backgroundColor: 'var(--border-subtle)' }} />
           <span>atau</span>
@@ -474,15 +443,12 @@ export const AuthForm: React.FC<AuthFormProps> = ({ variant, role = 'seeker', on
         {main}
       </div>
 
-      {/* One-click sign-in with the seeded accounts: no registration or inbox needed. Kept below the form so it
-          never pushes the real sign-in down. */}
       {showQuick && (
         <div
           className="auth-quick"
           style={{ ...column('0.55rem'), paddingTop: isPage ? undefined : '1rem', borderTop: isPage ? undefined : '1px solid var(--border-subtle)' }}
         >
           <span style={{ fontSize: 'var(--step--2)', fontWeight: 700, color: 'var(--text-muted)' }}>Coba tanpa mendaftar</span>
-          {/* On the page the grid comes from auth-page.css (two columns when they fit, stacked otherwise). */}
           <div
             className="auth-quick__grid"
             style={{ display: 'grid', gridTemplateColumns: isPage ? undefined : 'repeat(auto-fit, minmax(min(100%, 17rem), 1fr))', gap: '0.5rem' }}

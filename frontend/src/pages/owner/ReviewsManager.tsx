@@ -225,7 +225,6 @@ export const ReviewsManager: React.FC = () => {
 
       {reviews.isSuccess && all.length > 0 && (
         <>
-          {/* Three equal columns: score, spread, aspects. */}
           <section className="rv-summary" aria-label="Ringkasan ulasan">
             <div className="rv-summary__col rv-avg">
               <p className="rv-avg__value">
