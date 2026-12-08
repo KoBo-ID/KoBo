@@ -3,40 +3,43 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const RULES = [
-  { name: 'DROP', re: /\bDROP\b/i },
-  { name: 'RENAME', re: /\bRENAME\b/i },
-  { name: 'SET NOT NULL', re: /\bSET\s+NOT\s+NULL\b/i },
-  { name: 'ALTER TYPE', re: /\bALTER\s+TYPE\b/i },
-  { name: 'ALTER COLUMN TYPE', re: /\bALTER\s+COLUMN\s+\S+\s+(?:SET\s+DATA\s+)?TYPE\b/i },
+  { name: 'DROP', pattern: /\bDROP\b/i },
+  { name: 'RENAME', pattern: /\bRENAME\b/i },
+  { name: 'SET NOT NULL', pattern: /\bSET\s+NOT\s+NULL\b/i },
+  { name: 'ALTER TYPE', pattern: /\bALTER\s+TYPE\b/i },
+  { name: 'ALTER COLUMN TYPE', pattern: /\bALTER\s+COLUMN\s+\S+\s+(?:SET\s+DATA\s+)?TYPE\b/i },
 ]
+const MIGRATIONS_GLOB = 'backend/prisma/migrations/*/migration.sql'
 
 function stripComments(sql) {
   return sql
-    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
+    .replace(/\/\*[\s\S]*?\*\//g, (block) => block.replace(/[^\n]/g, ' '))
     .replace(/--[^\n]*/g, '')
 }
 
 export function findDestructive(sql) {
-  const out = []
-  stripComments(sql)
-    .split('\n')
-    .forEach((text, i) => {
-      const rule = RULES.find((r) => r.re.test(text))
-      if (rule) out.push({ line: i + 1, rule: rule.name, text: text.trim() })
-    })
-  return out
+  const findings = []
+  const lines = stripComments(sql).split('\n')
+  lines.forEach((text, index) => {
+    const rule = RULES.find((candidate) => candidate.pattern.test(text))
+    if (rule) {
+      findings.push({ line: index + 1, rule: rule.name, text: text.trim() })
+    }
+  })
+  return findings
 }
 
-const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+const git = (...args) => {
+  return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+}
 
 function resolveBase() {
   const given = process.env.BASE_REF
   if (given && !/^0+$/.test(given)) {
     try {
-      git("rev-parse", "--verify", "--quiet", `${given}^{commit}`)
+      git('rev-parse', '--verify', '--quiet', `${given}^{commit}`)
       return given
-    } catch {
-    }
+    } catch {}
   }
   try {
     return git('merge-base', 'HEAD', 'origin/main')
@@ -46,33 +49,59 @@ function resolveBase() {
 }
 
 function headMessages() {
-  if (process.env.COMMIT_MESSAGE) return process.env.COMMIT_MESSAGE
-  let msg = git('log', '-1', '--format=%B', 'HEAD')
-  try {
-    msg += '\n' + git('log', '-1', '--format=%B', 'HEAD^2')
-  } catch {
+  if (process.env.COMMIT_MESSAGE) {
+    return process.env.COMMIT_MESSAGE
   }
-  return msg
+
+  let message = git('log', '-1', '--format=%B', 'HEAD')
+  try {
+    message += '\n' + git('log', '-1', '--format=%B', 'HEAD^2')
+  } catch {}
+  return message
+}
+
+function listAddedMigrations(base) {
+  const output = git(
+    'diff',
+    '--name-only',
+    '--diff-filter=A',
+    `${base}...HEAD`,
+    '--',
+    MIGRATIONS_GLOB,
+  )
+  return output.split('\n').filter(Boolean)
 }
 
 function main() {
   const base = resolveBase()
-  const added = git('diff', '--name-only', '--diff-filter=A', `${base}...HEAD`, '--', 'backend/prisma/migrations/*/migration.sql')
-    .split('\n')
-    .filter(Boolean)
+  const added = listAddedMigrations(base)
   console.log(`destructive-ddl: base ${base}, ${added.length} added migration(s)`)
 
-  const findings = added.flatMap((file) => findDestructive(readFileSync(file, 'utf8')).map((f) => ({ file, ...f })))
-  if (findings.length === 0) return 0
-
-  if (/allow-destructive/.test(headMessages())) {
-    console.log(`destructive-ddl: ${findings.length} destructive statement(s) allowed by "allow-destructive" in the commit message`)
+  const findings = added.flatMap((file) => {
+    const fileFindings = findDestructive(readFileSync(file, 'utf8'))
+    return fileFindings.map((finding) => ({ file, ...finding }))
+  })
+  if (findings.length === 0) {
     return 0
   }
-  for (const f of findings) console.error(`${f.file}:${f.line}: ${f.rule}: ${f.text}`)
-  console.error('destructive-ddl: destructive migration. Ship it one tag after the code stops using the column/table,')
+
+  if (/allow-destructive/.test(headMessages())) {
+    console.log(
+      `destructive-ddl: ${findings.length} destructive statement(s) allowed by "allow-destructive" in the commit message`,
+    )
+    return 0
+  }
+
+  for (const finding of findings) {
+    console.error(`${finding.file}:${finding.line}: ${finding.rule}: ${finding.text}`)
+  }
+  console.error(
+    'destructive-ddl: destructive migration. Ship it one tag after the code stops using the column/table,',
+  )
   console.error('and put "allow-destructive" in the head commit message.')
   return 1
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) process.exit(main())
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  process.exit(main())
+}

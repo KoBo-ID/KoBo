@@ -1,12 +1,94 @@
 export const ID_RE = /^(reg|cmp|poi)-[a-z0-9]+-[a-z0-9]+$/
 export const REGION_CODE_RE = /^\d{2}(\.\d{2}){0,2}(\.\d{4})?$/
-const LAT = [-11.5, 6.5] as const
-const LNG = [94.5, 141.5] as const
+const LAT_BOUNDS = [-11.5, 6.5] as const
+const LNG_BOUNDS = [94.5, 141.5] as const
+const FIRST_DATA_ROW = 2
 
-export const REGION_COLUMNS = ['code', 'level', 'name', 'kind', 'parent_code', 'lat', 'lng', 'min_lat', 'max_lat', 'min_lng', 'max_lng', 'postal_code', 'polygon', 'polygon_provenance', 'data_version', 'source', 'licence']
-export const PLACE_COLUMNS = ['id', 'source', 'source_id', 'category', 'subcategory', 'name', 'name_alt', 'brand', 'lat', 'lng', 'cell', 'desa_code', 'hours_raw', 'website', 'osm_type', 'osm_id', 'score', 'licence', 'attribution', 'derived_from_osm', 'first_seen', 'updated_at', 'is_hidden', 'data_version']
-export const CAMPUS_COLUMNS = ['id', 'name', 'short_name', 'city', 'lat', 'lng', 'kind', 'parent_id', 'pddikti_id', 'osm_id', 'wikidata_id', 'desa_code', 'gate_lat', 'gate_lng', 'coord_method', 'verified_at', 'email_domains', 'website', 'aliases', 'licence', 'source', 'data_version']
-export const PLACE_CATEGORIES_OK = new Set(['food', 'minimarket', 'laundry', 'print', 'atm', 'pharmacy', 'clinic', 'hospital', 'worship', 'gym', 'cafe', 'transit', 'pasar', 'police'])
+export const REGION_COLUMNS = [
+  'code',
+  'level',
+  'name',
+  'kind',
+  'parent_code',
+  'lat',
+  'lng',
+  'min_lat',
+  'max_lat',
+  'min_lng',
+  'max_lng',
+  'postal_code',
+  'polygon',
+  'polygon_provenance',
+  'data_version',
+  'source',
+  'licence',
+]
+export const PLACE_COLUMNS = [
+  'id',
+  'source',
+  'source_id',
+  'category',
+  'subcategory',
+  'name',
+  'name_alt',
+  'brand',
+  'lat',
+  'lng',
+  'cell',
+  'desa_code',
+  'hours_raw',
+  'website',
+  'osm_type',
+  'osm_id',
+  'score',
+  'licence',
+  'attribution',
+  'derived_from_osm',
+  'first_seen',
+  'updated_at',
+  'is_hidden',
+  'data_version',
+]
+export const CAMPUS_COLUMNS = [
+  'id',
+  'name',
+  'short_name',
+  'city',
+  'lat',
+  'lng',
+  'kind',
+  'parent_id',
+  'pddikti_id',
+  'osm_id',
+  'wikidata_id',
+  'desa_code',
+  'gate_lat',
+  'gate_lng',
+  'coord_method',
+  'verified_at',
+  'email_domains',
+  'website',
+  'aliases',
+  'licence',
+  'source',
+  'data_version',
+]
+export const PLACE_CATEGORIES_OK = new Set([
+  'food',
+  'minimarket',
+  'laundry',
+  'print',
+  'atm',
+  'pharmacy',
+  'clinic',
+  'hospital',
+  'worship',
+  'gym',
+  'cafe',
+  'transit',
+  'pasar',
+  'police',
+])
 
 export interface Problem {
   row: number
@@ -14,76 +96,205 @@ export interface Problem {
   message: string
 }
 
-const inIndonesia = (lat: number, lng: number) => lat >= LAT[0] && lat <= LAT[1] && lng >= LNG[0] && lng <= LNG[1]
-const num = (s: string) => (s.trim() === '' ? NaN : Number(s))
+type CsvRow = Record<string, string>
 
-function missingColumns(have: string[], need: string[]): Problem[] {
-  return need.filter((c) => !have.includes(c)).map((c) => ({ row: 0, field: c, message: 'kolom wajib tidak ada' }))
+const isInIndonesia = (lat: number, lng: number) => {
+  const isLatValid = lat >= LAT_BOUNDS[0] && lat <= LAT_BOUNDS[1]
+  const isLngValid = lng >= LNG_BOUNDS[0] && lng <= LNG_BOUNDS[1]
+  return isLatValid && isLngValid
+}
+const parseNumber = (text: string) => (text.trim() === '' ? NaN : Number(text))
+const readField = (row: CsvRow, key: string): string => row[key] ?? ''
+
+function findMissingColumns(have: string[], need: string[]): Problem[] {
+  const missing = need.filter((column) => !have.includes(column))
+  return missing.map((column) => ({ row: 0, field: column, message: 'kolom wajib tidak ada' }))
 }
 
-export function validateRegions(columns: string[], rows: Record<string, string>[]): Problem[] {
-  const problems = missingColumns(columns, REGION_COLUMNS)
-  if (problems.length) return problems
-  const seen = new Set<string>()
-  rows.forEach((r, i) => {
-    const at = i + 2
-    if (!REGION_CODE_RE.test(r.code!)) problems.push({ row: at, field: 'code', message: `kode tidak valid: ${r.code}` })
-    if (seen.has(r.code!)) problems.push({ row: at, field: 'code', message: `kode ganda: ${r.code}` })
-    seen.add(r.code!)
-    if (Number(r.level) !== r.code!.split('.').length) problems.push({ row: at, field: 'level', message: 'level tidak cocok dengan kode' })
-    if (!r.name) problems.push({ row: at, field: 'name', message: 'nama kosong' })
-    if (!r.licence) problems.push({ row: at, field: 'licence', message: 'lisensi kosong' })
-    if (!inIndonesia(num(r.lat!), num(r.lng!))) problems.push({ row: at, field: 'lat/lng', message: 'koordinat di luar Indonesia' })
-    if (r.polygon) {
-      try {
-        const g = JSON.parse(r.polygon) as { type?: string; coordinates?: unknown }
-        if (g.type !== 'MultiPolygon' || !Array.isArray(g.coordinates)) problems.push({ row: at, field: 'polygon', message: 'bukan MultiPolygon' })
-      } catch {
-        problems.push({ row: at, field: 'polygon', message: 'JSON rusak' })
-      }
+function checkRegionRow(
+  row: CsvRow,
+  rowNumber: number,
+  seen: Set<string>,
+  problems: Problem[],
+): void {
+  const code = readField(row, 'code')
+  const lat = readField(row, 'lat')
+  const lng = readField(row, 'lng')
+
+  if (!REGION_CODE_RE.test(code)) {
+    problems.push({ row: rowNumber, field: 'code', message: `kode tidak valid: ${code}` })
+  }
+  if (seen.has(code)) {
+    problems.push({ row: rowNumber, field: 'code', message: `kode ganda: ${code}` })
+  }
+  seen.add(code)
+  if (Number(row.level) !== code.split('.').length) {
+    problems.push({ row: rowNumber, field: 'level', message: 'level tidak cocok dengan kode' })
+  }
+  if (!row.name) {
+    problems.push({ row: rowNumber, field: 'name', message: 'nama kosong' })
+  }
+  if (!row.licence) {
+    problems.push({ row: rowNumber, field: 'licence', message: 'lisensi kosong' })
+  }
+  if (!isInIndonesia(parseNumber(lat), parseNumber(lng))) {
+    problems.push({ row: rowNumber, field: 'lat/lng', message: 'koordinat di luar Indonesia' })
+  }
+  if (row.polygon) {
+    checkPolygon(row.polygon, rowNumber, problems)
+  }
+}
+
+function checkPolygon(polygon: string, rowNumber: number, problems: Problem[]): void {
+  try {
+    const geometry = JSON.parse(polygon) as { type?: string; coordinates?: unknown }
+    if (geometry.type !== 'MultiPolygon' || !Array.isArray(geometry.coordinates)) {
+      problems.push({ row: rowNumber, field: 'polygon', message: 'bukan MultiPolygon' })
     }
+  } catch {
+    problems.push({ row: rowNumber, field: 'polygon', message: 'JSON rusak' })
+  }
+}
+
+export function validateRegions(columns: string[], rows: CsvRow[]): Problem[] {
+  const problems = findMissingColumns(columns, REGION_COLUMNS)
+  if (problems.length) {
+    return problems
+  }
+
+  const seen = new Set<string>()
+  rows.forEach((row, index) => {
+    checkRegionRow(row, index + FIRST_DATA_ROW, seen, problems)
   })
+
   return problems
 }
 
-export function validatePlaces(columns: string[], rows: Record<string, string>[]): Problem[] {
-  const problems = missingColumns(columns, PLACE_COLUMNS)
-  if (problems.length) return problems
+function checkPlaceRow(
+  row: CsvRow,
+  rowNumber: number,
+  seen: Set<string>,
+  problems: Problem[],
+): void {
+  const id = readField(row, 'id')
+  const category = readField(row, 'category')
+  const lat = readField(row, 'lat')
+  const lng = readField(row, 'lng')
+  const score = readField(row, 'score')
+  const sourceId = readField(row, 'source_id')
+
+  if (!ID_RE.test(id)) {
+    problems.push({ row: rowNumber, field: 'id', message: `id tidak valid: ${id}` })
+  }
+  if (seen.has(id)) {
+    problems.push({ row: rowNumber, field: 'id', message: `id ganda: ${id}` })
+  }
+  seen.add(id)
+  if (!PLACE_CATEGORIES_OK.has(category)) {
+    problems.push({
+      row: rowNumber,
+      field: 'category',
+      message: `kategori tidak dikenal: ${category}`,
+    })
+  }
+  if (!row.name) {
+    problems.push({ row: rowNumber, field: 'name', message: 'nama kosong' })
+  }
+  if (!row.licence) {
+    problems.push({ row: rowNumber, field: 'licence', message: 'lisensi kosong' })
+  }
+  if (!row.attribution) {
+    problems.push({ row: rowNumber, field: 'attribution', message: 'atribusi kosong' })
+  }
+  if (!isInIndonesia(parseNumber(lat), parseNumber(lng))) {
+    problems.push({ row: rowNumber, field: 'lat/lng', message: 'koordinat di luar Indonesia' })
+  }
+  if (!Number.isInteger(parseNumber(score))) {
+    problems.push({ row: rowNumber, field: 'score', message: 'skor bukan bilangan bulat' })
+  }
+  const isOsm = row.source === 'osm'
+  if ((row.derived_from_osm === '1') !== isOsm) {
+    problems.push({
+      row: rowNumber,
+      field: 'derived_from_osm',
+      message: 'derived_from_osm tidak konsisten dengan source',
+    })
+  }
+  if (isOsm && !/^[nwr]\d+$/.test(sourceId)) {
+    problems.push({ row: rowNumber, field: 'source_id', message: 'source_id OSM tidak valid' })
+  }
+}
+
+export function validatePlaces(columns: string[], rows: CsvRow[]): Problem[] {
+  const problems = findMissingColumns(columns, PLACE_COLUMNS)
+  if (problems.length) {
+    return problems
+  }
+
   const seen = new Set<string>()
-  rows.forEach((r, i) => {
-    const at = i + 2
-    if (!ID_RE.test(r.id!)) problems.push({ row: at, field: 'id', message: `id tidak valid: ${r.id}` })
-    if (seen.has(r.id!)) problems.push({ row: at, field: 'id', message: `id ganda: ${r.id}` })
-    seen.add(r.id!)
-    if (!PLACE_CATEGORIES_OK.has(r.category!)) problems.push({ row: at, field: 'category', message: `kategori tidak dikenal: ${r.category}` })
-    if (!r.name) problems.push({ row: at, field: 'name', message: 'nama kosong' })
-    if (!r.licence) problems.push({ row: at, field: 'licence', message: 'lisensi kosong' })
-    if (!r.attribution) problems.push({ row: at, field: 'attribution', message: 'atribusi kosong' })
-    if (!inIndonesia(num(r.lat!), num(r.lng!))) problems.push({ row: at, field: 'lat/lng', message: 'koordinat di luar Indonesia' })
-    if (!Number.isInteger(num(r.score!))) problems.push({ row: at, field: 'score', message: 'skor bukan bilangan bulat' })
-    const osm = r.source === 'osm'
-    if ((r.derived_from_osm === '1') !== osm) problems.push({ row: at, field: 'derived_from_osm', message: 'derived_from_osm tidak konsisten dengan source' })
-    if (osm && !/^[nwr]\d+$/.test(r.source_id!)) problems.push({ row: at, field: 'source_id', message: 'source_id OSM tidak valid' })
+  rows.forEach((row, index) => {
+    checkPlaceRow(row, index + FIRST_DATA_ROW, seen, problems)
   })
+
   return problems
 }
 
-export function validateCampuses(columns: string[], rows: Record<string, string>[]): Problem[] {
-  const problems = missingColumns(columns, CAMPUS_COLUMNS)
-  if (problems.length) return problems
+function checkCampusRow(
+  row: CsvRow,
+  rowNumber: number,
+  seen: Set<string>,
+  problems: Problem[],
+): void {
+  const id = readField(row, 'id')
+  const licence = readField(row, 'licence')
+  const lat = readField(row, 'lat')
+  const lng = readField(row, 'lng')
+  const gateLng = readField(row, 'gate_lng')
+
+  if (!id) {
+    problems.push({ row: rowNumber, field: 'id', message: 'id kosong' })
+  }
+  if (seen.has(id)) {
+    problems.push({ row: rowNumber, field: 'id', message: `id ganda: ${id}` })
+  }
+  seen.add(id)
+  if (!row.name) {
+    problems.push({ row: rowNumber, field: 'name', message: 'nama kosong' })
+  }
+  if (!licence) {
+    problems.push({ row: rowNumber, field: 'licence', message: 'lisensi kosong' })
+  }
+  if (!row.source) {
+    problems.push({ row: rowNumber, field: 'source', message: 'source kosong' })
+  }
+  if (row.source === 'osm' && !licence.startsWith('ODbL')) {
+    problems.push({ row: rowNumber, field: 'licence', message: 'baris OSM harus berlisensi ODbL' })
+  }
+  if (!isInIndonesia(parseNumber(lat), parseNumber(lng))) {
+    problems.push({ row: rowNumber, field: 'lat/lng', message: 'koordinat di luar Indonesia' })
+  }
+  if ((row.gate_lat === '') !== (row.gate_lng === '')) {
+    problems.push({
+      row: rowNumber,
+      field: 'gate',
+      message: 'gate_lat dan gate_lng harus berpasangan',
+    })
+  }
+  if (row.gate_lat && !isInIndonesia(parseNumber(row.gate_lat), parseNumber(gateLng))) {
+    problems.push({ row: rowNumber, field: 'gate', message: 'gerbang di luar Indonesia' })
+  }
+}
+
+export function validateCampuses(columns: string[], rows: CsvRow[]): Problem[] {
+  const problems = findMissingColumns(columns, CAMPUS_COLUMNS)
+  if (problems.length) {
+    return problems
+  }
+
   const seen = new Set<string>()
-  rows.forEach((r, i) => {
-    const at = i + 2
-    if (!r.id) problems.push({ row: at, field: 'id', message: 'id kosong' })
-    if (seen.has(r.id!)) problems.push({ row: at, field: 'id', message: `id ganda: ${r.id}` })
-    seen.add(r.id!)
-    if (!r.name) problems.push({ row: at, field: 'name', message: 'nama kosong' })
-    if (!r.licence) problems.push({ row: at, field: 'licence', message: 'lisensi kosong' })
-    if (!r.source) problems.push({ row: at, field: 'source', message: 'source kosong' })
-    if (r.source === 'osm' && !r.licence!.startsWith('ODbL')) problems.push({ row: at, field: 'licence', message: 'baris OSM harus berlisensi ODbL' })
-    if (!inIndonesia(num(r.lat!), num(r.lng!))) problems.push({ row: at, field: 'lat/lng', message: 'koordinat di luar Indonesia' })
-    if ((r.gate_lat === '') !== (r.gate_lng === '')) problems.push({ row: at, field: 'gate', message: 'gate_lat dan gate_lng harus berpasangan' })
-    if (r.gate_lat && !inIndonesia(num(r.gate_lat), num(r.gate_lng!))) problems.push({ row: at, field: 'gate', message: 'gerbang di luar Indonesia' })
+  rows.forEach((row, index) => {
+    checkCampusRow(row, index + FIRST_DATA_ROW, seen, problems)
   })
+
   return problems
 }

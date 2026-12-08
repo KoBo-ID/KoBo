@@ -1,32 +1,68 @@
 import '../src/env.ts'
+
 import os from 'node:os'
+
 import { createPrisma } from '../src/db/client.ts'
 import { requireEnv } from '../src/env.ts'
-import { actionReport, dismissReport, listOpenReports, ReportReviewError, showReport } from '../src/matching/safety.ts'
+import {
+  actionReport,
+  dismissReport,
+  listOpenReports,
+  ReportReviewError,
+  showReport,
+} from '../src/matching/safety.ts'
 
-const [cmd, id, note] = process.argv.slice(2)
+const SHOW_DEPTH = 6
+const TIMESTAMP_LENGTH = 16
+
+const [command, id, note] = process.argv.slice(2)
 const reviewer = process.env.REVIEWER || os.userInfo().username
 const prisma = createPrisma(requireEnv('DATABASE_URL'))
+
+async function listReports() {
+  const rows = await listOpenReports(prisma)
+  const table = rows.map((row) => ({
+    id: row.id,
+    since: row.createdAt.toISOString().slice(0, TIMESTAMP_LENGTH),
+    reason: row.reason,
+    reporter: row.reporter,
+    reported: row.reported,
+    openAgainst: row.openAgainstReported,
+    counts: row.countsForHide,
+  }))
+  console.table(table)
+}
+
+async function takeAction(reportId: string, reviewNote: string) {
+  const result = await actionReport(prisma, reportId, { reviewer, note: reviewNote })
+  console.log(`Actioned ${reportId}: closed ${result.closed} report(s), profile deactivated`)
+}
+
+async function dismiss(reportId: string) {
+  const result = await dismissReport(prisma, reportId, { reviewer, note })
+  const unhidden = result.cleared ? ' (profile un-hidden, still inactive until the user turns it on)' : ''
+  console.log(`Dismissed ${reportId}${unhidden}`)
+}
+
 try {
-  if (cmd === 'list') {
-    const rows = await listOpenReports(prisma)
-    console.table(rows.map((r) => ({ id: r.id, since: r.createdAt.toISOString().slice(0, 16), reason: r.reason, reporter: r.reporter, reported: r.reported, openAgainst: r.openAgainstReported, counts: r.countsForHide })))
-  } else if (cmd === 'show' && id) {
-    console.dir(await showReport(prisma, id), { depth: 6 })
-  } else if (cmd === 'action' && id && note) {
-    console.log(`Actioned ${id}: closed ${(await actionReport(prisma, id, { reviewer, note })).closed} report(s), profile deactivated`)
-  } else if (cmd === 'dismiss' && id) {
-    const r = await dismissReport(prisma, id, { reviewer, note })
-    console.log(`Dismissed ${id}${r.cleared ? ' (profile un-hidden, still inactive until the user turns it on)' : ''}`)
+  if (command === 'list') {
+    await listReports()
+  } else if (command === 'show' && id) {
+    console.dir(await showReport(prisma, id), { depth: SHOW_DEPTH })
+  } else if (command === 'action' && id && note) {
+    await takeAction(id, note)
+  } else if (command === 'dismiss' && id) {
+    await dismiss(id)
   } else {
     console.error('Usage: list | show <id> | action <id> "note" | dismiss <id> ["note"]')
     process.exitCode = 2
   }
-} catch (e) {
-  if (e instanceof ReportReviewError) {
-    console.error(e.message)
-    process.exitCode = 1
-  } else throw e
+} catch (error) {
+  if (!(error instanceof ReportReviewError)) {
+    throw error
+  }
+  console.error(error.message)
+  process.exitCode = 1
 } finally {
   await prisma.$disconnect()
 }

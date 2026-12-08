@@ -3,19 +3,26 @@ import { createPrisma } from '../src/db/client.ts'
 import { requireEnv } from '../src/env.ts'
 import { attachPlaces, stampKosRegion } from '../src/placeCatalog.ts'
 
-const all = process.argv.includes('--all')
+const shouldBackfillAll = process.argv.includes('--all')
 const prisma = createPrisma(requireEnv('DATABASE_URL'))
 try {
-  const kos = await prisma.kos.findMany({ where: all ? {} : { desaCode: null }, select: { id: true, name: true, lat: true, lng: true }, orderBy: { id: 'asc' } })
+  const kosList = await prisma.kos.findMany({
+    where: shouldBackfillAll ? {} : { desaCode: null },
+    select: { id: true, name: true, lat: true, lng: true },
+    orderBy: { id: 'asc' },
+  })
   let located = 0
   let missed = 0
-  for (const k of kos) {
-    const r = await stampKosRegion(prisma, k.id, { lat: k.lat, lng: k.lng })
-    if (r.desaCode) located++
-    else missed++
-    await prisma.$transaction((tx) => attachPlaces(tx, k.id))
+  for (const kos of kosList) {
+    const stamped = await stampKosRegion(prisma, kos.id, { lat: kos.lat, lng: kos.lng })
+    if (stamped.desaCode) {
+      located++
+    } else {
+      missed++
+    }
+    await prisma.$transaction((tx) => attachPlaces(tx, kos.id))
   }
-  console.log(`kos: ${kos.length}, dengan wilayah: ${located}, tanpa wilayah: ${missed}`)
+  console.log(`kos: ${kosList.length}, dengan wilayah: ${located}, tanpa wilayah: ${missed}`)
 } finally {
   await prisma.$disconnect()
 }

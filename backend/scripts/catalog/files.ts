@@ -6,32 +6,44 @@ export function parseCsv(text: string): string[][] {
   const rows: string[][] = []
   let row: string[] = []
   let field = ''
-  let quoted = false
+  let isQuoted = false
+
   for (let i = 0; i < text.length; i++) {
-    const ch = text[i]!
-    if (quoted) {
-      if (ch === '"') {
-        if (text[i + 1] === '"') {
-          field += '"'
-          i++
-        } else quoted = false
-      } else field += ch
-    } else if (ch === '"') quoted = true
-    else if (ch === ',') {
+    const character = text.charAt(i)
+    if (isQuoted) {
+      if (character !== '"') {
+        field += character
+      } else if (text[i + 1] === '"') {
+        field += '"'
+        i++
+      } else {
+        isQuoted = false
+      }
+    } else if (character === '"') {
+      isQuoted = true
+    } else if (character === ',') {
       row.push(field)
       field = ''
-    } else if (ch === '\n' || ch === '\r') {
-      if (ch === '\r' && text[i + 1] === '\n') i++
+    } else if (character === '\n' || character === '\r') {
+      if (character === '\r' && text[i + 1] === '\n') {
+        i++
+      }
       row.push(field)
       field = ''
-      if (row.length > 1 || row[0] !== '') rows.push(row)
+      if (row.length > 1 || row[0] !== '') {
+        rows.push(row)
+      }
       row = []
-    } else field += ch
+    } else {
+      field += character
+    }
   }
+
   if (field !== '' || row.length > 0) {
     row.push(field)
     rows.push(row)
   }
+
   return rows
 }
 
@@ -42,12 +54,16 @@ export interface CatalogFile {
   rows: Record<string, string>[]
 }
 
-export function readCatalogFile(path: string): CatalogFile {
-  const bytes = readFileSync(path)
+export function readCatalogFile(filePath: string): CatalogFile {
+  const bytes = readFileSync(filePath)
   const sha256 = createHash('sha256').update(bytes).digest('hex')
-  const text = (path.endsWith('.gz') ? gunzipSync(bytes) : bytes).toString('utf8')
+  const text = (filePath.endsWith('.gz') ? gunzipSync(bytes) : bytes).toString('utf8')
+
   const [head, ...body] = parseCsv(text)
   const columns = head ?? []
-  const rows = body.map((r) => Object.fromEntries(columns.map((c, i) => [c, r[i] ?? ''])))
-  return { path, sha256, columns, rows }
+  const rows = body.map((cells) => {
+    return Object.fromEntries(columns.map((column, index) => [column, cells[index] ?? '']))
+  })
+
+  return { path: filePath, sha256, columns, rows }
 }
