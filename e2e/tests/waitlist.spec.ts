@@ -1,87 +1,123 @@
-import { test, expect, loginAs } from './fixtures'
 import { signUpVerified } from './accounts'
+import { expect, loginAs, test } from './fixtures'
 import { wibDate } from './seams'
 
-async function trpcData<T>(res: { json(): Promise<unknown> }): Promise<T> {
-  const body = (await res.json()) as { result: { data: { json?: T } & T } }
+interface OwnerKosSummary {
+  id: string
+  rooms: { id: string; roomNumber: string }[]
+}
+
+async function trpcData<T>(response: { json(): Promise<unknown> }): Promise<T> {
+  const body = (await response.json()) as { result: { data: { json?: T } & T } }
   return (body.result.data.json ?? body.result.data) as T
 }
 
-test('demo student queues for a full kos, gets the room when the owner frees it, and reaches checkout', async ({ page, browser }) => {
-  const baseURL = test.info().project.use.baseURL as string
-  const origin = { origin: new URL(baseURL).origin }
+test(
+  'demo student queues for a full kos, gets the room when the owner frees it, and reaches checkout',
+  async ({ page, browser }) => {
+    const baseURL = test.info().project.use.baseURL as string
+    const origin = { origin: new URL(baseURL).origin }
 
-  await loginAs(page, 'owner')
-  const name = `Kos Antre E2E ${Date.now()}`
-  const created = await page.request.post('/api/trpc/owner.kos.create', {
-    data: {
-      name,
-      gender: 'CAMPUR',
-      address: 'Jl. Antrean No. 1',
-      district: 'Kebayoran Baru',
-      city: 'Jakarta Selatan',
-      lat: -6.2,
-      lng: 106.8,
-      electricityType: 'INCLUDED',
-      privateAmenities: [],
-      sharedAmenities: [],
-      studentDiscountAmount: 0,
-      initialRooms: { count: 2, priceMonthly: 1_500_000 },
-    },
-    headers: origin,
-  })
-  expect(created.ok(), 'owner.kos.create').toBe(true)
-  const { id: kosId } = await trpcData<{ id: string }>(created)
-  const kos = (await trpcData<{ id: string; rooms: { id: string; roomNumber: string }[] }[]>(await page.request.get('/api/trpc/owner.myKos'))).find((k) => k.id === kosId)!
-
-  const startDate = wibDate(3)
-  for (const [i, room] of kos.rooms.entries()) {
-    const tenantCtx = await browser.newContext({ baseURL })
-    const tenant = await tenantCtx.newPage()
-    await signUpVerified(tenant, `penyewa-antre-${i}`)
-    const submitted = await tenantCtx.request.post('/api/trpc/application.create', {
-      data: { roomId: room.id, startDate, durationMonths: 3, program: 'Mahasiswa' },
+    await loginAs(page, 'owner')
+    const name = `Kos Antre E2E ${Date.now()}`
+    const created = await page.request.post('/api/trpc/owner.kos.create', {
+      data: {
+        name,
+        gender: 'CAMPUR',
+        address: 'Jl. Antrean No. 1',
+        district: 'Kebayoran Baru',
+        city: 'Jakarta Selatan',
+        lat: -6.2,
+        lng: 106.8,
+        electricityType: 'INCLUDED',
+        privateAmenities: [],
+        sharedAmenities: [],
+        studentDiscountAmount: 0,
+        initialRooms: { count: 2, priceMonthly: 1_500_000 },
+      },
       headers: origin,
     })
-    if (!submitted.ok()) {
-      expect(submitted.status(), 'only a lost race may fail').toBe(409)
-      await tenantCtx.close()
-      continue
+    expect(created.ok(), 'owner.kos.create').toBe(true)
+
+    const { id: kosId } = await trpcData<{ id: string }>(created)
+    const myKosResponse = await page.request.get('/api/trpc/owner.myKos')
+    const myKosList = await trpcData<OwnerKosSummary[]>(myKosResponse)
+    const kos = myKosList.find((item) => item.id === kosId)
+
+    if (!kos) {
+      throw new Error(`Created kos ${kosId} was not returned by owner.myKos`)
     }
-    const application = await trpcData<{ id: string }>(submitted)
-    const approved = await page.request.post('/api/trpc/application.decide', {
-      data: { kosId, applicationId: application.id, decision: 'APPROVE' },
-      headers: origin,
-    })
-    if (!approved.ok()) expect(approved.status(), 'only a lost approval race may fail').toBe(409)
-    await tenantCtx.close()
-  }
 
-  await loginAs(page, 'student')
-  await page.goto(`/kos/${kosId}`)
-  await expect(page.getByTestId('waitlist-join')).toContainText('Kamar Penuh')
-  await page.getByTestId('waitlist-join').getByRole('button', { name: 'Ikut Daftar Tunggu' }).click()
-  await expect(page.getByTestId('waitlist-queued')).toContainText('Anda di antrean #1')
+    const startDate = wibDate(3)
 
-  await loginAs(page, 'owner')
-  await page.goto(`/owner/dashboard?kos=${kosId}`)
-  const row = page.getByRole('row').filter({ hasText: 'Dipesan' }).first()
-  const roomNumber = (await row.getByRole('button', { name: /Aksi lainnya Kamar/ }).getAttribute('aria-label'))!.replace('Aksi lainnya Kamar ', '')
-  await row.getByRole('button', { name: /Aksi lainnya Kamar/ }).click()
-  await page.getByRole('menuitem', { name: 'Batalkan Pesanan' }).click()
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Batalkan booking' }).click()
-  await expect(page.getByText('Sewa diakhiri. Kamar kembali kosong.')).toBeVisible()
+    for (const [roomIndex, room] of kos.rooms.entries()) {
+      const tenantContext = await browser.newContext({ baseURL })
+      const tenantPage = await tenantContext.newPage()
+      await signUpVerified(tenantPage, `penyewa-antre-${roomIndex}`)
 
-  await loginAs(page, 'student')
-  await page.goto(`/kos/${kosId}`)
-  const offer = page.getByTestId('waitlist-offer')
-  await expect(offer).toContainText(`Kamar ${roomNumber} ditawarkan untuk Anda`)
-  await expect(offer).toContainText('sisa')
-  await offer.getByRole('button', { name: 'Ajukan Sewa' }).click()
-  await expect(page).toHaveURL(new RegExp(`/checkout/${kosId}\\?room=`))
+      const submitted = await tenantContext.request.post('/api/trpc/application.create', {
+        data: { roomId: room.id, startDate, durationMonths: 3, program: 'Mahasiswa' },
+        headers: origin,
+      })
 
-  await page.goto(`/kos/${kosId}`)
-  await page.getByTestId('waitlist-offer').getByRole('button', { name: 'Lewati' }).click()
-  await page.getByRole('dialog', { name: 'Lewati tawaran ini?' }).getByRole('button', { name: 'Lewati tawaran' }).click()
-  await expect(page.getByText('Penawaran dilewati.')).toBeVisible()
-})
+      if (!submitted.ok()) {
+        expect(submitted.status(), 'only a lost race may fail').toBe(409)
+        await tenantContext.close()
+        continue
+      }
+
+      const application = await trpcData<{ id: string }>(submitted)
+      const approved = await page.request.post('/api/trpc/application.decide', {
+        data: { kosId, applicationId: application.id, decision: 'APPROVE' },
+        headers: origin,
+      })
+
+      if (!approved.ok()) {
+        expect(approved.status(), 'only a lost approval race may fail').toBe(409)
+      }
+
+      await tenantContext.close()
+    }
+
+    await loginAs(page, 'student')
+    await page.goto(`/kos/${kosId}`)
+    await expect(page.getByTestId('waitlist-join')).toContainText('Kamar Penuh')
+    await page
+      .getByTestId('waitlist-join')
+      .getByRole('button', { name: 'Ikut Daftar Tunggu' })
+      .click()
+    await expect(page.getByTestId('waitlist-queued')).toContainText('Anda di antrean #1')
+
+    await loginAs(page, 'owner')
+    await page.goto(`/owner/dashboard?kos=${kosId}`)
+    const row = page.getByRole('row').filter({ hasText: 'Dipesan' }).first()
+    const moreActionsButton = row.getByRole('button', { name: /Aksi lainnya Kamar/ })
+    const moreActionsLabel = await moreActionsButton.getAttribute('aria-label')
+
+    if (!moreActionsLabel) {
+      throw new Error('Room row actions button is missing aria-label')
+    }
+
+    const roomNumber = moreActionsLabel.replace('Aksi lainnya Kamar ', '')
+    await moreActionsButton.click()
+    await page.getByRole('menuitem', { name: 'Batalkan Pesanan' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Batalkan booking' }).click()
+    await expect(page.getByText('Sewa diakhiri. Kamar kembali kosong.')).toBeVisible()
+
+    await loginAs(page, 'student')
+    await page.goto(`/kos/${kosId}`)
+    const offer = page.getByTestId('waitlist-offer')
+    await expect(offer).toContainText(`Kamar ${roomNumber} ditawarkan untuk Anda`)
+    await expect(offer).toContainText('sisa')
+    await offer.getByRole('button', { name: 'Ajukan Sewa' }).click()
+    await expect(page).toHaveURL(new RegExp(`/checkout/${kosId}\\?room=`))
+
+    await page.goto(`/kos/${kosId}`)
+    await page.getByTestId('waitlist-offer').getByRole('button', { name: 'Lewati' }).click()
+    await page
+      .getByRole('dialog', { name: 'Lewati tawaran ini?' })
+      .getByRole('button', { name: 'Lewati tawaran' })
+      .click()
+    await expect(page.getByText('Penawaran dilewati.')).toBeVisible()
+  },
+)

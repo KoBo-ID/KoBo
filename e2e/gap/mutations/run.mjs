@@ -3,98 +3,347 @@ import fs from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
 const TIMEOUT_MS = 20 * 60_000
+const MAX_BUFFER_BYTES = 64 * 1024 * 1024
+const MAX_TITLE_LENGTH = 60
+const MAX_NOTE_LENGTH = 80
 const BACKEND_TESTS = { B07: 'tests/integration/studentGate', B08: 'tests/integration/studentGate' }
+const VITEST_MARKER = '{"numTotalTestSuites"'
+const PLAYWRIGHT_MARKER = '{\n  "config"'
+const E2E_FAULT_PATTERN = /^ {2}(F\d\d): \{\s*what: '([^']*)'/gm
+const BACKEND_FAULT_PATTERN = /^ {2}(B\d\d): \{\s*what: '([^']*)'/gm
+const E2E_SPECS = ['gap-states', 'gap-owner', 'gap-a11y', 'gap-security']
 
-const jsonFrom = (stdout, marker) => {
-  const i = stdout.indexOf(marker)
-  return JSON.parse(stdout.slice(i >= 0 ? i : stdout.indexOf('{')))
+function jsonFrom(stdout, marker) {
+  const markerIndex = stdout.indexOf(marker)
+  const startIndex = markerIndex >= 0 ? markerIndex : stdout.indexOf('{')
+  return JSON.parse(stdout.slice(startIndex))
 }
-const crashed = (r) => (r.error ? `spawn: ${r.error.code ?? r.error.message}` : r.signal ? `killed by ${r.signal}` : null)
 
-export function classifyVitest(r) {
-  const c = crashed(r)
-  if (c) return { state: 'ERROR', failing: [], note: c }
-  let json
-  try { json = jsonFrom(r.stdout ?? '', '{"numTotalTestSuites"') } catch (e) { return { state: 'ERROR', failing: [], note: 'no JSON: ' + String(e).slice(0, 80) } }
-  if (!Array.isArray(json.testResults) || !(json.numTotalTests > 0)) return { state: 'ERROR', failing: [], note: 'no tests ran' }
-  const loadFailed = json.testResults.filter((f) => f.status === 'failed' && (f.assertionResults ?? []).length === 0)
-  if (loadFailed.length) return { state: 'ERROR', failing: [], note: 'test file failed to load: ' + String(loadFailed[0].message ?? loadFailed[0].name).slice(0, 80) }
+function crashReason(result) {
+  if (result.error) {
+    return `spawn: ${result.error.code ?? result.error.message}`
+  }
+  if (result.signal) {
+    return `killed by ${result.signal}`
+  }
+  return null
+}
+
+function errorVerdict(note) {
+  return { state: 'ERROR', failing: [], note }
+}
+
+function parseJson(stdout, marker) {
+  try {
+    return { json: jsonFrom(stdout ?? '', marker) }
+  } catch (error) {
+    return { failure: errorVerdict('no JSON: ' + String(error).slice(0, MAX_NOTE_LENGTH)) }
+  }
+}
+
+function collectVitestFailures(json) {
   const failing = []
-  for (const f of json.testResults) for (const t of f.assertionResults) if (t.status === 'failed') failing.push(t.title.slice(0, 60))
-  if (r.status !== 0 && failing.length === 0) return { state: 'ERROR', failing: [], note: `exit ${r.status} without a failed test` }
+  for (const file of json.testResults) {
+    for (const assertion of file.assertionResults) {
+      if (assertion.status === 'failed') {
+        failing.push(assertion.title.slice(0, MAX_TITLE_LENGTH))
+      }
+    }
+  }
+  return failing
+}
+
+export function classifyVitest(result) {
+  const crash = crashReason(result)
+  if (crash) {
+    return errorVerdict(crash)
+  }
+
+  const { json, failure } = parseJson(result.stdout, VITEST_MARKER)
+  if (failure) {
+    return failure
+  }
+  if (!Array.isArray(json.testResults) || !(json.numTotalTests > 0)) {
+    return errorVerdict('no tests ran')
+  }
+
+  const loadFailed = json.testResults.filter(
+    (file) => file.status === 'failed' && (file.assertionResults ?? []).length === 0,
+  )
+  if (loadFailed.length) {
+    const detail = String(loadFailed[0].message ?? loadFailed[0].name).slice(0, MAX_NOTE_LENGTH)
+    return errorVerdict('test file failed to load: ' + detail)
+  }
+
+  const failing = collectVitestFailures(json)
+  if (result.status !== 0 && failing.length === 0) {
+    return errorVerdict(`exit ${result.status} without a failed test`)
+  }
   return { state: failing.length ? 'KILLED' : 'SURVIVED', failing, note: '' }
 }
 
-export function classifyPlaywright(r) {
-  const c = crashed(r)
-  if (c) return { state: 'ERROR', failing: [], note: c }
-  let json
-  try { json = jsonFrom(r.stdout ?? '', '{\n  "config"') } catch (e) { return { state: 'ERROR', failing: [], note: 'no JSON: ' + String(e).slice(0, 80) } }
-  if (!Array.isArray(json.suites)) return { state: 'ERROR', failing: [], note: 'no suites in report' }
-  if ((json.errors ?? []).length) return { state: 'ERROR', failing: [], note: 'runner errors: ' + String(json.errors[0].message ?? '').slice(0, 80) }
-  const s = json.stats ?? {}
-  if (!((s.expected ?? 0) + (s.unexpected ?? 0) + (s.flaky ?? 0) > 0)) return { state: 'ERROR', failing: [], note: 'no tests ran' }
+function hasNonPassingResult(spec) {
+  const tests = spec.tests ?? []
+  return tests.some((testCase) =>
+    testCase.results?.some(
+      (outcome) => outcome.status !== 'passed' && outcome.status !== 'skipped',
+    ),
+  )
+}
+
+function collectPlaywrightFailures(suite, failing) {
+  for (const spec of suite.specs ?? []) {
+    if (hasNonPassingResult(spec)) {
+      failing.push(spec.title.slice(0, MAX_TITLE_LENGTH))
+    }
+  }
+  for (const child of suite.suites ?? []) {
+    collectPlaywrightFailures(child, failing)
+  }
+}
+
+export function classifyPlaywright(result) {
+  const crash = crashReason(result)
+  if (crash) {
+    return errorVerdict(crash)
+  }
+
+  const { json, failure } = parseJson(result.stdout, PLAYWRIGHT_MARKER)
+  if (failure) {
+    return failure
+  }
+  if (!Array.isArray(json.suites)) {
+    return errorVerdict('no suites in report')
+  }
+  if ((json.errors ?? []).length) {
+    return errorVerdict(
+      'runner errors: ' + String(json.errors[0].message ?? '').slice(0, MAX_NOTE_LENGTH),
+    )
+  }
+
+  const stats = json.stats ?? {}
+  const totalRan = (stats.expected ?? 0) + (stats.unexpected ?? 0) + (stats.flaky ?? 0)
+  if (!(totalRan > 0)) {
+    return errorVerdict('no tests ran')
+  }
+
   const failing = []
-  const walk = (x) => { for (const t of x.specs ?? []) if (t.tests?.some((y) => y.results?.some((z) => z.status !== 'passed' && z.status !== 'skipped'))) failing.push(t.title.slice(0, 60)); (x.suites ?? []).forEach(walk) }
-  json.suites.forEach(walk)
+  for (const suite of json.suites) {
+    collectPlaywrightFailures(suite, failing)
+  }
   return { state: failing.length ? 'KILLED' : 'SURVIVED', failing, note: '' }
+}
+
+function vitestOutput(payload) {
+  return {
+    status: 0,
+    stdout: '{"numTotalTestSuites":1,' + JSON.stringify(payload).slice(1),
+    ...payload.__r,
+  }
+}
+
+function playwrightReport(suites, stats, errors) {
+  return JSON.stringify({ config: {}, suites, stats, errors }, null, 2)
+}
+
+function selftestCases() {
+  const passingReport = {
+    numTotalTests: 2,
+    testResults: [
+      {
+        status: 'passed',
+        assertionResults: [
+          { status: 'passed', title: 'a' },
+          { status: 'passed', title: 'b' },
+        ],
+      },
+    ],
+  }
+  const failingReport = {
+    numTotalTests: 2,
+    testResults: [
+      {
+        status: 'failed',
+        assertionResults: [
+          { status: 'failed', title: 'a' },
+          { status: 'passed', title: 'b' },
+        ],
+      },
+    ],
+  }
+  const loadFailureReport = {
+    numTotalTests: 1,
+    testResults: [{ status: 'failed', assertionResults: [], message: 'unknown FAULT' }],
+  }
+  const failedSuite = [{ specs: [{ title: 't', tests: [{ results: [{ status: 'failed' }] }] }] }]
+  const passedSuite = [{ specs: [{ title: 't', tests: [{ results: [{ status: 'passed' }] }] }] }]
+  return [
+    ['vitest survived', classifyVitest(vitestOutput(passingReport)), 'SURVIVED'],
+    ['vitest killed', classifyVitest({ ...vitestOutput(failingReport), status: 1 }), 'KILLED'],
+    [
+      'vitest crash signal',
+      classifyVitest({ status: null, signal: 'SIGTERM', stdout: '' }),
+      'ERROR',
+    ],
+    [
+      'vitest timeout',
+      classifyVitest({ status: null, error: { code: 'ETIMEDOUT' }, stdout: '' }),
+      'ERROR',
+    ],
+    ['vitest no output', classifyVitest({ status: 1, stdout: 'boom' }), 'ERROR'],
+    [
+      'vitest zero tests',
+      classifyVitest(vitestOutput({ numTotalTests: 0, testResults: [] })),
+      'ERROR',
+    ],
+    [
+      'vitest load failure',
+      classifyVitest({ ...vitestOutput(loadFailureReport), status: 1 }),
+      'ERROR',
+    ],
+    [
+      'vitest nonzero without failure',
+      classifyVitest({ ...vitestOutput(passingReport), status: 1 }),
+      'ERROR',
+    ],
+    [
+      'pw killed',
+      classifyPlaywright({
+        status: 1,
+        stdout: playwrightReport(failedSuite, { expected: 0, unexpected: 1 }, []),
+      }),
+      'KILLED',
+    ],
+    [
+      'pw survived',
+      classifyPlaywright({
+        status: 0,
+        stdout: playwrightReport(passedSuite, { expected: 1, unexpected: 0 }, []),
+      }),
+      'SURVIVED',
+    ],
+    [
+      'pw server never started',
+      classifyPlaywright({
+        status: 1,
+        stdout: '',
+        stderr: 'Error: Timed out waiting 120000ms from config.webServer',
+      }),
+      'ERROR',
+    ],
+    [
+      'pw global errors',
+      classifyPlaywright({
+        status: 1,
+        stdout: playwrightReport([], { expected: 0, unexpected: 0 }, [{ message: 'x' }]),
+      }),
+      'ERROR',
+    ],
+  ]
 }
 
 function selftest() {
-  const vt = (o) => ({ status: 0, stdout: '{"numTotalTestSuites":1,' + JSON.stringify(o).slice(1), ...o.__r })
-  const ok = { numTotalTests: 2, testResults: [{ status: 'passed', assertionResults: [{ status: 'passed', title: 'a' }, { status: 'passed', title: 'b' }] }] }
-  const bad = { numTotalTests: 2, testResults: [{ status: 'failed', assertionResults: [{ status: 'failed', title: 'a' }, { status: 'passed', title: 'b' }] }] }
-  const cases = [
-    ['vitest survived', classifyVitest(vt(ok)), 'SURVIVED'],
-    ['vitest killed', classifyVitest({ ...vt(bad), status: 1 }), 'KILLED'],
-    ['vitest crash signal', classifyVitest({ status: null, signal: 'SIGTERM', stdout: '' }), 'ERROR'],
-    ['vitest timeout', classifyVitest({ status: null, error: { code: 'ETIMEDOUT' }, stdout: '' }), 'ERROR'],
-    ['vitest no output', classifyVitest({ status: 1, stdout: 'boom' }), 'ERROR'],
-    ['vitest zero tests', classifyVitest(vt({ numTotalTests: 0, testResults: [] })), 'ERROR'],
-    ['vitest load failure', classifyVitest({ ...vt({ numTotalTests: 1, testResults: [{ status: 'failed', assertionResults: [], message: 'unknown FAULT' }] }), status: 1 }), 'ERROR'],
-    ['vitest nonzero without failure', classifyVitest({ ...vt(ok), status: 1 }), 'ERROR'],
-    ['pw killed', classifyPlaywright({ status: 1, stdout: JSON.stringify({ config: {}, suites: [{ specs: [{ title: 't', tests: [{ results: [{ status: 'failed' }] }] }] }], stats: { expected: 0, unexpected: 1 }, errors: [] }, null, 2) }), 'KILLED'],
-    ['pw survived', classifyPlaywright({ status: 0, stdout: JSON.stringify({ config: {}, suites: [{ specs: [{ title: 't', tests: [{ results: [{ status: 'passed' }] }] }] }], stats: { expected: 1, unexpected: 0 }, errors: [] }, null, 2) }), 'SURVIVED'],
-    ['pw server never started', classifyPlaywright({ status: 1, stdout: '', stderr: 'Error: Timed out waiting 120000ms from config.webServer' }), 'ERROR'],
-    ['pw global errors', classifyPlaywright({ status: 1, stdout: JSON.stringify({ config: {}, suites: [], stats: { expected: 0, unexpected: 0 }, errors: [{ message: 'x' }] }, null, 2) }), 'ERROR'],
-  ]
-  let bad_ = 0
-  for (const [name, got, want] of cases) { const okc = got.state === want; if (!okc) bad_++; console.log(okc ? 'ok  ' : 'FAIL', name, got.state, got.note) }
-  process.exit(bad_ ? 1 : 0)
+  let failureCount = 0
+  for (const [name, got, want] of selftestCases()) {
+    const isPassing = got.state === want
+    if (!isPassing) {
+      failureCount++
+    }
+    console.log(isPassing ? 'ok  ' : 'FAIL', name, got.state, got.note)
+  }
+  process.exit(failureCount ? 1 : 0)
+}
+
+function runCommand(command, args, env, cwd) {
+  return spawnSync(command, args, {
+    cwd,
+    env: { ...process.env, ...env },
+    encoding: 'utf8',
+    maxBuffer: MAX_BUFFER_BYTES,
+    timeout: TIMEOUT_MS,
+    shell: process.platform === 'win32',
+  })
+}
+
+function createRecorder(rows, counts) {
+  return (id, kind, what, verdict) => {
+    counts[verdict.state]++
+    const isError = verdict.state === 'ERROR'
+    const failing = isError ? ['(runner error: ' + verdict.note + ')'] : verdict.failing
+    const row = [
+      id,
+      kind,
+      JSON.stringify(what),
+      verdict.state === 'KILLED',
+      JSON.stringify(failing.join(' | ')),
+      verdict.state,
+    ]
+    rows.push(row.join(','))
+    console.log(id, verdict.state, isError ? verdict.note : verdict.failing.length)
+  }
+}
+
+function runE2eFaults(record) {
+  const source = fs.readFileSync('e2e/gap/mutations/faults.ts', 'utf8')
+  for (const [, id, what] of source.matchAll(E2E_FAULT_PATTERN)) {
+    const args = [
+      'playwright',
+      'test',
+      '-c',
+      'e2e/playwright.config.ts',
+      ...E2E_SPECS,
+      '--retries=0',
+      '--reporter=json',
+    ]
+    const result = runCommand('npx', args, { FAULT: id }, '.')
+    record(id, 'e2e', what, classifyPlaywright(result))
+  }
+}
+
+function runBackendFaults(record) {
+  const source = fs.readFileSync('e2e/gap/mutations/backend-faults.setup.ts', 'utf8')
+  for (const [, id, what] of source.matchAll(BACKEND_FAULT_PATTERN)) {
+    const args = [
+      '../node_modules/vitest/vitest.mjs',
+      'run',
+      '--config',
+      '../e2e/gap/vitest.fault.config.ts',
+      BACKEND_TESTS[id] ?? 'tests/integration/gap-',
+      '--reporter=json',
+    ]
+    const result = runCommand('node', args, { FAULT: id }, 'backend')
+    record(id, 'backend', what, classifyVitest(result))
+  }
 }
 
 function main() {
   const which = process.argv[2] ?? 'all'
-  if (which === 'selftest') return selftest()
-  const out = 'notes/gap-tests/mutation-results.csv'
+  if (which === 'selftest') {
+    return selftest()
+  }
+
+  const outputPath = 'notes/gap-tests/mutation-results.csv'
   const rows = ['probe,kind,what,killed,failing new tests,status']
   const counts = { KILLED: 0, SURVIVED: 0, ERROR: 0 }
-  const run = (cmd, args, env, cwd) => spawnSync(cmd, args, { cwd, env: { ...process.env, ...env }, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: TIMEOUT_MS, shell: process.platform === 'win32' })
-  const record = (id, kind, what, v) => {
-    counts[v.state]++
-    const failing = v.state === 'ERROR' ? ['(runner error: ' + v.note + ')'] : v.failing
-    rows.push([id, kind, JSON.stringify(what), v.state === 'KILLED', JSON.stringify(failing.join(' | ')), v.state].join(','))
-    console.log(id, v.state, v.state === 'ERROR' ? v.note : v.failing.length)
-  }
+  const record = createRecorder(rows, counts)
 
   if (which === 'all' || which === 'e2e') {
-    const e2eFaults = fs.readFileSync('e2e/gap/mutations/faults.ts', 'utf8').matchAll(/^  (F\d\d): \{ what: '([^']*)'/gm)
-    const specs = ['gap-states', 'gap-owner', 'gap-a11y', 'gap-security']
-    for (const [, id, what] of e2eFaults) {
-      const r = run('npx', ['playwright', 'test', '-c', 'e2e/playwright.config.ts', ...specs, '--retries=0', '--reporter=json'], { FAULT: id }, '.')
-      record(id, 'e2e', what, classifyPlaywright(r))
-    }
+    runE2eFaults(record)
   }
   if (which === 'all' || which === 'backend') {
-    const src = fs.readFileSync('e2e/gap/mutations/backend-faults.setup.ts', 'utf8')
-    for (const [, id, what] of src.matchAll(/^  (B\d\d): \{ what: '([^']*)'/gm)) {
-      const r = run('node', ['../node_modules/vitest/vitest.mjs', 'run', '--config', '../e2e/gap/vitest.fault.config.ts', BACKEND_TESTS[id] ?? 'tests/integration/gap-', '--reporter=json'], { FAULT: id }, 'backend')
-      record(id, 'backend', what, classifyVitest(r))
-    }
+    runBackendFaults(record)
   }
-  fs.writeFileSync(out.replace('.csv', `.${which}.csv`), rows.join('\n') + '\n')
+
+  fs.writeFileSync(outputPath.replace('.csv', `.${which}.csv`), rows.join('\n') + '\n')
   console.log(`killed ${counts.KILLED}, survived ${counts.SURVIVED}, error ${counts.ERROR}`)
-  if (counts.ERROR > 0) { console.error(`${counts.ERROR} probe(s) ended in ERROR (runner crash, timeout or setup failure); these are not kills`); process.exitCode = 1 }
+  if (counts.ERROR > 0) {
+    console.error(
+      `${counts.ERROR} probe(s) ended in ERROR (runner crash, timeout or setup failure); these are not kills`,
+    )
+    process.exitCode = 1
+  }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) main()
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main()
+}

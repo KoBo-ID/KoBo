@@ -1,45 +1,73 @@
 import { test, expect } from '../gap/fixtures'
-import { apply, approve, expectHttpErrors, newOwnerWorld, newStudent, sql, trpcPost, trpcRaw, watch } from '../gap/helpers'
+import {
+  apply,
+  approve,
+  expectHttpErrors,
+  newOwnerWorld,
+  newStudent,
+  sql,
+  trpcPost,
+  trpcRaw,
+  watch,
+} from '../gap/helpers'
 import { wibDate } from './seams'
 
-test.skip(!!process.env.BASE_URL, 'needs the e2e hooks and database, which only the local e2e server provides')
+test.skip(
+  !!process.env.BASE_URL,
+  'needs the e2e hooks and database, which only the local e2e server provides',
+)
 
 const VIEWPORTS = [
   { width: 1280, height: 650 },
   { width: 390, height: 844 },
 ]
 
-test('[G-050][R-104] "Perlu tindakan" counts exactly the pending applications and scheduled surveys, and approving one lowers it', async ({ browser, problems }) => {
-  const owner = await newOwnerWorld(browser, { label: 'inbox', rooms: 2, price: 1_500_000, discount: 200_000 })
+test(
+  '"Perlu tindakan" counts exactly the pending applications and scheduled surveys, and approving one lowers it',
+  async ({ browser, problems }) => {
+  const owner = await newOwnerWorld(browser, {
+    label: 'inbox',
+    rooms: 2,
+    price: 1_500_000,
+    discount: 200_000,
+  })
   const first = await newStudent(browser, { label: 'inbox-a', campus: true })
   const second = await newStudent(browser, { label: 'inbox-b' })
   watch(owner.page, problems)
   watch(first.page, problems)
   try {
-    const appA = await apply(first, owner.rooms[0].id)
+    const firstApplicationId = await apply(first, owner.rooms[0].id)
     await apply(second, owner.rooms[1].id)
-    await trpcPost(first.page, 'visit.create', { kosId: owner.kosId, date: wibDate(3), timeSlot: 'PAGI' })
+    await trpcPost(first.page, 'visit.create', {
+      kosId: owner.kosId,
+      date: wibDate(3),
+      timeSlot: 'PAGI',
+    })
 
     await first.page.goto('/my-kos')
     await first.page.getByRole('tab', { name: /Pengajuan Sewa/ }).click()
     await expect(first.page.getByText('Menunggu Pemilik').first()).toBeVisible()
 
-    for (const vp of VIEWPORTS) {
-      await owner.page.setViewportSize(vp)
+    const actionTab = owner.page.getByRole('tab', { name: /Perlu tindakan/ })
+    for (const viewport of VIEWPORTS) {
+      await owner.page.setViewportSize(viewport)
       await owner.page.goto(`/owner/dashboard?kos=${owner.kosId}&tab=tindakan`)
-      await expect(owner.page.getByRole('tab', { name: /Perlu tindakan/ })).toContainText('3')
+      await expect(actionTab).toContainText('3')
     }
 
-    await approve(owner, owner.kosId, appA)
+    await approve(owner, owner.kosId, firstApplicationId)
     await owner.page.reload()
-    await expect(owner.page.getByRole('tab', { name: /Perlu tindakan/ })).toContainText('2')
+    await expect(actionTab).toContainText('2')
 
-    for (const vp of VIEWPORTS) {
-      await first.page.setViewportSize(vp)
+    for (const viewport of VIEWPORTS) {
+      await first.page.setViewportSize(viewport)
       await first.page.goto('/my-kos')
       await expect(first.page.getByText(/1\.325\.000/).first()).toBeVisible()
     }
-    const [{ amount }] = await sql<{ amount: number }>('SELECT i.amount FROM "Invoice" i JOIN "RentalApplication" a ON a."tenancyId" = i."tenancyId" WHERE a.id = $1', [appA])
+    const [{ amount }] = await sql<{ amount: number }>(
+      'SELECT i.amount FROM "Invoice" i JOIN "RentalApplication" a ON a."tenancyId" = i."tenancyId" WHERE a.id = $1',
+      [firstApplicationId],
+    )
     expect(amount).toBe(1_325_000)
     expectHttpErrors(problems)
   } finally {
@@ -47,37 +75,66 @@ test('[G-050][R-104] "Perlu tindakan" counts exactly the pending applications an
   }
 })
 
-test('[G-051][R-002] owner B never sees owner A\'s kos in the browser, cannot read it through the API, and B\'s own edit persists after reload', async ({ browser, problems }) => {
-  const a = await newOwnerWorld(browser, { label: 'wall-a', rooms: 1, price: 1_500_000 })
-  const b = await newOwnerWorld(browser, { label: 'wall-b', rooms: 1, price: 1_600_000 })
-  watch(b.page, problems)
+test(
+  'owner B never sees owner A\'s kos in the browser, cannot read it through the API, and B\'s own edit persists after reload',
+  async ({ browser, problems }) => {
+  const ownerA = await newOwnerWorld(browser, { label: 'wall-a', rooms: 1, price: 1_500_000 })
+  const ownerB = await newOwnerWorld(browser, { label: 'wall-b', rooms: 1, price: 1_600_000 })
+  watch(ownerB.page, problems)
   try {
-    for (const vp of VIEWPORTS) {
-      await b.page.setViewportSize(vp)
-      for (const url of [`/owner/dashboard?kos=${a.kosId}`, `/owner/dashboard?kos=${a.kosId}&tab=tindakan`, '/owner/kos']) {
-        await b.page.goto(url)
-        await expect.poll(() => b.page.getByText(b.kosName).count()).toBeGreaterThan(0)
-        await expect(b.page.getByText(a.kosName)).toHaveCount(0)
+    const urls = [
+      `/owner/dashboard?kos=${ownerA.kosId}`,
+      `/owner/dashboard?kos=${ownerA.kosId}&tab=tindakan`,
+      '/owner/kos',
+    ]
+    for (const viewport of VIEWPORTS) {
+      await ownerB.page.setViewportSize(viewport)
+      for (const url of urls) {
+        await ownerB.page.goto(url)
+        await expect.poll(() => ownerB.page.getByText(ownerB.kosName).count()).toBeGreaterThan(0)
+        await expect(ownerB.page.getByText(ownerA.kosName)).toHaveCount(0)
       }
     }
 
-    const board = await b.page.request.get(`/api/trpc/owner.board?input=${encodeURIComponent(JSON.stringify({ kosId: a.kosId }))}`)
+    const boardInput = encodeURIComponent(JSON.stringify({ kosId: ownerA.kosId }))
+    const board = await ownerB.page.request.get(`/api/trpc/owner.board?input=${boardInput}`)
     expect(board.status()).toBe(403)
     expect((await board.json()).error.message).toBe('Anda tidak memiliki akses ke kos ini.')
-    const roomA = a.rooms[0]
-    const write = await trpcRaw(b.page, 'owner.room.update', { kosId: a.kosId, roomId: roomA.id, roomNumber: '999', floor: 1, type: 'Standar', size: '3 x 3 m', bedType: 'Single', priceMonthly: 1 })
+    const roomA = ownerA.rooms[0]
+    const write = await trpcRaw(ownerB.page, 'owner.room.update', {
+      kosId: ownerA.kosId,
+      roomId: roomA.id,
+      roomNumber: '999',
+      floor: 1,
+      type: 'Standar',
+      size: '3 x 3 m',
+      bedType: 'Single',
+      priceMonthly: 1,
+    })
     expect(write.status).toBe(403)
-    const [stored] = await sql<{ roomNumber: string; priceMonthly: number }>('SELECT "roomNumber", "priceMonthly" FROM "Room" WHERE id = $1', [roomA.id])
+    const [stored] = await sql<{ roomNumber: string; priceMonthly: number }>(
+      'SELECT "roomNumber", "priceMonthly" FROM "Room" WHERE id = $1',
+      [roomA.id],
+    )
     expect(stored).toEqual({ roomNumber: roomA.roomNumber, priceMonthly: 1_500_000 })
 
-    const roomB = b.rooms[0]
-    await trpcPost(b.page, 'owner.room.update', { kosId: b.kosId, roomId: roomB.id, roomNumber: roomB.roomNumber, floor: 1, type: 'Standar', size: '3 x 3 m', bedType: 'Single', priceMonthly: 1_800_000 })
-    await b.page.goto(`/kos/${b.kosId}`)
-    await expect(b.page.getByText(/1\.800\.000/).first()).toBeVisible()
-    await b.page.reload()
-    await expect(b.page.getByText(/1\.800\.000/).first()).toBeVisible()
+    const roomB = ownerB.rooms[0]
+    await trpcPost(ownerB.page, 'owner.room.update', {
+      kosId: ownerB.kosId,
+      roomId: roomB.id,
+      roomNumber: roomB.roomNumber,
+      floor: 1,
+      type: 'Standar',
+      size: '3 x 3 m',
+      bedType: 'Single',
+      priceMonthly: 1_800_000,
+    })
+    await ownerB.page.goto(`/kos/${ownerB.kosId}`)
+    await expect(ownerB.page.getByText(/1\.800\.000/).first()).toBeVisible()
+    await ownerB.page.reload()
+    await expect(ownerB.page.getByText(/1\.800\.000/).first()).toBeVisible()
     expectHttpErrors(problems, 403)
   } finally {
-    await Promise.all([a.ctx.close(), b.ctx.close()])
+    await Promise.all([ownerA.ctx.close(), ownerB.ctx.close()])
   }
 })

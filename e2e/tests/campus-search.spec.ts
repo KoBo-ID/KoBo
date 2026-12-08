@@ -16,7 +16,8 @@ test('campus suggestions pick a branch without rewriting free text', async ({ pa
   await expect(page.getByRole('heading', { name: /Kos di Sekitar BINUS/ })).toBeVisible()
 
   await input.fill('itb')
-  await expect(page.getByRole('listbox').getByRole('option', { name: /ITB/ }).first()).toBeVisible()
+  const itbOption = page.getByRole('listbox').getByRole('option', { name: /ITB/ })
+  await expect(itbOption.first()).toBeVisible()
   await input.press('Escape')
   await expect(input).toHaveValue('itb')
   await expect(page.getByRole('listbox')).toHaveCount(0)
@@ -24,13 +25,29 @@ test('campus suggestions pick a branch without rewriting free text', async ({ pa
   await page.route('**/api/trpc/region.search*', (route) =>
     route.fulfill({
       contentType: 'application/json',
-      body: JSON.stringify({ result: { data: [{ code: '36', level: 1, name: 'Banten', kind: 'provinsi', parentCode: null, lat: -6.45, lng: 106.1, path: 'Banten' }] } }),
+      body: JSON.stringify({
+        result: {
+          data: [
+            {
+              code: '36',
+              level: 1,
+              name: 'Banten',
+              kind: 'provinsi',
+              parentCode: null,
+              lat: -6.45,
+              lng: 106.1,
+              path: 'Banten',
+            },
+          ],
+        },
+      }),
     }),
   )
   await input.fill('banten')
   await expect(input).toHaveValue('banten')
   await expect(list).toBeVisible()
-  await expect(list.getByRole('option').filter({ hasText: 'Banten' }).filter({ hasText: 'Provinsi' }).first()).toBeVisible()
+  const bantenOptions = list.getByRole('option').filter({ hasText: 'Banten' })
+  await expect(bantenOptions.filter({ hasText: 'Provinsi' }).first()).toBeVisible()
 })
 
 test('home campus selection navigates with a shareable branch id', async ({ page }) => {
@@ -50,10 +67,15 @@ test('campus suggestions stay inside a 390px viewport with 40px options', async 
   const list = page.getByRole('listbox')
   await expect(list).toBeVisible()
   const bounds = await list.boundingBox()
-  expect(bounds).not.toBeNull()
-  expect(bounds!.x).toBeGreaterThanOrEqual(0)
-  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  if (!bounds) {
+    throw new Error('expected the suggestion list to have a bounding box')
+  }
+  expect(bounds.x).toBeGreaterThanOrEqual(0)
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(390)
+  const fitsViewport = await page.evaluate(
+    () => document.documentElement.scrollWidth <= window.innerWidth,
+  )
+  expect(fitsViewport).toBe(true)
   const firstOption = await list.getByRole('option').first().boundingBox()
   expect(firstOption?.height).toBeGreaterThanOrEqual(40)
 })

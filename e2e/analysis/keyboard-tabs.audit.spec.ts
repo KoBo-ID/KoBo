@@ -1,28 +1,83 @@
-﻿import {test,expect,type Page,type Locator} from './safe-fixtures'
-import {ownIp} from '../tests/accounts'
-import {newOwnerWorld,newStudent} from '../tests/seams'
-async function tabTo(page:Page,target:Locator){
- await expect(target).toBeVisible()
- for(let i=0;i<100;i++){if(await target.evaluate(el=>el===document.activeElement))return;await page.keyboard.press('Tab')}
- throw Error('Target not reachable within 100 Tab presses')
+﻿import { ownIp } from '../tests/accounts'
+import { newOwnerWorld, newStudent } from '../tests/seams'
+import { expect, type Locator, type Page, test } from './safe-fixtures'
+
+const MAX_TAB_PRESSES = 100
+
+async function tabTo(page: Page, target: Locator) {
+  await expect(target).toBeVisible()
+
+  for (let i = 0; i < MAX_TAB_PRESSES; i++) {
+    const isFocused = await target.evaluate((element) => element === document.activeElement)
+    if (isFocused) {
+      return
+    }
+    await page.keyboard.press('Tab')
+  }
+
+  throw new Error(`Target not reachable within ${MAX_TAB_PRESSES} Tab presses`)
 }
-test('F2 tab traversal for sign in, application and approval',async({page,browser,problems})=>{
- await ownIp(page);await page.goto('/masuk')
- const email=page.getByLabel('Email');await tabTo(page,email);await expect(email).toBeFocused();await page.keyboard.type('tidak-ada@example.com')
- const password=page.getByLabel('Kata Sandi', { exact: true });await tabTo(page,password);await page.keyboard.type('salah-salah-1')
- const submit=page.getByRole('button',{name:'Masuk ke Akun'});await tabTo(page,submit);await page.keyboard.press('Enter')
- await expect(page.getByRole('alert')).toContainText('Email atau kata sandi salah');problems.splice(0,problems.length,...problems.filter(x=>!x.includes('401')))
- const owner=await newOwnerWorld(browser,{label:'audit-tab-owner',rooms:1});const student=await newStudent(browser,{label:'audit-tab-student'})
- try {
-  const p=student.page;await p.goto(`/kos/${owner.kosId}`)
-  const apply=p.getByRole('button',{name:'Ajukan Sewa'});await tabTo(p,apply);await p.keyboard.press('Enter')
-  const occupation=p.getByLabel('Pekerjaan atau kegiatan utama');await tabTo(p,occupation);await p.keyboard.type('Mahasiswa tab')
-  const send=p.getByRole('button',{name:'Kirim Pengajuan'});await tabTo(p,send);await p.keyboard.press('Enter')
-  await expect(p.getByRole('heading',{name:'Pengajuan Terkirim'})).toBeVisible()
-  const op=owner.page;await op.goto(`/owner/dashboard?kos=${owner.kosId}&tab=tindakan`)
-  const row=op.getByTestId('owner-application').filter({hasText:'Mahasiswa tab'});const accept=row.getByRole('button',{name:'Terima'})
-  await tabTo(op,accept);await op.keyboard.press('Enter')
-  const confirm=op.getByRole('dialog').getByRole('button',{name:'Terima Pengajuan'});await tabTo(op,confirm);await op.keyboard.press('Enter')
-  await expect(row).toHaveCount(0)
- } finally {await owner.ctx.close();await student.ctx.close()}
+
+test('tab traversal for sign in, application and approval', async ({ page, browser, problems }) => {
+  await ownIp(page)
+  await page.goto('/masuk')
+
+  const emailInput = page.getByLabel('Email')
+  await tabTo(page, emailInput)
+  await expect(emailInput).toBeFocused()
+  await page.keyboard.type('tidak-ada@example.com')
+
+  const passwordInput = page.getByLabel('Kata Sandi', { exact: true })
+  await tabTo(page, passwordInput)
+  await page.keyboard.type('salah-salah-1')
+
+  const signInButton = page.getByRole('button', { name: 'Masuk ke Akun' })
+  await tabTo(page, signInButton)
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('alert')).toContainText('Email atau kata sandi salah')
+
+  const nonAuthProblems = problems.filter((problem) => !problem.includes('401'))
+  problems.splice(0, problems.length, ...nonAuthProblems)
+
+  const owner = await newOwnerWorld(browser, { label: 'audit-tab-owner', rooms: 1 })
+  const student = await newStudent(browser, { label: 'audit-tab-student' })
+
+  try {
+    const studentPage = student.page
+    await studentPage.goto(`/kos/${owner.kosId}`)
+
+    const applyButton = studentPage.getByRole('button', { name: 'Ajukan Sewa' })
+    await tabTo(studentPage, applyButton)
+    await studentPage.keyboard.press('Enter')
+
+    const occupationInput = studentPage.getByLabel('Pekerjaan atau kegiatan utama')
+    await tabTo(studentPage, occupationInput)
+    await studentPage.keyboard.type('Mahasiswa tab')
+
+    const submitButton = studentPage.getByRole('button', { name: 'Kirim Pengajuan' })
+    await tabTo(studentPage, submitButton)
+    await studentPage.keyboard.press('Enter')
+    await expect(
+      studentPage.getByRole('heading', { name: 'Pengajuan Terkirim' }),
+    ).toBeVisible()
+
+    const ownerPage = owner.page
+    await ownerPage.goto(`/owner/dashboard?kos=${owner.kosId}&tab=tindakan`)
+    const applicationRow = ownerPage
+      .getByTestId('owner-application')
+      .filter({ hasText: 'Mahasiswa tab' })
+    const acceptButton = applicationRow.getByRole('button', { name: 'Terima' })
+    await tabTo(ownerPage, acceptButton)
+    await ownerPage.keyboard.press('Enter')
+
+    const confirmButton = ownerPage
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Terima Pengajuan' })
+    await tabTo(ownerPage, confirmButton)
+    await ownerPage.keyboard.press('Enter')
+    await expect(applicationRow).toHaveCount(0)
+  } finally {
+    await owner.ctx.close()
+    await student.ctx.close()
+  }
 })

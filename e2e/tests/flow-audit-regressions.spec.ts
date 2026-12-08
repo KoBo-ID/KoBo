@@ -1,21 +1,31 @@
-import { test, expect, loginAs } from './fixtures'
 import { ownIp } from './accounts'
+import { test, expect, loginAs } from './fixtures'
 import { expectHttpErrors, heldRoom, latestPayment, stubXenditCheckout, watch } from './seams'
 
-test('FL-01: ?place= is HTML-escaped inside the map location pin and executes no XSS', async ({ page }) => {
-  await page.goto('/search?lat=-6.2015&lng=106.7825&place=%3Cimg%20src%3Dx%20onerror%3D%22window.__xssFired%3D1%22%3E')
+const XSS_PLACE = '%3Cimg%20src%3Dx%20onerror%3D%22window.__xssFired%3D1%22%3E'
+
+test(
+  '?place= is HTML-escaped inside the map location pin and executes no XSS',
+  async ({ page }) => {
+  await page.goto(`/search?lat=-6.2015&lng=106.7825&place=${XSS_PLACE}`)
   await expect(page.locator('.kobo-location-pin')).toBeVisible()
-  expect(await page.evaluate(() => (window as unknown as { __xssFired?: unknown }).__xssFired)).toBeUndefined()
+  const xssFired = await page.evaluate(
+    () => (window as unknown as { __xssFired?: unknown }).__xssFired,
+  )
+  expect(xssFired).toBeUndefined()
   expect(await page.locator('.kobo-location-pin img').count()).toBe(0)
 })
 
-test('FL-04: sign-up with invalid WhatsApp number shows phone validation error, not name length error', async ({ page, problems }) => {
+test(
+  'sign-up with invalid WhatsApp number shows phone validation error, not name length error',
+  async ({ page, problems }) => {
   await ownIp(page)
   await page.goto('/masuk')
   const form = page.locator('main')
   await form.getByRole('button', { name: 'Daftar baru' }).click()
   await form.getByLabel('Nama Lengkap').fill('Budi Santoso')
-  await form.getByLabel('Email').fill(`fl04-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`)
+  const email = `phone-check-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`
+  await form.getByLabel('Email').fill(email)
   await form.getByLabel('Nomor WhatsApp Aktif').fill('123')
   await form.getByLabel('Kata Sandi', { exact: true }).fill('Password123!')
   await form.getByLabel(/Saya menyetujui/).check()
@@ -28,32 +38,45 @@ test('FL-04: sign-up with invalid WhatsApp number shows phone validation error, 
   expectHttpErrors(problems, 400)
 })
 
-test('FL-07: /owner/dashboard has 0px horizontal overflow at 320px, 390px, and 1600px', async ({ page }) => {
+test(
+  '/owner/dashboard has 0px horizontal overflow at 320px, 390px, and 1600px',
+  async ({ page }) => {
   await loginAs(page, 'owner')
-  for (const vp of [
+  for (const viewport of [
     { width: 320, height: 568 },
     { width: 390, height: 844 },
     { width: 1600, height: 900 },
   ]) {
-    await page.setViewportSize(vp)
+    await page.setViewportSize(viewport)
     await page.goto('/owner/dashboard')
     await page.waitForLoadState('networkidle')
     await expect(page.locator('[aria-label="Ringkasan bulan ini"]')).toBeVisible()
-    const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
-    expect(fits, `/owner/dashboard horizontal overflow at ${vp.width}x${vp.height}`).toBe(true)
+    const fits = await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    )
+    expect(
+      fits,
+      `/owner/dashboard horizontal overflow at ${viewport.width}x${viewport.height}`,
+    ).toBe(true)
   }
 })
 
-test('FL-12: returning with ?payment=...&result=cancel allows immediate resume without 60s lockout', async ({ browser, problems }) => {
-  test.skip(!!process.env.BASE_URL, 'needs the e2e hooks and database, which only the local e2e server provides')
-  const held = await heldRoom(browser, { label: 'fl12-cancel' })
+test(
+  'returning with ?payment=...&result=cancel allows immediate resume without 60s lockout',
+  async ({ browser, problems }) => {
+  test.skip(
+    !!process.env.BASE_URL,
+    'needs the e2e hooks and database, which only the local e2e server provides',
+  )
+  const held = await heldRoom(browser, { label: 'cancel-return' })
   await stubXenditCheckout(held.student.ctx)
   watch(held.student.page, problems)
   watch(held.owner.page, problems)
   try {
     const { page } = held.student
     await page.goto('/my-kos')
-    await page.getByRole('row').filter({ hasText: 'Bulan 1' }).getByRole('button', { name: 'Bayar Sekarang' }).click()
+    const firstMonthRow = page.getByRole('row').filter({ hasText: 'Bulan 1' })
+    await firstMonthRow.getByRole('button', { name: 'Bayar Sekarang' }).click()
     await page.waitForURL(/^https:\/\/checkout-staging\.xendit\.co\//)
     const attempt = await latestPayment(held.invoiceId)
     expect(attempt).toMatchObject({ provider: 'XENDIT', status: 'PENDING' })
@@ -68,7 +91,9 @@ test('FL-12: returning with ?payment=...&result=cancel allows immediate resume w
   }
 })
 
-test('FL-13: campus search sort "Rating Tertinggi" persists without snapping back and uses role="menu"', async ({ page }) => {
+test(
+  'campus search sort "Rating Tertinggi" persists without snapping back and uses role="menu"',
+  async ({ page }) => {
   await page.goto('/search?campus=binus-syahdan')
   await expect(page).toHaveURL(/sort=distance_asc/)
   const sortTrigger = page.getByRole('button', { name: /Terdekat/ })
@@ -84,7 +109,7 @@ test('FL-13: campus search sort "Rating Tertinggi" persists without snapping bac
   await expect(page).not.toHaveURL(/sort=distance_asc/)
 })
 
-test('FL-19: /masuk has main#main with tabindex="-1" targeted by the skip link', async ({ page }) => {
+test('/masuk has main#main with tabindex="-1" targeted by the skip link', async ({ page }) => {
   await page.goto('/masuk')
   const main = page.locator('main#main')
   await expect(main).toHaveCount(1)

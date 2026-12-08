@@ -1,39 +1,67 @@
 import type { Browser, Page } from '@playwright/test'
-import { expect } from '../tests/fixtures'
+
 import { signUpVerified } from '../tests/accounts'
+import { expect } from '../tests/fixtures'
 import { newContext, sql, trpcPost } from '../tests/seams'
 
 export * from '../tests/seams'
 
+const OWNER_PHONE = '081234567890'
+
 export async function signUpVerifiedOwner(browser: Browser, label: string) {
   const { ctx, page } = await newContext(browser)
   const email = await signUpVerified(page, label)
-  const [{ id: userId }] = await sql<{ id: string }>('SELECT id FROM "User" WHERE email = $1', [email])
-  await trpcPost(page, 'owner.becomeOwner', { phone: '081234567890' })
-  await sql(`UPDATE "OwnerProfile" SET "approvedAt" = now(), "verificationStatus" = 'DISETUJUI' WHERE "userId" = $1`, [userId])
+  const [{ id: userId }] = await sql<{ id: string }>(
+    'SELECT id FROM "User" WHERE email = $1',
+    [email],
+  )
+  await trpcPost(page, 'owner.becomeOwner', { phone: OWNER_PHONE })
+  await sql(
+    `UPDATE "OwnerProfile" SET "approvedAt" = now(), "verificationStatus" = 'DISETUJUI' WHERE "userId" = $1`,
+    [userId],
+  )
   return { ctx, page, email, userId }
 }
 
 export async function unnamedControls(page: Page) {
   return page.evaluate(() => {
-    const nameOf = (el: Element) => {
-      const aria = el.getAttribute('aria-label')?.trim()
-      if (aria) return aria
-      const labelledby = el.getAttribute('aria-labelledby')
-      if (labelledby && labelledby.split(/\s+/).some((id) => document.getElementById(id)?.textContent?.trim())) return 'labelledby'
-      if ((el.textContent ?? '').trim()) return 'text'
-      if (el.getAttribute('title')?.trim()) return 'title'
-      if (el.querySelector('img[alt]:not([alt=""])')) return 'img'
+    const nameOf = (element: Element) => {
+      const ariaLabel = element.getAttribute('aria-label')?.trim()
+      if (ariaLabel) {
+        return ariaLabel
+      }
+
+      const labelledBy = element.getAttribute('aria-labelledby')
+      const labelIds = labelledBy ? labelledBy.split(/\s+/) : []
+      const hasLabelText = labelIds.some((labelId) =>
+        document.getElementById(labelId)?.textContent?.trim(),
+      )
+      if (hasLabelText) {
+        return 'labelledby'
+      }
+
+      if ((element.textContent ?? '').trim()) {
+        return 'text'
+      }
+      if (element.getAttribute('title')?.trim()) {
+        return 'title'
+      }
+      if (element.querySelector('img[alt]:not([alt=""])')) {
+        return 'img'
+      }
       return ''
     }
-    const visible = (el: Element) => {
-      const r = (el as HTMLElement).getBoundingClientRect()
-      const s = getComputedStyle(el)
-      return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'
+
+    const isVisible = (element: Element) => {
+      const box = (element as HTMLElement).getBoundingClientRect()
+      const computed = getComputedStyle(element)
+      const hasSize = box.width > 0 && box.height > 0
+      return hasSize && computed.visibility !== 'hidden' && computed.display !== 'none'
     }
-    return [...document.querySelectorAll('button, a[href], [role="button"]')]
-      .filter((el) => visible(el) && !nameOf(el))
-      .map((el) => el.outerHTML.slice(0, 160))
+
+    const controls = [...document.querySelectorAll('button, a[href], [role="button"]')]
+    const unnamed = controls.filter((element) => isVisible(element) && !nameOf(element))
+    return unnamed.map((element) => element.outerHTML.slice(0, 160))
   })
 }
 

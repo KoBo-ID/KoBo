@@ -1,43 +1,88 @@
-import http from 'node:http'
 import fs from 'node:fs'
+import http from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+const DEFAULT_LISTEN_PORT = 3100
+const DEFAULT_TARGET_PORT = 3101
+const HTTP_BAD_GATEWAY = 502
+const HTTP_ERROR_THRESHOLD = 400
+const MAX_BODY_CHUNKS = 8
+const LOGGED_PATHS = /^\/(api\/(trpc|auth|webhooks|__e2e)\/|assets\/)/
+
 const root = fileURLToPath(new URL('../..', import.meta.url))
-const LISTEN = Number(process.env.PROXY_PORT ?? 3100)
-const TARGET = Number(process.env.TARGET_PORT ?? 3101)
-const logFile = path.join(root, 'notes/gap-tests/coverage', process.env.PROXY_LOG ?? 'old-requests.jsonl')
+const listenPort = Number(process.env.PROXY_PORT ?? DEFAULT_LISTEN_PORT)
+const targetPort = Number(process.env.TARGET_PORT ?? DEFAULT_TARGET_PORT)
+const logFile = path.join(
+  root,
+  'notes/gap-tests/coverage',
+  process.env.PROXY_LOG ?? 'old-requests.jsonl',
+)
 fs.mkdirSync(path.dirname(logFile), { recursive: true })
 fs.writeFileSync(logFile, '')
-const out = fs.createWriteStream(logFile, { flags: 'a' })
-const logged = /^\/(api\/(trpc|auth|webhooks|__e2e)\/|assets\/)/
+const logStream = fs.createWriteStream(logFile, { flags: 'a' })
+
+function extractMessage(chunks) {
+  if (!chunks.length) {
+    return undefined
+  }
+  try {
+    const parsed = JSON.parse(Buffer.concat(chunks).toString())
+    return parsed?.error?.json?.message ?? parsed?.error?.message ?? parsed?.message
+  } catch {
+    return undefined
+  }
+}
+
+function logRequest(request, upstreamResponse, pathname, startedAt, chunks) {
+  const message = extractMessage(chunks)
+  const entry = {
+    t: startedAt,
+    method: request.method,
+    path: pathname,
+    status: upstreamResponse.statusCode,
+    ms: Date.now() - startedAt,
+    ...(message ? { msg: message } : {}),
+  }
+  logStream.write(JSON.stringify(entry) + '\n')
+}
+
+function handleRequest(request, response) {
+  const startedAt = Date.now()
+  const pathname = (request.url ?? '').split('?')[0]
+  const upstreamOptions = {
+    host: '127.0.0.1',
+    port: targetPort,
+    method: request.method,
+    path: request.url,
+    headers: request.headers,
+  }
+
+  const upstream = http.request(upstreamOptions, (upstreamResponse) => {
+    response.writeHead(upstreamResponse.statusCode ?? HTTP_BAD_GATEWAY, upstreamResponse.headers)
+    upstreamResponse.pipe(response)
+
+    const chunks = []
+    if ((upstreamResponse.statusCode ?? 0) >= HTTP_ERROR_THRESHOLD) {
+      upstreamResponse.on('data', (chunk) => chunks.length < MAX_BODY_CHUNKS && chunks.push(chunk))
+    }
+    upstreamResponse.on('end', () => {
+      if (!LOGGED_PATHS.test(pathname)) {
+        return
+      }
+      logRequest(request, upstreamResponse, pathname, startedAt, chunks)
+    })
+  })
+
+  upstream.on('error', (error) => {
+    response.writeHead(HTTP_BAD_GATEWAY)
+    response.end(String(error))
+  })
+  request.pipe(upstream)
+}
 
 http
-  .createServer((req, res) => {
-    const started = Date.now()
-    const pathname = (req.url ?? '').split('?')[0]
-    const upstream = http.request({ host: '127.0.0.1', port: TARGET, method: req.method, path: req.url, headers: req.headers }, (up) => {
-      res.writeHead(up.statusCode ?? 502, up.headers)
-      up.pipe(res)
-      const chunks = []
-      if ((up.statusCode ?? 0) >= 400) up.on('data', (c) => chunks.length < 8 && chunks.push(c))
-      up.on('end', () => {
-        if (!logged.test(pathname)) return
-        let msg
-        if (chunks.length) {
-          try {
-            const j = JSON.parse(Buffer.concat(chunks).toString())
-            msg = j?.error?.json?.message ?? j?.error?.message ?? j?.message
-          } catch {
-          }
-        }
-        out.write(JSON.stringify({ t: started, method: req.method, path: pathname, status: up.statusCode, ms: Date.now() - started, ...(msg ? { msg } : {}) }) + '\n')
-      })
-    })
-    upstream.on('error', (e) => {
-      res.writeHead(502)
-      res.end(String(e))
-    })
-    req.pipe(upstream)
-  })
-  .listen(LISTEN, () => console.log(`proxy ${LISTEN} -> ${TARGET}, log ${logFile}`))
+  .createServer(handleRequest)
+  .listen(listenPort, () =>
+    console.log(`proxy ${listenPort} -> ${targetPort}, log ${logFile}`),
+  )

@@ -1,9 +1,13 @@
 import { test, expect } from './fixtures'
 
 const activeIsMain = (page: import('@playwright/test').Page) =>
-  page.evaluate(() => document.activeElement?.id === 'main' || document.activeElement?.tagName === 'H1')
+  page.evaluate(
+    () => document.activeElement?.id === 'main' || document.activeElement?.tagName === 'H1',
+  )
 
-test('focus moves to the new page after a footer link and after search to detail', async ({ page }) => {
+test(
+  'focus moves to the new page after a footer link and after search to detail',
+  async ({ page }) => {
   await page.goto('/')
   await page.getByRole('link', { name: 'Hubungi kami' }).click()
   await expect(page).toHaveURL(/[/]kontak$/)
@@ -15,9 +19,12 @@ test('focus moves to the new page after a footer link and after search to detail
   await expect.poll(() => activeIsMain(page)).toBe(true)
 })
 
-test('a search-only change keeps focus where it is, and the skip link still works', async ({ page }) => {
+test(
+  'a search-only change keeps focus where it is, and the skip link still works',
+  async ({ page }) => {
   await page.goto('/search')
-  const input = page.getByRole('searchbox').or(page.locator('input[type="search"], input[type="text"]')).first()
+  const textInputs = page.locator('input[type="search"], input[type="text"]')
+  const input = page.getByRole('searchbox').or(textInputs).first()
   await input.focus()
   await page.keyboard.type('a')
   await page.waitForTimeout(500)

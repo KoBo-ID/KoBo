@@ -2,13 +2,14 @@ import { test, expect } from './fixtures'
 
 test('home loads and lists kos from the API @postdeploy', async ({ page }) => {
   const listResponse = page.waitForResponse(
-    (r) => r.url().includes('/api/trpc/kos.list') && r.request().method() === 'GET',
+    (response) =>
+      response.url().includes('/api/trpc/kos.list') && response.request().method() === 'GET',
   )
   await page.goto('/')
-  const res = await listResponse
-  expect(res.status()).toBe(200)
+  const response = await listResponse
+  expect(response.status()).toBe(200)
 
-  const body = await res.json()
+  const body = await response.json()
   const payload = Array.isArray(body) ? body[0] : body
   const data = payload.result.data
   const cards: { name: string }[] = data.json ?? data
@@ -22,17 +23,21 @@ test('navbar is transparent at top and solid after the hero @postdeploy', async 
   const nav = page.getByRole('navigation').first()
   const header = page.locator('header').first()
   const target = (await header.count()) ? header : nav
-  const bg = () => target.evaluate((el) => getComputedStyle(el).backgroundColor)
-  const alpha = (c: string) => {
-    const m = c.match(/rgba?\(([^)]+)\)/)
-    if (!m) return 1
-    const p = m[1].split(/[,/ ]+/).filter(Boolean)
-    return p.length > 3 ? Number(p[3]) : 1
+  const readBackground = () =>
+    target.evaluate((element) => getComputedStyle(element).backgroundColor)
+  const alphaOf = (color: string) => {
+    const match = color.match(/rgba?\(([^)]+)\)/)
+    if (!match) {
+      return 1
+    }
+    const parts = match[1].split(/[,/ ]+/).filter(Boolean)
+    return parts.length > 3 ? Number(parts[3]) : 1
   }
 
-  await expect.poll(async () => alpha(await bg())).toBe(0)
+  await expect.poll(async () => alphaOf(await readBackground())).toBe(0)
 
-  const heroHeight = await page.locator('#kobo-hero').evaluate((el) => el.getBoundingClientRect().height)
-  await page.evaluate((y) => window.scrollTo(0, y + 200), heroHeight)
-  await expect.poll(async () => alpha(await bg())).toBeGreaterThan(0.8)
+  const hero = page.locator('#kobo-hero')
+  const heroHeight = await hero.evaluate((element) => element.getBoundingClientRect().height)
+  await page.evaluate((offset) => window.scrollTo(0, offset + 200), heroHeight)
+  await expect.poll(async () => alphaOf(await readBackground())).toBeGreaterThan(0.8)
 })
