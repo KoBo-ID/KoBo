@@ -21,13 +21,13 @@ export const OtpInput: React.FC<OtpInputProps> = ({ label, value, onChange, leng
     <div className="otp">
       <label htmlFor={id} className="sr-only">{label}</label>
       <div className="otp__boxes" onClick={() => ref.current?.focus()}>
-        {Array.from({ length }, (_, i) => (
+        {Array.from({ length }, (_, index) => (
           <div
-            key={i}
+            key={index}
             aria-hidden="true"
-            className={`otp__box${value[i] ? ' otp__box--filled' : ''}${focused && i === active ? ' otp__box--active' : ''}`}
+            className={`otp__box${value[index] ? ' otp__box--filled' : ''}${focused && index === active ? ' otp__box--active' : ''}`}
           >
-            {value[i] ?? ''}
+            {value[index] ?? ''}
           </div>
         ))}
         <input
@@ -35,11 +35,11 @@ export const OtpInput: React.FC<OtpInputProps> = ({ label, value, onChange, leng
           id={id}
           className="otp__input"
           value={value}
-          onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, length))}
-          onFocus={(e) => {
+          onChange={(event) => onChange(event.target.value.replace(/\D/g, '').slice(0, length))}
+          onFocus={(event) => {
             setFocused(true);
-            const end = e.currentTarget.value.length;
-            e.currentTarget.setSelectionRange(end, end);
+            const end = event.currentTarget.value.length;
+            event.currentTarget.setSelectionRange(end, end);
           }}
           onBlur={() => setFocused(false)}
           inputMode="numeric"

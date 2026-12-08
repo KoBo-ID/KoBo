@@ -15,8 +15,12 @@ const STUDENT_SENTENCE: Record<ApplicationDecisionReason, string> = {
 };
 
 export function decisionReasonSentence(reason: ApplicationDecisionReason | null, note?: string | null): string | null {
-  if (!reason) return 'Pemilik tidak menyebutkan alasan.';
-  if (reason === 'LAINNYA' && note) return null;
+  if (!reason) {
+    return 'Pemilik tidak menyebutkan alasan.';
+  }
+  if (reason === 'LAINNYA' && note) {
+    return null;
+  }
   return STUDENT_SENTENCE[reason];
 }
 

@@ -1,31 +1,47 @@
+import {
+  Building2,
+  Home,
+  LayoutDashboard,
+  LogIn,
+  Scissors,
+  Search,
+  UserRound,
+} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Building2, Home, LayoutDashboard, LogIn, Scissors, Search, UserRound } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
+
 import '../../styles/footer.css';
 
 type TabLink = { to: string; label: string; Icon: LucideIcon };
 
-const SEEKER: TabLink[] = [
+const SEEKER_LINKS: TabLink[] = [
   { to: '/search', label: 'Cari Kos', Icon: Search },
   { to: '/my-kos', label: 'Kos Saya', Icon: Home },
   { to: '/profile', label: 'Profil', Icon: UserRound },
 ];
-const OWNER: TabLink[] = [
+
+const OWNER_LINKS: TabLink[] = [
   { to: '/owner/login', label: 'Portal Pemilik', Icon: LogIn },
   { to: '/owner/dashboard', label: 'Dasbor', Icon: LayoutDashboard },
   { to: '/owner/kos', label: 'Kelola Kos', Icon: Building2 },
 ];
-const HELP: { to: string; label: string }[] = [
+
+const HELP_LINKS: { to: string; label: string }[] = [
   { to: '/kontak', label: 'Hubungi kami' },
   { to: '/syarat', label: 'Syarat dan ketentuan' },
   { to: '/privasi', label: 'Kebijakan privasi' },
 ];
 
-const Flyer: React.FC<{ cls: string; title: string; label: string; links: TabLink[] }> = ({
-  cls, title, label, links,
-}) => (
-  <div className={`kf-card kf-flyer ${cls}`}>
+interface FlyerProps {
+  className: string;
+  title: string;
+  label: string;
+  links: TabLink[];
+}
+
+const Flyer: React.FC<FlyerProps> = ({ className, title, label, links }) => (
+  <div className={`kf-card kf-flyer ${className}`}>
     <span className="kf-pin" aria-hidden="true" />
     <div className="kf-flyer-body">
       <div className="kf-flyer-title">{title}</div>
@@ -63,14 +79,24 @@ export const Footer: React.FC = () => (
             Baru sewa.
           </p>
         </div>
-        <Flyer cls="kf-b" title="Cari kos?" label="Untuk pencari kos" links={SEEKER} />
-        <Flyer cls="kf-c" title="Punya kos?" label="Untuk pemilik kos" links={OWNER} />
+        <Flyer
+          className="kf-b"
+          title="Cari kos?"
+          label="Untuk pencari kos"
+          links={SEEKER_LINKS}
+        />
+        <Flyer
+          className="kf-c"
+          title="Punya kos?"
+          label="Untuk pemilik kos"
+          links={OWNER_LINKS}
+        />
       </div>
       <div className="app-container kf-rail">
         <div className="kf-strip">
           <span className="kf-strip__copy">© 2026 KoBo</span>
           <nav aria-label="Informasi KoBo" className="kf-legal">
-            {HELP.map((item) => (
+            {HELP_LINKS.map((item) => (
               <Link key={item.to} to={item.to}>{item.label}</Link>
             ))}
           </nav>

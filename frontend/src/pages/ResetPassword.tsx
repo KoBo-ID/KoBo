@@ -1,16 +1,19 @@
+import { KeyRound, Lock, ShieldAlert } from 'lucide-react';
 import React, { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { KeyRound, Lock, ShieldAlert } from 'lucide-react';
+
 import { AuthCard } from '../components/auth/AuthCard';
 import { EmailActionForm } from '../components/auth/EmailActionForm';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Notice } from '../components/ui/Notice';
-import { useAuthActions } from '../lib/session';
-import { messageForError } from '../lib/errors';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { messageForError } from '../lib/errors';
 import { safeNext } from '../lib/safeNext';
+import { useAuthActions } from '../lib/session';
 import { useAppStore } from '../store/AppContext';
+
+const MIN_PASSWORD_LENGTH = 8;
 
 export const ResetPassword: React.FC = () => {
   useDocumentTitle('Atur ulang kata sandi');
@@ -26,29 +29,36 @@ export const ResetPassword: React.FC = () => {
 
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
     setError(null);
-    if (password.length < 8) return setError('Kata sandi minimal 8 karakter.');
-    if (password !== confirm) return setError('Konfirmasi kata sandi tidak sama.');
-    setBusy(true);
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      return setError('Kata sandi minimal 8 karakter.');
+    }
+    if (password !== confirm) {
+      return setError('Konfirmasi kata sandi tidak sama.');
+    }
+    setIsBusy(true);
     try {
       const { authClient } = await import('../lib/authClient');
-      const { error: err } = await authClient.resetPassword({ newPassword: password, token: token ?? '' });
-      if (err) {
-        setError(messageForError(err));
+      const { error: resetError } = await authClient.resetPassword({
+        newPassword: password,
+        token: token ?? '',
+      });
+      if (resetError) {
+        setError(messageForError(resetError));
       } else {
         await refreshSession().catch(() => {});
         addToast('Kata sandi diperbarui. Silakan masuk.', 'success');
         navigate(`/masuk${nextQuery}`, { replace: true });
       }
-    } catch (err) {
-      setError(messageForError(err));
+    } catch (submitError) {
+      setError(messageForError(submitError));
     } finally {
-      setBusy(false);
+      setIsBusy(false);
     }
   };
 
@@ -63,8 +73,11 @@ export const ResetPassword: React.FC = () => {
           successText="Jika email terdaftar, tautan baru sudah kami kirim. Periksa kotak masuk Anda."
           send={async (email) => {
             const { authClient } = await import('../lib/authClient');
-            const { error: err } = await authClient.requestPasswordReset({ email, redirectTo: `/reset-password${nextQuery}` });
-            return err ?? null;
+            const { error: requestError } = await authClient.requestPasswordReset({
+              email,
+              redirectTo: `/reset-password${nextQuery}`,
+            });
+            return requestError ?? null;
           }}
         />
       </AuthCard>
@@ -79,7 +92,7 @@ export const ResetPassword: React.FC = () => {
           label="Kata Sandi Baru"
           type="password"
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onChange={(event) => setPassword(event.target.value)}
           placeholder="Minimal 8 karakter"
           iconLeft={<Lock size={16} />}
           autoComplete="new-password"
@@ -89,12 +102,12 @@ export const ResetPassword: React.FC = () => {
           label="Ulangi Kata Sandi Baru"
           type="password"
           value={confirm}
-          onChange={(e) => setConfirm(e.target.value)}
+          onChange={(event) => setConfirm(event.target.value)}
           iconLeft={<Lock size={16} />}
           autoComplete="new-password"
           required
         />
-        <Button type="submit" variant="primary" fullWidth isLoading={busy} disabled={busy}>
+        <Button type="submit" variant="primary" fullWidth isLoading={isBusy} disabled={isBusy}>
           Simpan Kata Sandi Baru
         </Button>
       </form>

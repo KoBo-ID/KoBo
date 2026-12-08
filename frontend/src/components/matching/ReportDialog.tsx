@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
+import React, { useState } from 'react';
+
+import { refusalMessage, useInvalidateMatching } from '../../lib/matching';
+import { useTRPC } from '../../lib/trpc';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import { Notice } from '../ui/Notice';
-import { useTRPC } from '../../lib/trpc';
-import { refusalMessage, useInvalidateMatching } from '../../lib/matching';
+
 import '../../styles/matching.css';
 
 type Reason = 'PELECEHAN' | 'SPAM_PENIPUAN' | 'PROFIL_PALSU' | 'KONTEN_TIDAK_PANTAS' | 'LAINNYA';
@@ -32,15 +34,29 @@ export const ReportDialog: React.FC<{
   const [sent, setSent] = useState<Reason | null>(null);
   const report = useMutation({
     ...trpc.matching.safety.report.mutationOptions(),
-    onSuccess: (_d, vars) => { setSent(vars.reason); void invalidate(); },
-    onError: (e) => setError(refusalMessage(e)),
+    onSuccess: (_, variables) => {
+      setSent(variables.reason);
+      void invalidate();
+    },
+    onError: (error) => setError(refusalMessage(error)),
   });
 
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!reason) { setError('Pilih alasan laporan dulu.'); return; }
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault();
+
+    if (!reason) {
+      setError('Pilih alasan laporan dulu.');
+      return;
+    }
+
     setError(null);
-    report.mutate({ profileId, reason, detail: detail.trim(), ...(connectionId ? { connectionId } : {}), ...(messageId ? { messageId } : {}) });
+    report.mutate({
+      profileId,
+      reason,
+      detail: detail.trim(),
+      ...(connectionId ? { connectionId } : {}),
+      ...(messageId ? { messageId } : {}),
+    });
   };
 
   return (
@@ -59,16 +75,25 @@ export const ReportDialog: React.FC<{
         <form className="mt-stack" onSubmit={submit} noValidate>
           <fieldset className="mt-reasons">
             <legend className="mt-label" style={{ marginBottom: '0.4rem' }}>Alasan laporan</legend>
-            {REASONS.map((r) => (
-              <label key={r.id}>
-                <input type="radio" name="report-reason" value={r.id} checked={reason === r.id} onChange={() => { setReason(r.id); setError(null); }} />
-                <span>{r.label}{r.hint && <span className="mt-help"> ({r.hint})</span>}</span>
+            {REASONS.map((reasonOption) => (
+              <label key={reasonOption.id}>
+                <input
+                  type="radio"
+                  name="report-reason"
+                  value={reasonOption.id}
+                  checked={reason === reasonOption.id}
+                  onChange={() => {
+                    setReason(reasonOption.id);
+                    setError(null);
+                  }}
+                />
+                <span>{reasonOption.label}{reasonOption.hint && <span className="mt-help"> ({reasonOption.hint})</span>}</span>
               </label>
             ))}
           </fieldset>
           <div className="mt-field">
             <label htmlFor="report-detail">Keterangan (opsional)</label>
-            <textarea id="report-detail" className="mt-textarea" value={detail} maxLength={MAX} onChange={(e) => setDetail(e.target.value)} />
+            <textarea id="report-detail" className="mt-textarea" value={detail} maxLength={MAX} onChange={(event) => setDetail(event.target.value)} />
             <span className="mt-counter">{detail.length}/{MAX}</span>
           </div>
           {error && <Notice tone="error">{error}</Notice>}

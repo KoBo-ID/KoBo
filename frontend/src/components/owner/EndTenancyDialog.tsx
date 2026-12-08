@@ -1,4 +1,5 @@
 import React, { useId, useRef, useState } from 'react';
+
 import type { TenancyEndPreview } from '../../../../backend/src/trpc/router';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
@@ -38,9 +39,11 @@ export const EndTenancyDialog: React.FC<{
   const reasonId = `${uid}-reason`;
   const reasonErrId = `${uid}-reason-err`;
 
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (busy) return;
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (busy) {
+      return;
+    }
     if (choice === 'WAIVE') {
       const trimmed = reason.trim();
       if (trimmed.length < MIN_REASON) {
@@ -81,7 +84,10 @@ export const EndTenancyDialog: React.FC<{
               value="KEEP"
               checked={!waive}
               aria-describedby={keepHint}
-              onChange={() => { setChoice('KEEP'); setReasonError(null); }}
+              onChange={() => {
+                setChoice('KEEP');
+                setReasonError(null);
+              }}
               style={{ marginTop: '0.2rem', flex: 'none' }}
             />
             <span style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem', minWidth: 0 }}>
@@ -123,7 +129,13 @@ export const EndTenancyDialog: React.FC<{
               aria-required="true"
               aria-invalid={reasonError ? true : undefined}
               aria-describedby={reasonError ? reasonErrId : undefined}
-              onChange={(e) => { setReason(e.target.value); if (reasonError) setReasonError(null); }}
+              onChange={(event) => {
+                setReason(event.target.value);
+
+                if (reasonError) {
+                  setReasonError(null);
+                }
+              }}
               style={{
                 width: '100%',
                 padding: '0.625rem 0.875rem',

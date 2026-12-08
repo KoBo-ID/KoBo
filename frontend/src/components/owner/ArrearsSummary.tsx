@@ -1,7 +1,8 @@
-import React from 'react';
 import { AlertTriangle } from 'lucide-react';
-import { formatRupiah } from '../../lib/format';
+import React from 'react';
+
 import { formatLongDateWIB } from '../../lib/dates';
+import { formatRupiah } from '../../lib/format';
 
 export const ArrearsSummary: React.FC<{
   total: number;
@@ -25,9 +26,9 @@ export const ArrearsSummary: React.FC<{
     <div style={{ minWidth: 0 }}>
       <p style={{ margin: 0, fontWeight: 700 }}>Masih ada tunggakan {formatRupiah(total)}</p>
       <ul style={{ margin: '0.25rem 0 0', padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '0.15rem' }}>
-        {arrears.map((a) => (
-          <li key={a.invoiceId} style={{ fontVariantNumeric: 'tabular-nums' }}>
-            Tagihan jatuh tempo {formatLongDateWIB(a.dueDate)} · {formatRupiah(a.amount)}
+        {arrears.map((arrear) => (
+          <li key={arrear.invoiceId} style={{ fontVariantNumeric: 'tabular-nums' }}>
+            Tagihan jatuh tempo {formatLongDateWIB(arrear.dueDate)} · {formatRupiah(arrear.amount)}
           </li>
         ))}
       </ul>

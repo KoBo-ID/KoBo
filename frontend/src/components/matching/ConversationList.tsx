@@ -1,32 +1,33 @@
+import type { PartnerConnectionView } from '@kobo/shared/types';
 import React from 'react';
 import { Link } from 'react-router-dom';
-import type { PartnerConnectionView } from '@kobo/shared/types';
-import { MATCH_BASE, formatChatTime } from '../../lib/matching';
+
+import { formatChatTime, MATCH_BASE } from '../../lib/matching';
 import '../../styles/matching.css';
 import '../../styles/matching-chat.css';
 
 export const ConversationList: React.FC<{ connections: PartnerConnectionView[]; activeId?: string }> = ({ connections, activeId }) => (
   <ul className="mc-convs" aria-label="Percakapan">
-    {connections.map((c) => {
-      const ended = !!c.endedAt;
-      const when = c.lastMessage?.createdAt ?? c.createdAt;
+    {connections.map((connection) => {
+      const ended = !!connection.endedAt;
+      const when = connection.lastMessage?.createdAt ?? connection.createdAt;
       return (
-        <li key={c.id}>
+        <li key={connection.id}>
           <Link
-            to={`${MATCH_BASE}/pesan/${c.id}`}
+            to={`${MATCH_BASE}/pesan/${connection.id}`}
             className="mc-conv"
-            aria-current={c.id === activeId ? 'page' : undefined}
+            aria-current={connection.id === activeId ? 'page' : undefined}
           >
             <span className="mc-conv__main">
-              <span className="mc-conv__name">{c.partner.displayName}</span>
+              <span className="mc-conv__name">{connection.partner.displayName}</span>
               <span className="mc-conv__last">
-                {c.lastMessage ? `${c.lastMessage.mine ? 'Kamu: ' : ''}${c.lastMessage.body}` : 'Belum ada pesan'}
+                {connection.lastMessage ? `${connection.lastMessage.mine ? 'Kamu: ' : ''}${connection.lastMessage.body}` : 'Belum ada pesan'}
               </span>
             </span>
             <span className="mc-conv__side">
               <span className="mt-small mt-muted">{formatChatTime(when)}</span>
               {ended && <span className="mc-tag" data-tone="off">Berakhir</span>}
-              {c.unread > 0 && <span className="mt-count" aria-label={`${c.unread} pesan belum dibaca`}>{c.unread > 99 ? '99+' : c.unread}</span>}
+              {connection.unread > 0 && <span className="mt-count" aria-label={`${connection.unread} pesan belum dibaca`}>{connection.unread > 99 ? '99+' : connection.unread}</span>}
             </span>
           </Link>
         </li>

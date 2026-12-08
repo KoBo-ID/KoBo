@@ -1,24 +1,57 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
-import { useAppStore } from '../../store/AppContext';
-import { useNavigate } from 'react-router-dom';
-import { useMutation } from '@tanstack/react-query';
-import { LIFESTYLE_LABEL, LIFESTYLE_VALUES, LIFESTYLE_VALUE_LABEL, MIN_MATCH_AGE, containsContactInfo } from '@kobo/shared/domain';
+import {
+  containsContactInfo,
+  LIFESTYLE_LABEL,
+  LIFESTYLE_VALUE_LABEL,
+  LIFESTYLE_VALUES,
+  MIN_MATCH_AGE,
+} from '@kobo/shared/domain';
 import { PRICE_MAX } from '@kobo/shared/search';
 import type { MatchGenderName, MatchKosTypeName, MyMatchingProfile } from '@kobo/shared/types';
+import { useMutation } from '@tanstack/react-query';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+
+import { MatchingShell } from '../../components/matching/MatchingShell';
+import { CampusSearchField } from '../../components/search/CampusSearchField';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Notice } from '../../components/ui/Notice';
 import { Stepper } from '../../components/ui/Stepper';
-import { CampusSearchField } from '../../components/search/CampusSearchField';
-import { MatchingShell } from '../../components/matching/MatchingShell';
-import { useTRPC } from '../../lib/trpc';
 import { messageForError } from '../../lib/errors';
 import { formatRupiah } from '../../lib/format';
-import { CONTACT_MESSAGE, GENDER_LABEL, KOS_TYPE_LABEL, MATCH_BASE, todayWib, useInvalidateMatching, useMatchingProfile } from '../../lib/matching';
+import {
+  CONTACT_MESSAGE,
+  GENDER_LABEL,
+  KOS_TYPE_LABEL,
+  MATCH_BASE,
+  todayWib,
+  useInvalidateMatching,
+  useMatchingProfile,
+} from '../../lib/matching';
+import { useTRPC } from '../../lib/trpc';
+import { useAppStore } from '../../store/AppContext';
 import '../../styles/matching.css';
 
-type OptionalKey = 'sleep' | 'tidiness' | 'guests' | 'noise' | 'social' | 'study' | 'ac' | 'expenses';
-const OPTIONAL_KEYS: OptionalKey[] = ['sleep', 'tidiness', 'guests', 'noise', 'social', 'study', 'ac', 'expenses'];
+type OptionalKey =
+  | 'sleep'
+  | 'tidiness'
+  | 'guests'
+  | 'noise'
+  | 'social'
+  | 'study'
+  | 'ac'
+  | 'expenses';
+
+const OPTIONAL_KEYS: OptionalKey[] = [
+  'sleep',
+  'tidiness',
+  'guests',
+  'noise',
+  'social',
+  'study',
+  'ac',
+  'expenses',
+];
 type SmokingValue = (typeof LIFESTYLE_VALUES.smoking)[number];
 
 interface Draft {
@@ -38,69 +71,196 @@ interface Draft {
   lifestyle: Record<OptionalKey, string>;
 }
 
-const BUDGET_OPTIONS = Array.from({ length: PRICE_MAX / 100_000 }, (_, i) => (i + 1) * 100_000);
-const STEPS = [{ id: 'inti', label: 'Data inti' }, { id: 'pref', label: 'Preferensi' }];
-const defaultKos = (g: MatchGenderName | null): MatchKosTypeName => (g === 'PEREMPUAN' ? 'PUTRI' : g === 'LAKI_LAKI' ? 'PUTRA' : 'CAMPUR');
+const BUDGET_STEP = 100_000;
+const DEFAULT_BUDGET_MIN = 800_000;
+const DEFAULT_BUDGET_MAX = 1_500_000;
+const DEFAULT_RADIUS_KM = 3;
+const DEFAULT_DURATION_MONTHS = 12;
+const MAX_RADIUS_KM = 15;
+const MAX_DURATION_MONTHS = 12;
+const MIN_NAME_LENGTH = 2;
+const MAX_NAME_LENGTH = 40;
+const MIN_BIRTH_YEAR = 1950;
+const MAX_BIRTH_YEAR = 2020;
+const INTRO_MAX_LENGTH = 300;
+const BUDGET_OPTIONS = Array.from(
+  { length: PRICE_MAX / BUDGET_STEP },
+  (_, index) => (index + 1) * BUDGET_STEP,
+);
+const STEPS = [
+  { id: 'inti', label: 'Data inti' },
+  { id: 'pref', label: 'Preferensi' },
+];
+
+const defaultKos = (gender: MatchGenderName | null): MatchKosTypeName => {
+  if (gender === 'PEREMPUAN') {
+    return 'PUTRI';
+  }
+  if (gender === 'LAKI_LAKI') {
+    return 'PUTRA';
+  }
+  return 'CAMPUR';
+};
 
 const emptyDraft = (): Draft => ({
-  displayName: '', gender: null, birthYear: '', budgetMin: 800_000, budgetMax: 1_500_000, anchor: null, radiusKm: 3,
-  moveInDate: '', smoking: null, intro: '', durationMonths: 12, kosType: null, roomShare: 2,
-  lifestyle: Object.fromEntries(OPTIONAL_KEYS.map((k) => [k, 'BEBAS'])) as Record<OptionalKey, string>,
+  displayName: '',
+  gender: null,
+  birthYear: '',
+  budgetMin: DEFAULT_BUDGET_MIN,
+  budgetMax: DEFAULT_BUDGET_MAX,
+  anchor: null,
+  radiusKm: DEFAULT_RADIUS_KM,
+  moveInDate: '',
+  smoking: null,
+  intro: '',
+  durationMonths: DEFAULT_DURATION_MONTHS,
+  kosType: null,
+  roomShare: 2,
+  lifestyle: Object.fromEntries(OPTIONAL_KEYS.map((key) => [key, 'BEBAS'])) as Record<
+    OptionalKey,
+    string
+  >,
 });
 
-const fromProfile = (p: MyMatchingProfile): Draft => ({
-  displayName: p.displayName, gender: p.gender, birthYear: String(p.birthYear), budgetMin: p.budgetMin, budgetMax: p.budgetMax,
-  anchor: { lat: p.anchorLat, lng: p.anchorLng, label: p.anchorLabel }, radiusKm: p.radiusKm, moveInDate: p.moveInDate,
-  smoking: p.smoking, intro: p.intro, durationMonths: p.durationMonths, kosType: p.kosType, roomShare: p.roomShare === 3 ? 3 : 2,
-  lifestyle: Object.fromEntries(OPTIONAL_KEYS.map((k) => [k, p[k]])) as Record<OptionalKey, string>,
+const fromProfile = (profile: MyMatchingProfile): Draft => ({
+  displayName: profile.displayName,
+  gender: profile.gender,
+  birthYear: String(profile.birthYear),
+  budgetMin: profile.budgetMin,
+  budgetMax: profile.budgetMax,
+  anchor: { lat: profile.anchorLat, lng: profile.anchorLng, label: profile.anchorLabel },
+  radiusKm: profile.radiusKm,
+  moveInDate: profile.moveInDate,
+  smoking: profile.smoking,
+  intro: profile.intro,
+  durationMonths: profile.durationMonths,
+  kosType: profile.kosType,
+  roomShare: profile.roomShare === 3 ? 3 : 2,
+  lifestyle: Object.fromEntries(OPTIONAL_KEYS.map((key) => [key, profile[key]])) as Record<
+    OptionalKey,
+    string
+  >,
 });
 
-type Errors = Partial<Record<'displayName' | 'gender' | 'birthYear' | 'budget' | 'anchor' | 'moveInDate' | 'smoking' | 'intro', string>>;
+type ErrorField =
+  | 'displayName'
+  | 'gender'
+  | 'birthYear'
+  | 'budget'
+  | 'anchor'
+  | 'moveInDate'
+  | 'smoking'
+  | 'intro';
 
-function validateCore(d: Draft, now: Date = new Date()): Errors {
-  const e: Errors = {};
-  const name = d.displayName.trim();
-  if (name.length < 2) e.displayName = 'Nama tampilan minimal 2 karakter.';
-  else if (name.length > 40) e.displayName = 'Nama tampilan maksimal 40 karakter.';
-  if (!d.gender) e.gender = 'Pilih gender.';
-  const year = Number(d.birthYear);
-  if (!/^\d{4}$/.test(d.birthYear.trim()) || year < 1950 || year > 2020) e.birthYear = 'Isi tahun lahir 4 digit, contoh 2004.';
-  else if (now.getUTCFullYear() - year < MIN_MATCH_AGE) e.birthYear = `Teman Sekamar hanya untuk pengguna berusia ${MIN_MATCH_AGE} tahun ke atas.`;
-  if (d.budgetMin > d.budgetMax) e.budget = 'Anggaran minimum tidak boleh melebihi maksimum.';
-  if (!d.anchor) e.anchor = 'Pilih kampus atau lokasi dari daftar yang muncul.';
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.moveInDate)) e.moveInDate = 'Pilih tanggal pindah.';
-  if (!d.smoking) e.smoking = 'Pilih salah satu.';
-  return e;
+type Errors = Partial<Record<ErrorField, string>>;
+
+function validateCore(draft: Draft, now: Date = new Date()): Errors {
+  const errors: Errors = {};
+  const name = draft.displayName.trim();
+  if (name.length < MIN_NAME_LENGTH) {
+    errors.displayName = 'Nama tampilan minimal 2 karakter.';
+  } else if (name.length > MAX_NAME_LENGTH) {
+    errors.displayName = 'Nama tampilan maksimal 40 karakter.';
+  }
+  if (!draft.gender) {
+    errors.gender = 'Pilih gender.';
+  }
+  const year = Number(draft.birthYear);
+  const isYearInvalid =
+    !/^\d{4}$/.test(draft.birthYear.trim()) || year < MIN_BIRTH_YEAR || year > MAX_BIRTH_YEAR;
+  if (isYearInvalid) {
+    errors.birthYear = 'Isi tahun lahir 4 digit, contoh 2004.';
+  } else if (now.getUTCFullYear() - year < MIN_MATCH_AGE) {
+    errors.birthYear = `Teman Sekamar hanya untuk pengguna berusia ${MIN_MATCH_AGE} tahun ke atas.`;
+  }
+  if (draft.budgetMin > draft.budgetMax) {
+    errors.budget = 'Anggaran minimum tidak boleh melebihi maksimum.';
+  }
+  if (!draft.anchor) {
+    errors.anchor = 'Pilih kampus atau lokasi dari daftar yang muncul.';
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.moveInDate)) {
+    errors.moveInDate = 'Pilih tanggal pindah.';
+  }
+  if (!draft.smoking) {
+    errors.smoking = 'Pilih salah satu.';
+  }
+  return errors;
 }
 
 const Choices: React.FC<{
-  legend: string; name: string; value: string | number | null; options: { value: string | number; label: string }[];
-  onChange: (v: string) => void; error?: string; help?: string; required?: boolean;
-}> = ({ legend, name, value, options, onChange, error, help, required }) => (
-  <fieldset className="mt-choices" aria-describedby={error || help ? `${name}-note` : undefined}>
-    <legend>{legend}{required && <span className="mt-req" aria-hidden="true"> *</span>}</legend>
-    {options.map((o) => (
-      <label key={o.value} className="mt-choice">
-        <input type="radio" name={name} value={o.value} aria-required={required ? true : undefined} checked={String(value) === String(o.value)} onChange={() => onChange(String(o.value))} />
-        <span>{o.label}</span>
-      </label>
-    ))}
-    {error ? <span id={`${name}-note`} className="mt-error" style={{ flexBasis: '100%' }} role="alert">{error}</span>
-      : help ? <span id={`${name}-note`} className="mt-help" style={{ flexBasis: '100%' }}>{help}</span> : null}
-  </fieldset>
-);
+  legend: string;
+  name: string;
+  value: string | number | null;
+  options: { value: string | number; label: string }[];
+  onChange: (value: string) => void;
+  error?: string;
+  help?: string;
+  required?: boolean;
+}> = ({ legend, name, value, options, onChange, error, help, required }) => {
+  let note: React.ReactNode = null;
+  if (error) {
+    note = (
+      <span id={`${name}-note`} className="mt-error" style={{ flexBasis: '100%' }} role="alert">
+        {error}
+      </span>
+    );
+  } else if (help) {
+    note = (
+      <span id={`${name}-note`} className="mt-help" style={{ flexBasis: '100%' }}>
+        {help}
+      </span>
+    );
+  }
 
-const MoneySelect: React.FC<{ id: string; label: string; value: number; onChange: (n: number) => void }> = ({ id, label, value, onChange }) => (
+  return (
+    <fieldset className="mt-choices" aria-describedby={error || help ? `${name}-note` : undefined}>
+      <legend>{legend}{required && <span className="mt-req" aria-hidden="true"> *</span>}</legend>
+      {options.map((option) => (
+        <label key={option.value} className="mt-choice">
+          <input
+            type="radio"
+            name={name}
+            value={option.value}
+            aria-required={required ? true : undefined}
+            checked={String(value) === String(option.value)}
+            onChange={() => onChange(String(option.value))}
+          />
+          <span>{option.label}</span>
+        </label>
+      ))}
+      {note}
+    </fieldset>
+  );
+};
+
+const MoneySelect: React.FC<{
+  id: string;
+  label: string;
+  value: number;
+  onChange: (amount: number) => void;
+}> = ({ id, label, value, onChange }) => (
   <div className="mt-field">
     <label htmlFor={id}>{label}</label>
-    <select id={id} className="mt-control" value={value} onChange={(e) => onChange(Number(e.target.value))}>
-      {BUDGET_OPTIONS.map((b) => <option key={b} value={b}>{formatRupiah(b)}</option>)}
+    <select
+      id={id}
+      className="mt-control"
+      value={value}
+      onChange={(event) => onChange(Number(event.target.value))}
+    >
+      {BUDGET_OPTIONS.map((budget) => (
+        <option key={budget} value={budget}>{formatRupiah(budget)}</option>
+      ))}
     </select>
   </div>
 );
 
 export const ProfileForm: React.FC = () => (
-  <MatchingShell active="profil" title="Profil Teman Sekamar" lead="Isi data inti dulu; profilmu langsung aktif. Preferensi tambahan membuat skor kecocokan lebih akurat.">
+  <MatchingShell
+    active="profil"
+    title="Profil Teman Sekamar"
+    lead="Isi data inti dulu; profilmu langsung aktif. Preferensi tambahan membuat skor kecocokan lebih akurat."
+  >
     <FormBody />
   </MatchingShell>
 );
@@ -111,7 +271,9 @@ const FormBody: React.FC = () => {
   const invalidate = useInvalidateMatching();
   const profile = useMatchingProfile();
   const existing = profile.data ?? null;
-  const [draft, setDraft] = useState<Draft>(() => (existing ? fromProfile(existing) : emptyDraft()));
+  const [draft, setDraft] = useState<Draft>(() =>
+    existing ? fromProfile(existing) : emptyDraft(),
+  );
   const [step, setStep] = useState(0);
   const [furthest, setFurthest] = useState(existing ? 1 : 0);
   const [errors, setErrors] = useState<Errors>({});
@@ -122,20 +284,31 @@ const FormBody: React.FC = () => {
   const { addToast } = useAppStore();
   const scrollKeep = useRef<number | null>(null);
   useLayoutEffect(() => {
-    if (scrollKeep.current === null) return;
+    if (scrollKeep.current === null) {
+      return;
+    }
     window.scrollTo({ top: scrollKeep.current, behavior: 'instant' });
     scrollKeep.current = null;
   }, [step]);
-  const set = <K extends keyof Draft>(key: K, value: Draft[K]) => { setDraft((d) => ({ ...d, [key]: value })); setSaved(null); };
+  const set = <K extends keyof Draft>(key: K, value: Draft[K]) => {
+    setDraft((current) => ({ ...current, [key]: value }));
+    setSaved(null);
+  };
 
   const gender = draft.gender;
   const ownKos = defaultKos(gender);
-  const kosType: MatchKosTypeName = draft.kosType === 'CAMPUR' || draft.kosType === ownKos ? draft.kosType : ownKos;
+  const kosType: MatchKosTypeName =
+    draft.kosType === 'CAMPUR' || draft.kosType === ownKos ? draft.kosType : ownKos;
 
-  const upsert = useMutation({ ...trpc.matching.profile.upsert.mutationOptions(), onError: (e) => setServerError(messageForError(e)) });
+  const upsert = useMutation({
+    ...trpc.matching.profile.upsert.mutationOptions(),
+    onError: (mutationError) => setServerError(messageForError(mutationError)),
+  });
 
   const payload = () => {
-    if (!draft.gender || !draft.anchor || !draft.smoking) return null;
+    if (!draft.gender || !draft.anchor || !draft.smoking) {
+      return null;
+    }
     return {
       displayName: draft.displayName.trim(),
       gender: draft.gender,
@@ -156,29 +329,33 @@ const FormBody: React.FC = () => {
     };
   };
 
-  const saveCore = (e: React.FormEvent) => {
-    e.preventDefault();
+  const saveCore = (event: React.FormEvent) => {
+    event.preventDefault();
     const found = validateCore(draft);
     setErrors(found);
     setServerError(null);
-    if (Object.keys(found).length) return;
+    if (Object.keys(found).length) {
+      return;
+    }
     const data = payload();
-    if (!data) return;
-    const keepY = window.scrollY;
+    if (!data) {
+      return;
+    }
+    const keepScrollY = window.scrollY;
     upsert.mutate(data, {
       onSuccess: () => {
         void invalidate();
         addToast('Profil disimpan.', 'success');
         setSaved('Profilmu aktif. Lengkapi preferensi supaya skornya lebih akurat, atau lewati.');
         setFurthest(1);
-        scrollKeep.current = keepY;
+        scrollKeep.current = keepScrollY;
         setStep(1);
       },
     });
   };
 
-  const saveOptional = (e: React.FormEvent) => {
-    e.preventDefault();
+  const saveOptional = (event: React.FormEvent) => {
+    event.preventDefault();
     setServerError(null);
     const coreErrors = validateCore(draft);
     if (Object.keys(coreErrors).length) {
@@ -187,55 +364,145 @@ const FormBody: React.FC = () => {
       setStep(0);
       return;
     }
-    if (draft.intro.trim() && containsContactInfo(draft.intro)) { setErrors({ intro: CONTACT_MESSAGE }); return; }
+    if (draft.intro.trim() && containsContactInfo(draft.intro)) {
+      setErrors({ intro: CONTACT_MESSAGE });
+      return;
+    }
     const data = payload();
     if (!data) {
       setStep(0);
       return;
     }
     setErrors({});
-    upsert.mutate(data, { onSuccess: () => { void invalidate(); addToast('Profil disimpan.', 'success'); navigate(MATCH_BASE); } });
+    upsert.mutate(data, {
+      onSuccess: () => {
+        void invalidate();
+        addToast('Profil disimpan.', 'success');
+        navigate(MATCH_BASE);
+      },
+    });
   };
 
   const onAnchorText = (text: string) => {
     textRef.current = text;
     setAnchorText(text);
-    setDraft((d) => (d.anchor && d.anchor.label !== text ? { ...d, anchor: null } : d));
+    setDraft((current) =>
+      current.anchor && current.anchor.label !== text ? { ...current, anchor: null } : current,
+    );
   };
-  const pickAnchor = (lat: number, lng: number, label: string) => { setDraft((d) => ({ ...d, anchor: { lat, lng, label } })); setErrors((x) => ({ ...x, anchor: undefined })); setSaved(null); };
+  const pickAnchor = (lat: number, lng: number, label: string) => {
+    setDraft((current) => ({ ...current, anchor: { lat, lng, label } }));
+    setErrors((current) => ({ ...current, anchor: undefined }));
+    setSaved(null);
+  };
+
+  let anchorNote: React.ReactNode = null;
+  if (errors.anchor) {
+    anchorNote = <span className="mt-error" role="alert">{errors.anchor}</span>;
+  } else if (draft.anchor) {
+    anchorNote = <span className="mt-help">Terpilih: {draft.anchor.label}</span>;
+  }
+
+  const genderOptions = (Object.keys(GENDER_LABEL) as MatchGenderName[]).map((genderOption) => ({
+    value: genderOption,
+    label: GENDER_LABEL[genderOption],
+  }));
+  const radiusOptions = Array.from({ length: MAX_RADIUS_KM }, (_, index) => index + 1);
+  const durationOptions = Array.from({ length: MAX_DURATION_MONTHS }, (_, index) => index + 1);
+  const smokingOptions = LIFESTYLE_VALUES.smoking.map((option) => ({
+    value: option,
+    label: LIFESTYLE_VALUE_LABEL.smoking[option],
+  }));
+  const kosTypeOptions = [ownKos, 'CAMPUR' as MatchKosTypeName].map((type) => ({
+    value: type,
+    label: KOS_TYPE_LABEL[type],
+  }));
 
   return (
     <div className="mt-stack">
-      <Stepper steps={STEPS} current={step} furthest={furthest} onStepClick={(i) => { setStep(i); setServerError(null); }} />
+      <Stepper
+        steps={STEPS}
+        current={step}
+        furthest={furthest}
+        onStepClick={(stepIndex) => {
+          setStep(stepIndex);
+          setServerError(null);
+        }}
+      />
       {existing && (
         <div className="mt-meter" aria-label={`Kelengkapan profil ${existing.completeness}%`}>
           <span className="mt-small mt-muted">Kelengkapan</span>
-          <span className="mt-bar" aria-hidden="true"><span style={{ width: `${existing.completeness}%` }} /></span>
-          <span className="mt-small" style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700 }}>{existing.completeness}%</span>
+          <span className="mt-bar" aria-hidden="true">
+            <span style={{ width: `${existing.completeness}%` }} />
+          </span>
+          <span
+            className="mt-small"
+            style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700 }}
+          >
+            {existing.completeness}%
+          </span>
         </div>
       )}
       {saved && <Notice tone="success">{saved}</Notice>}
       {serverError && <Notice tone="error">{serverError}</Notice>}
 
       {step === 0 ? (
-        <form className="mt-card mt-form" onSubmit={saveCore} noValidate aria-label="Data inti profil">
+        <form
+          className="mt-card mt-form"
+          onSubmit={saveCore}
+          noValidate
+          aria-label="Data inti profil"
+        >
           <div className="mt-form__full">
-            <Input label="Nama tampilan" value={draft.displayName} maxLength={40} autoComplete="nickname" error={errors.displayName}
-              helperText="Yang dilihat calon teman sekamar. Pakai nama panggilan, bukan nama lengkap." onChange={(e) => set('displayName', e.target.value)} />
+            <Input
+              label="Nama tampilan"
+              value={draft.displayName}
+              maxLength={MAX_NAME_LENGTH}
+              autoComplete="nickname"
+              error={errors.displayName}
+              helperText="Yang dilihat calon teman sekamar. Pakai nama panggilan, bukan nama lengkap."
+              onChange={(event) => set('displayName', event.target.value)}
+            />
           </div>
-          <Choices legend="Gender" name="gender" value={draft.gender} error={errors.gender}
-            options={(Object.keys(GENDER_LABEL) as MatchGenderName[]).map((g) => ({ value: g, label: GENDER_LABEL[g] }))}
-            onChange={(v) => set('gender', v as MatchGenderName)} />
-          <Input label="Tahun lahir" inputMode="numeric" maxLength={4} placeholder="2004" value={draft.birthYear} error={errors.birthYear}
-            onChange={(e) => set('birthYear', e.target.value.replace(/\D/g, ''))} />
-          <p className="mt-help mt-form__full">Gender dan usia hanya dipakai di dalam Teman Sekamar untuk mencocokkan kamu. Yang tampil ke orang lain hanya rentang usia, bukan tahun lahir.</p>
+          <Choices
+            legend="Gender"
+            name="gender"
+            value={draft.gender}
+            error={errors.gender}
+            options={genderOptions}
+            onChange={(value) => set('gender', value as MatchGenderName)}
+          />
+          <Input
+            label="Tahun lahir"
+            inputMode="numeric"
+            maxLength={4}
+            placeholder="2004"
+            value={draft.birthYear}
+            error={errors.birthYear}
+            onChange={(event) => set('birthYear', event.target.value.replace(/\D/g, ''))}
+          />
+          <p className="mt-help mt-form__full">
+            Gender dan usia hanya dipakai di dalam Teman Sekamar untuk mencocokkan kamu. Yang tampil ke orang lain hanya rentang usia, bukan tahun lahir.
+          </p>
 
-          <MoneySelect id="pf-bmin" label="Anggaran minimum per bulan" value={draft.budgetMin} onChange={(n) => set('budgetMin', n)} />
-          <MoneySelect id="pf-bmax" label="Anggaran maksimum per bulan" value={draft.budgetMax} onChange={(n) => set('budgetMax', n)} />
+          <MoneySelect
+            id="pf-bmin"
+            label="Anggaran minimum per bulan"
+            value={draft.budgetMin}
+            onChange={(amount) => set('budgetMin', amount)}
+          />
+          <MoneySelect
+            id="pf-bmax"
+            label="Anggaran maksimum per bulan"
+            value={draft.budgetMax}
+            onChange={(amount) => set('budgetMax', amount)}
+          />
           {errors.budget && <p className="mt-error mt-form__full" role="alert">{errors.budget}</p>}
 
           <div className="mt-field mt-form__full">
-            <span className="mt-label" id="pf-anchor-l">Area pencarian (kampus atau lokasi)</span>
+            <span className="mt-label" id="pf-anchor-l">
+              Area pencarian (kampus atau lokasi)
+            </span>
             <CampusSearchField
               value={anchorText}
               label="Area pencarian"
@@ -243,67 +510,166 @@ const FormBody: React.FC = () => {
               onChange={onAnchorText}
               onSubmitText={() => undefined}
               onClear={() => onAnchorText('')}
-              onPickCampus={(b) => pickAnchor(b.lat, b.lng, textRef.current || b.label)}
-              onPickPoint={(p) => pickAnchor(p.lat, p.lng, p.label)}
+              onPickCampus={(campus) =>
+                pickAnchor(campus.lat, campus.lng, textRef.current || campus.label)
+              }
+              onPickPoint={(point) => pickAnchor(point.lat, point.lng, point.label)}
             />
-            {errors.anchor ? <span className="mt-error" role="alert">{errors.anchor}</span> : draft.anchor ? <span className="mt-help">Terpilih: {draft.anchor.label}</span> : null}
+            {anchorNote}
           </div>
           <div className="mt-field">
             <label htmlFor="pf-radius">Radius dari area itu</label>
-            <select id="pf-radius" className="mt-control" value={draft.radiusKm} onChange={(e) => set('radiusKm', Number(e.target.value))}>
-              {Array.from({ length: 15 }, (_, i) => i + 1).map((r) => <option key={r} value={r}>{r} km</option>)}
+            <select
+              id="pf-radius"
+              className="mt-control"
+              value={draft.radiusKm}
+              onChange={(event) => set('radiusKm', Number(event.target.value))}
+            >
+              {radiusOptions.map((radius) => (
+                <option key={radius} value={radius}>{radius} km</option>
+              ))}
             </select>
           </div>
           <div className="mt-field">
             <label htmlFor="pf-date">Tanggal pindah</label>
-            <input id="pf-date" type="date" className="mt-control" min={todayWib()} value={draft.moveInDate} aria-invalid={errors.moveInDate ? true : undefined}
-              onChange={(e) => set('moveInDate', e.target.value)} />
-            {errors.moveInDate && <span className="mt-error" role="alert">{errors.moveInDate}</span>}
+            <input
+              id="pf-date"
+              type="date"
+              className="mt-control"
+              min={todayWib()}
+              value={draft.moveInDate}
+              aria-invalid={errors.moveInDate ? true : undefined}
+              onChange={(event) => set('moveInDate', event.target.value)}
+            />
+            {errors.moveInDate && (
+              <span className="mt-error" role="alert">{errors.moveInDate}</span>
+            )}
           </div>
           <div className="mt-form__full">
-            <Choices legend="Merokok" name="smoking" required value={draft.smoking} error={errors.smoking}
+            <Choices
+              legend="Merokok"
+              name="smoking"
+              required
+              value={draft.smoking}
+              error={errors.smoking}
               help="Dipakai sebagai penyaring: perokok tidak dipasangkan dengan yang menolak teman perokok."
-              options={LIFESTYLE_VALUES.smoking.map((v) => ({ value: v, label: LIFESTYLE_VALUE_LABEL.smoking[v] }))}
-              onChange={(v) => set('smoking', v as SmokingValue)} />
+              options={smokingOptions}
+              onChange={(value) => set('smoking', value as SmokingValue)}
+            />
           </div>
           <div className="mt-form__full mt-row">
-            <Button type="submit" variant="primary" size="md" isLoading={upsert.isPending}>{existing ? 'Simpan data inti' : 'Simpan dan aktifkan profil'}</Button>
+            <Button type="submit" variant="primary" size="md" isLoading={upsert.isPending}>
+              {existing ? 'Simpan data inti' : 'Simpan dan aktifkan profil'}
+            </Button>
           </div>
         </form>
       ) : (
-        <form className="mt-card mt-form" onSubmit={saveOptional} noValidate aria-label="Preferensi opsional">
+        <form
+          className="mt-card mt-form"
+          onSubmit={saveOptional}
+          noValidate
+          aria-label="Preferensi opsional"
+        >
           <h2 className="mt-section-title mt-form__full">Lengkapi preferensi (opsional)</h2>
-          <p className="mt-help mt-form__full">Semua boleh dibiarkan &quot;Bebas&quot;, tetapi makin lengkap makin akurat skor kecocokannya.</p>
+          <p className="mt-help mt-form__full">
+            Semua boleh dibiarkan &quot;Bebas&quot;, tetapi makin lengkap makin akurat skor kecocokannya.
+          </p>
           <div className="mt-field">
             <label htmlFor="pf-dur">Durasi sewa</label>
-            <select id="pf-dur" className="mt-control" value={draft.durationMonths} onChange={(e) => set('durationMonths', Number(e.target.value))}>
-              {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => <option key={m} value={m}>{m} bulan</option>)}
+            <select
+              id="pf-dur"
+              className="mt-control"
+              value={draft.durationMonths}
+              onChange={(event) => set('durationMonths', Number(event.target.value))}
+            >
+              {durationOptions.map((months) => (
+                <option key={months} value={months}>{months} bulan</option>
+              ))}
             </select>
           </div>
-          <Choices legend="Tipe kos" name="kosType" value={kosType}
-            options={[ownKos, 'CAMPUR' as MatchKosTypeName].map((k) => ({ value: k, label: KOS_TYPE_LABEL[k] }))}
+          <Choices
+            legend="Tipe kos"
+            name="kosType"
+            value={kosType}
+            options={kosTypeOptions}
             help="Hanya tipe kos sesuai gendermu atau campur."
-            onChange={(v) => set('kosType', v as MatchKosTypeName)} />
-          <Choices legend="Satu kamar untuk" name="roomShare" value={draft.roomShare}
+            onChange={(value) => set('kosType', value as MatchKosTypeName)}
+          />
+          <Choices
+            legend="Satu kamar untuk"
+            name="roomShare"
+            value={draft.roomShare}
             options={[{ value: 2, label: '2 orang' }, { value: 3, label: '3 orang' }]}
-            onChange={(v) => set('roomShare', v === '3' ? 3 : 2)} />
-          {OPTIONAL_KEYS.map((k) => (
-            <Choices key={k} legend={LIFESTYLE_LABEL[k]} name={`ls-${k}`} value={draft.lifestyle[k]}
-              options={LIFESTYLE_VALUES[k].map((v) => ({ value: v, label: (LIFESTYLE_VALUE_LABEL[k] as Record<string, string>)[v] ?? v }))}
-              onChange={(v) => { setDraft((d) => ({ ...d, lifestyle: { ...d.lifestyle, [k]: v } })); setSaved(null); }} />
-          ))}
+            onChange={(value) => set('roomShare', value === '3' ? 3 : 2)}
+          />
+          {OPTIONAL_KEYS.map((key) => {
+            const labelMap = LIFESTYLE_VALUE_LABEL[key] as Record<string, string>;
+            const lifestyleOptions = LIFESTYLE_VALUES[key].map((option) => ({
+              value: option,
+              label: labelMap[option] ?? option,
+            }));
+            return (
+              <Choices
+                key={key}
+                legend={LIFESTYLE_LABEL[key]}
+                name={`ls-${key}`}
+                value={draft.lifestyle[key]}
+                options={lifestyleOptions}
+                onChange={(value) => {
+                  setDraft((current) => ({
+                    ...current,
+                    lifestyle: { ...current.lifestyle, [key]: value },
+                  }));
+                  setSaved(null);
+                }}
+              />
+            );
+          })}
           <div className="mt-field mt-form__full">
             <label htmlFor="pf-intro">Perkenalan singkat</label>
-            <textarea id="pf-intro" className="mt-textarea" maxLength={300} value={draft.intro} aria-invalid={errors.intro ? true : undefined}
+            <textarea
+              id="pf-intro"
+              className="mt-textarea"
+              maxLength={INTRO_MAX_LENGTH}
+              value={draft.intro}
+              aria-invalid={errors.intro ? true : undefined}
               placeholder="Jurusan, kebiasaan, atau hal yang kamu cari dari teman sekamar."
-              onChange={(e) => { set('intro', e.target.value); if (errors.intro) setErrors({}); }} />
-            <span className="mt-counter">{draft.intro.length}/300</span>
-            {errors.intro ? <span className="mt-error" role="alert">{errors.intro}</span> : <span className="mt-help">Jangan tulis nomor, email, atau tautan.</span>}
+              onChange={(event) => {
+                set('intro', event.target.value);
+                if (errors.intro) {
+                  setErrors({});
+                }
+              }}
+            />
+            <span className="mt-counter">{draft.intro.length}/{INTRO_MAX_LENGTH}</span>
+            {errors.intro ? (
+              <span className="mt-error" role="alert">{errors.intro}</span>
+            ) : (
+              <span className="mt-help">Jangan tulis nomor, email, atau tautan.</span>
+            )}
           </div>
           <div className="mt-form__full mt-row">
-            <Button type="submit" variant="primary" size="md" isLoading={upsert.isPending}>Simpan preferensi</Button>
-            <Button type="button" variant="ghost" size="md" disabled={upsert.isPending} onClick={() => navigate(MATCH_BASE)}>Lewati</Button>
-            <Button type="button" variant="ghost" size="md" disabled={upsert.isPending} onClick={() => setStep(0)}>Kembali</Button>
+            <Button type="submit" variant="primary" size="md" isLoading={upsert.isPending}>
+              Simpan preferensi
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="md"
+              disabled={upsert.isPending}
+              onClick={() => navigate(MATCH_BASE)}
+            >
+              Lewati
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="md"
+              disabled={upsert.isPending}
+              onClick={() => setStep(0)}
+            >
+              Kembali
+            </Button>
           </div>
         </form>
       )}

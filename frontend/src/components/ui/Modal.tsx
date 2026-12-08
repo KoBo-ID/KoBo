@@ -1,5 +1,6 @@
-import React, { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
+import React, { useEffect, useId, useRef } from 'react';
+
 import { useScrollLock } from '../../hooks/useScrollLock';
 
 export interface ModalProps {
@@ -13,11 +14,35 @@ export interface ModalProps {
   role?: 'dialog' | 'alertdialog';
 }
 
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(', ');
+const INITIAL_FOCUS_SELECTOR = '[autofocus], input:not([disabled]), textarea:not([disabled])';
+const MAX_WIDTH_MAP: Record<NonNullable<ModalProps['maxWidth']>, string> = {
+  sm: '420px',
+  md: '540px',
+  lg: '720px',
+  xl: '920px',
+};
+
 const openModals: HTMLElement[] = [];
 
+function hasNestedOpenModal(modal: HTMLElement): boolean {
+  return openModals.some((other) => other !== modal && modal.contains(other));
+}
+
 function isTopModal(dialog: HTMLElement | null): boolean {
-  if (!dialog) return false;
-  const leaves = openModals.filter((m) => !openModals.some((other) => other !== m && m.contains(other)));
+  if (!dialog) {
+    return false;
+  }
+
+  const leaves = openModals.filter((modal) => !hasNestedOpenModal(modal));
+
   return leaves[leaves.length - 1] === dialog;
 }
 
@@ -37,69 +62,98 @@ export const Modal: React.FC<ModalProps> = ({
   const titleId = useId();
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      return;
+    }
+
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const dialog = dialogRef.current;
-    if (dialog) openModals.push(dialog);
-    const focusables = () =>
-      Array.from(dialog?.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])') ?? []);
-    (dialog?.querySelector<HTMLElement>('[autofocus], input:not([disabled]), textarea:not([disabled])') ?? focusables()[0] ?? dialog)?.focus();
-    const trap = (e: KeyboardEvent) => {
-      if (e.key !== 'Tab' || !isTopModal(dialog)) return;
-      const items = focusables();
-      if (items.length === 0) return e.preventDefault();
+
+    if (dialog) {
+      openModals.push(dialog);
+    }
+
+    const getFocusableElements = () =>
+      Array.from(dialog?.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR) ?? []);
+    const initialFocusTarget =
+      dialog?.querySelector<HTMLElement>(INITIAL_FOCUS_SELECTOR) ??
+      getFocusableElements()[0] ??
+      dialog;
+    initialFocusTarget?.focus();
+
+    const handleFocusTrap = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab' || !isTopModal(dialog)) {
+        return;
+      }
+
+      const items = getFocusableElements();
+
+      if (items.length === 0) {
+        return event.preventDefault();
+      }
+
       const first = items[0];
       const last = items[items.length - 1];
       const active = document.activeElement;
-      if (e.shiftKey && (active === first || active === dialog || !dialog?.contains(active))) {
-        e.preventDefault();
+      const isWrappingBackward =
+        event.shiftKey && (active === first || active === dialog || !dialog?.contains(active));
+      const isWrappingForward = !event.shiftKey && (active === last || !dialog?.contains(active));
+
+      if (isWrappingBackward) {
+        event.preventDefault();
         last.focus();
-      } else if (!e.shiftKey && (active === last || !dialog?.contains(active))) {
-        e.preventDefault();
+      } else if (isWrappingForward) {
+        event.preventDefault();
         first.focus();
       }
     };
-    document.addEventListener('keydown', trap);
+
+    document.addEventListener('keydown', handleFocusTrap);
+
     return () => {
-      document.removeEventListener('keydown', trap);
+      document.removeEventListener('keydown', handleFocusTrap);
+
       if (dialog) {
-        const idx = openModals.lastIndexOf(dialog);
-        if (idx !== -1) openModals.splice(idx, 1);
+        const modalIndex = openModals.lastIndexOf(dialog);
+
+        if (modalIndex !== -1) {
+          openModals.splice(modalIndex, 1);
+        }
       }
-      if (opener?.isConnected) opener.focus();
+
+      if (opener?.isConnected) {
+        opener.focus();
+      }
     };
   }, [isOpen]);
 
   useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isTopModal(dialogRef.current)) {
-        e.stopImmediatePropagation();
-        e.stopPropagation();
+    if (!isOpen) {
+      return;
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && isTopModal(dialogRef.current)) {
+        event.stopImmediatePropagation();
+        event.stopPropagation();
         onClose();
       }
     };
+
     window.addEventListener('keydown', handleKeyDown);
+
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
-
-  const maxWidthMap: Record<string, string> = {
-    sm: '420px',
-    md: '540px',
-    lg: '720px',
-    xl: '920px',
-  };
+  if (!isOpen) {
+    return null;
+  }
 
   return (
-    <div
-      onClick={onClose}
-      className="kobo-modal-backdrop animate-fade-in"
-    >
+    <div onClick={onClose} className="kobo-modal-backdrop animate-fade-in">
       <div
-        style={{ maxWidth: maxWidthMap[maxWidth], zIndex: 'var(--z-modal)' }}
-        onClick={(e) => e.stopPropagation()}
+        style={{ maxWidth: MAX_WIDTH_MAP[maxWidth], zIndex: 'var(--z-modal)' }}
+        onClick={(event) => event.stopPropagation()}
         className="kobo-modal animate-slide-up"
         role={role}
         aria-modal="true"
@@ -111,12 +165,21 @@ export const Modal: React.FC<ModalProps> = ({
           <div className="kobo-modal__header">
             <div>
               {title && (
-                <h3 id={titleId} style={{ fontSize: 'var(--step-1)', fontWeight: 700, color: 'var(--text-main)' }}>
+                <h3
+                  id={titleId}
+                  style={{ fontSize: 'var(--step-1)', fontWeight: 700, color: 'var(--text-main)' }}
+                >
                   {title}
                 </h3>
               )}
               {subtitle && (
-                <p style={{ fontSize: 'var(--step--1)', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
+                <p
+                  style={{
+                    fontSize: 'var(--step--1)',
+                    color: 'var(--text-muted)',
+                    marginTop: '0.2rem',
+                  }}
+                >
                   {subtitle}
                 </p>
               )}
@@ -134,9 +197,7 @@ export const Modal: React.FC<ModalProps> = ({
           </div>
         )}
 
-        <div className="kobo-modal__body">
-          {children}
-        </div>
+        <div className="kobo-modal__body">{children}</div>
       </div>
     </div>
   );

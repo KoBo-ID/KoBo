@@ -1,28 +1,51 @@
+import { Building2, Calendar, Home, Search, Star, User, Users } from 'lucide-react';
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Home, Search, Calendar, User, Building2, Users, Star } from 'lucide-react';
-import { useScheduledVisitCount } from '../../lib/visits';
+
 import { useLiveTenancyCount } from '../../lib/booking';
-import { useSession } from '../../lib/session';
 import { useMatchingUnread } from '../../lib/matching';
+import { useSession } from '../../lib/session';
+import { useScheduledVisitCount } from '../../lib/visits';
 
-const OWNER_WORKSPACE = ['/owner/dashboard', '/owner/kos', '/owner/reviews'];
+const OWNER_WORKSPACE_PATHS = ['/owner/dashboard', '/owner/kos', '/owner/reviews'];
+const MAX_BADGE_COUNT = 99;
 
-export const MobileNav: React.FC<{ ownerBadges?: { dashboard: number; reviews: number } }> = ({ ownerBadges }) => {
+interface MobileNavProps {
+  ownerBadges?: {
+    dashboard: number;
+    reviews: number;
+  };
+}
+
+function getNavLinkStyle(isActive: boolean): React.CSSProperties {
+  return {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: '0.2rem',
+    color: isActive ? 'var(--primary)' : 'var(--text-muted)',
+    fontSize: 'var(--step--2)',
+    fontWeight: isActive ? 700 : 500,
+  };
+}
+
+export const MobileNav: React.FC<MobileNavProps> = ({ ownerBadges }) => {
   const location = useLocation();
   const { me } = useSession();
   const rentalsCount = useLiveTenancyCount();
-  const isOwner = OWNER_WORKSPACE.includes(location.pathname);
-
   const visitsCount = useScheduledVisitCount();
+  const isOwnerWorkspace = OWNER_WORKSPACE_PATHS.includes(location.pathname);
   const totalBadges = rentalsCount + visitsCount;
-
-  const showMatching = !me?.isOwner;
-  const matchingUnread = useMatchingUnread(!!me && showMatching && (me.campusVerified || me.user.isDemo));
+  const shouldShowMatching = !me?.isOwner;
+  const isVerifiedSeeker = Boolean(me && (me.campusVerified || me.user.isDemo));
+  const matchingUnread = useMatchingUnread(shouldShowMatching && isVerifiedSeeker);
   const matchCount = (matchingUnread.data?.messages ?? 0) + (matchingUnread.data?.requests ?? 0);
-
-  const kosParam = new URLSearchParams(location.search).get('kos');
-  const ownerSearch = kosParam ? `?kos=${encodeURIComponent(kosParam)}` : '';
+  const kosQueryParam = new URLSearchParams(location.search).get('kos');
+  const ownerSearch = kosQueryParam ? `?kos=${encodeURIComponent(kosQueryParam)}` : '';
+  const isMatchingActive = location.pathname.startsWith('/teman-sekamar');
+  const matchingAriaLabel = matchCount > 0
+    ? `Teman Sekamar (${matchCount} belum dibaca)`
+    : 'Teman Sekamar';
 
   return (
     <nav
@@ -43,36 +66,14 @@ export const MobileNav: React.FC<{ ownerBadges?: { dashboard: number; reviews: n
       }}
       className="mobile-only-dock"
     >
-      {!isOwner ? (
+      {!isOwnerWorkspace ? (
         <>
-          <Link
-            to="/"
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: '0.2rem',
-              color: location.pathname === '/' ? 'var(--primary)' : 'var(--text-muted)',
-              fontSize: 'var(--step--2)',
-              fontWeight: location.pathname === '/' ? 700 : 500,
-            }}
-          >
+          <Link to="/" style={getNavLinkStyle(location.pathname === '/')}>
             <Home size={20} />
             <span>Beranda</span>
           </Link>
 
-          <Link
-            to="/search"
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: '0.2rem',
-              color: location.pathname === '/search' ? 'var(--primary)' : 'var(--text-muted)',
-              fontSize: 'var(--step--2)',
-              fontWeight: location.pathname === '/search' ? 700 : 500,
-            }}
-          >
+          <Link to="/search" style={getNavLinkStyle(location.pathname === '/search')}>
             <Search size={20} />
             <span>Cari</span>
           </Link>
@@ -80,13 +81,7 @@ export const MobileNav: React.FC<{ ownerBadges?: { dashboard: number; reviews: n
           <Link
             to="/my-kos"
             style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: '0.2rem',
-              color: location.pathname === '/my-kos' ? 'var(--primary)' : 'var(--text-muted)',
-              fontSize: 'var(--step--2)',
-              fontWeight: location.pathname === '/my-kos' ? 700 : 500,
+              ...getNavLinkStyle(location.pathname === '/my-kos'),
               position: 'relative',
             }}
           >
@@ -115,18 +110,12 @@ export const MobileNav: React.FC<{ ownerBadges?: { dashboard: number; reviews: n
             )}
           </Link>
 
-          {showMatching && (
+          {shouldShowMatching && (
             <Link
               to="/teman-sekamar"
-              aria-label={matchCount > 0 ? `Teman Sekamar (${matchCount} belum dibaca)` : 'Teman Sekamar'}
+              aria-label={matchingAriaLabel}
               style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: '0.2rem',
-                color: location.pathname.startsWith('/teman-sekamar') ? 'var(--primary)' : 'var(--text-muted)',
-                fontSize: 'var(--step--2)',
-                fontWeight: location.pathname.startsWith('/teman-sekamar') ? 700 : 500,
+                ...getNavLinkStyle(isMatchingActive),
                 position: 'relative',
               }}
             >
@@ -153,24 +142,13 @@ export const MobileNav: React.FC<{ ownerBadges?: { dashboard: number; reviews: n
                     justifyContent: 'center',
                   }}
                 >
-                  {matchCount > 99 ? '99+' : matchCount}
+                  {matchCount > MAX_BADGE_COUNT ? `${MAX_BADGE_COUNT}+` : matchCount}
                 </span>
               )}
             </Link>
           )}
 
-          <Link
-            to="/profile"
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: '0.2rem',
-              color: location.pathname === '/profile' ? 'var(--primary)' : 'var(--text-muted)',
-              fontSize: 'var(--step--2)',
-              fontWeight: location.pathname === '/profile' ? 700 : 500,
-            }}
-          >
+          <Link to="/profile" style={getNavLinkStyle(location.pathname === '/profile')}>
             <User size={20} />
             <span>Profil</span>
           </Link>
@@ -179,34 +157,23 @@ export const MobileNav: React.FC<{ ownerBadges?: { dashboard: number; reviews: n
         <>
           <Link
             to={{ pathname: '/owner/dashboard', search: ownerSearch }}
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: '0.2rem',
-              color: location.pathname === '/owner/dashboard' ? 'var(--primary)' : 'var(--text-muted)',
-              fontSize: 'var(--step--2)',
-              fontWeight: location.pathname === '/owner/dashboard' ? 700 : 500,
-            }}
+            style={getNavLinkStyle(location.pathname === '/owner/dashboard')}
           >
             <span className="os-dock-icon">
               <Building2 size={20} />
-              {!!ownerBadges?.dashboard && <span className="os-dock-count">{ownerBadges.dashboard}<span className="os-sr"> perlu tindakan</span></span>}
+              {!!ownerBadges?.dashboard && (
+                <span className="os-dock-count">
+                  {ownerBadges.dashboard}
+                  <span className="os-sr"> perlu tindakan</span>
+                </span>
+              )}
             </span>
             <span>Okupansi</span>
           </Link>
 
           <Link
             to={{ pathname: '/owner/kos', search: ownerSearch }}
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: '0.2rem',
-              color: location.pathname === '/owner/kos' ? 'var(--primary)' : 'var(--text-muted)',
-              fontSize: 'var(--step--2)',
-              fontWeight: location.pathname === '/owner/kos' ? 700 : 500,
-            }}
+            style={getNavLinkStyle(location.pathname === '/owner/kos')}
           >
             <Home size={20} />
             <span>Properti</span>
@@ -214,25 +181,21 @@ export const MobileNav: React.FC<{ ownerBadges?: { dashboard: number; reviews: n
 
           <Link
             to={{ pathname: '/owner/reviews', search: ownerSearch }}
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: '0.2rem',
-              color: location.pathname === '/owner/reviews' ? 'var(--primary)' : 'var(--text-muted)',
-              fontSize: 'var(--step--2)',
-              fontWeight: location.pathname === '/owner/reviews' ? 700 : 500,
-            }}
+            style={getNavLinkStyle(location.pathname === '/owner/reviews')}
           >
             <span className="os-dock-icon">
               <Star size={20} />
-              {!!ownerBadges?.reviews && <span className="os-dock-count">{ownerBadges.reviews}<span className="os-sr"> belum dibalas</span></span>}
+              {!!ownerBadges?.reviews && (
+                <span className="os-dock-count">
+                  {ownerBadges.reviews}
+                  <span className="os-sr"> belum dibalas</span>
+                </span>
+              )}
             </span>
             <span>Ulasan</span>
           </Link>
         </>
       )}
-
     </nav>
   );
 };

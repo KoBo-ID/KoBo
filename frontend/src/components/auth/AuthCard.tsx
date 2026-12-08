@@ -1,7 +1,21 @@
 import React from 'react';
 
-export const AuthCard: React.FC<{ icon: React.ReactNode; title: string; children: React.ReactNode }> = ({ icon, title, children }) => (
-  <div className="app-container" style={{ paddingTop: '4rem', paddingBottom: '4rem', display: 'flex', justifyContent: 'center' }}>
+interface AuthCardProps {
+  icon: React.ReactNode;
+  title: string;
+  children: React.ReactNode;
+}
+
+export const AuthCard: React.FC<AuthCardProps> = ({ icon, title, children }) => (
+  <div
+    className="app-container"
+    style={{
+      paddingTop: '4rem',
+      paddingBottom: '4rem',
+      display: 'flex',
+      justifyContent: 'center',
+    }}
+  >
     <div
       style={{
         width: '100%',
@@ -19,8 +33,20 @@ export const AuthCard: React.FC<{ icon: React.ReactNode; title: string; children
       }}
     >
       {icon}
-      <h1 style={{ fontSize: 'var(--step-2)', fontWeight: 800, letterSpacing: '-0.02em' }}>{title}</h1>
-      <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '1rem', textAlign: 'left' }}>{children}</div>
+      <h1 style={{ fontSize: 'var(--step-2)', fontWeight: 800, letterSpacing: '-0.02em' }}>
+        {title}
+      </h1>
+      <div
+        style={{
+          width: '100%',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '1rem',
+          textAlign: 'left',
+        }}
+      >
+        {children}
+      </div>
     </div>
   </div>
 );

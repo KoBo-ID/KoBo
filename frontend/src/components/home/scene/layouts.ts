@@ -19,6 +19,17 @@ export const ENTRY: [number, number] = [(DOOR_X0 + DOOR_X1) / 2, BACK_FACE + 0.4
 export const CORRIDOR: [number, number] = [(DOOR_X0 + DOOR_X1) / 2, BACK_FACE - 0.4];
 
 const KEEP_OUT = { x0: DOOR_X0 - 0.2, x1: PART_FACE, z0: BACK_FACE, z1: BACK_FACE + 0.8 };
+const AUTHORED_BOUNDS = { core: 0.375, half: 3.375, back: 0.45, part: 0.3 };
+const RESIDENT_RADIUS = 0.25;
+const NAV_GRID_STEP = 0.25;
+const SEGMENT_SAMPLE_STEP = 0.06;
+const ENTRY_PROXIMITY_THRESHOLD = 0.12;
+const MIN_WANDER_ENTRY_DISTANCE = 0.6;
+const UNVISITED_NODE = -2;
+const BOUNDARY_EPSILON = 1e-6;
+const OVERLAP_TOLERANCE = 0.02;
+const MIN_WANDER_POINTS = 10;
+const REBASE_SNAP_TOLERANCE = 0.01;
 
 export type Kind =
   | 'bed'
@@ -54,97 +65,211 @@ export interface Layout {
   art: number;
 }
 
-const it = (k: Kind, x: number, z: number, r: Item['r'] = 0): Item => ({ k, x, z, r });
+const createItem = (
+  kind: Kind,
+  itemX: number,
+  itemZ: number,
+  rotation: Item['r'] = 0,
+): Item => ({
+  k: kind,
+  x: itemX,
+  z: itemZ,
+  r: rotation,
+});
 
 const AUTHORED: Layout[] = [
   {
-    items: [it('bed', -2.8, 1.45), it('nightstand', -2.0, 0.675), it('wardrobe', -1.2, 0.75), it('desk', -0.25, 2.4, 270), it('plant', -2.0, 3.05)],
+    items: [
+      createItem('bed', -2.8, 1.45),
+      createItem('nightstand', -2.0, 0.675),
+      createItem('wardrobe', -1.2, 0.75),
+      createItem('desk', -0.25, 2.4, 270),
+      createItem('plant', -2.0, 3.05),
+    ],
     rug: [-1.4, 2.3],
     art: -2.8,
   },
   {
-    items: [it('bed', -2.325, 2.7, 90), it('desk', -1.5, 1.0), it('wardrobe', -2.8, 0.75), it('shelf', 0.125, 2.2, 270)],
+    items: [
+      createItem('bed', -2.325, 2.7, 90),
+      createItem('desk', -1.5, 1.0),
+      createItem('wardrobe', -2.8, 0.75),
+      createItem('shelf', 0.125, 2.2, 270),
+    ],
     rug: [-0.9, 1.9],
     art: -1.5,
   },
   {
-    items: [it('bed', -0.7, 2.7, 270), it('nightstand', 0.075, 1.9, 270), it('desk', -2.6, 1.0), it('wardrobe', -1.4, 0.75), it('sofa', -2.925, 2.5, 90)],
+    items: [
+      createItem('bed', -0.7, 2.7, 270),
+      createItem('nightstand', 0.075, 1.9, 270),
+      createItem('desk', -2.6, 1.0),
+      createItem('wardrobe', -1.4, 0.75),
+      createItem('sofa', -2.925, 2.5, 90),
+    ],
     rug: [-1.6, 2.0],
     art: -2.6,
   },
   {
-    items: [it('bed', -2.0, 1.45), it('nightstand', -1.15, 0.675), it('wardrobe', -3.025, 1.0, 90), it('desk', -0.25, 2.65, 270), it('plant', -2.6, 3.0)],
+    items: [
+      createItem('bed', -2.0, 1.45),
+      createItem('nightstand', -1.15, 0.675),
+      createItem('wardrobe', -3.025, 1.0, 90),
+      createItem('desk', -0.25, 2.65, 270),
+      createItem('plant', -2.6, 3.0),
+    ],
     rug: [-1.2, 2.4],
     art: -2.0,
   },
   {
-    items: [it('bed', -2.325, 1.0, 90), it('desk', -1.0, 2.775, 180), it('wardrobe', 0.0, 2.6, 270), it('plant', -3.0, 1.95)],
+    items: [
+      createItem('bed', -2.325, 1.0, 90),
+      createItem('desk', -1.0, 2.775, 180),
+      createItem('wardrobe', 0.0, 2.6, 270),
+      createItem('plant', -3.0, 1.95),
+    ],
     rug: [-1.8, 2.1],
     art: -1.0,
   },
   {
-    items: [it('bed', -2.8, 1.45), it('desk', -1.5, 1.0), it('wardrobe', 0.0, 1.9, 270), it('sofa', -1.2, 2.925, 180), it('plant', -3.0, 3.0)],
+    items: [
+      createItem('bed', -2.8, 1.45),
+      createItem('desk', -1.5, 1.0),
+      createItem('wardrobe', 0.0, 1.9, 270),
+      createItem('sofa', -1.2, 2.925, 180),
+      createItem('plant', -3.0, 3.0),
+    ],
     rug: [-1.4, 2.0],
     art: -2.8,
   },
   {
-    items: [it('bed', -0.7, 2.7, 270), it('desk', -2.775, 1.2, 90), it('wardrobe', -1.6, 0.75), it('plant', -3.1, 3.1)],
+    items: [
+      createItem('bed', -0.7, 2.7, 270),
+      createItem('desk', -2.775, 1.2, 90),
+      createItem('wardrobe', -1.6, 0.75),
+      createItem('plant', -3.1, 3.1),
+    ],
     rug: [-1.6, 1.9],
     art: -1.6,
   },
   {
-    items: [it('bed', -2.325, 2.775, 90), it('nightstand', -3.1, 1.95), it('desk', -0.25, 2.6, 270), it('wardrobe', -2.8, 0.75), it('dresser', -1.6, 0.7)],
+    items: [
+      createItem('bed', -2.325, 2.775, 90),
+      createItem('nightstand', -3.1, 1.95),
+      createItem('desk', -0.25, 2.6, 270),
+      createItem('wardrobe', -2.8, 0.75),
+      createItem('dresser', -1.6, 0.7),
+    ],
     rug: [-1.4, 1.7],
     art: -1.6,
   },
   {
-    items: [it('bed', -2.8, 1.45), it('nightstand', -2.0, 0.675), it('shelf', -1.3, 0.625), it('desk', -1.6, 2.775, 180), it('plant', -3.0, 3.0)],
+    items: [
+      createItem('bed', -2.8, 1.45),
+      createItem('nightstand', -2.0, 0.675),
+      createItem('shelf', -1.3, 0.625),
+      createItem('desk', -1.6, 2.775, 180),
+      createItem('plant', -3.0, 3.0),
+    ],
     rug: [-1.4, 1.9],
     art: -2.8,
   },
   {
-    items: [it('sofa', -0.1, 2.4, 270), it('bed', -2.8, 1.45), it('wardrobe', -1.75, 0.75), it('dresser', -1.5, 3.075, 180), it('plant', -3.0, 3.0)],
+    items: [
+      createItem('sofa', -0.1, 2.4, 270),
+      createItem('bed', -2.8, 1.45),
+      createItem('wardrobe', -1.75, 0.75),
+      createItem('dresser', -1.5, 3.075, 180),
+      createItem('plant', -3.0, 3.0),
+    ],
     rug: [-1.4, 2.1],
     art: -2.8,
   },
   {
-    items: [it('bed', -2.325, 2.1, 90), it('nightstand', -3.1, 3.05), it('desk', -2.7, 1.0), it('wardrobe', -1.4, 0.75), it('sofa', -0.5, 2.925, 180), it('plant', 0.0, 2.0)],
+    items: [
+      createItem('bed', -2.325, 2.1, 90),
+      createItem('nightstand', -3.1, 3.05),
+      createItem('desk', -2.7, 1.0),
+      createItem('wardrobe', -1.4, 0.75),
+      createItem('sofa', -0.5, 2.925, 180),
+      createItem('plant', 0.0, 2.0),
+    ],
     rug: [-0.9, 1.9],
     art: -2.7,
   },
   {
-    items: [it('bed', -2.85, 1.5), it('shelf', 0.125, 2.2, 270), it('desk', -1.2, 2.8, 180), it('plant', -0.1, 3.1)],
+    items: [
+      createItem('bed', -2.85, 1.5),
+      createItem('shelf', 0.125, 2.2, 270),
+      createItem('desk', -1.2, 2.8, 180),
+      createItem('plant', -0.1, 3.1),
+    ],
     rug: [-1.2, 2.0],
     art: -0.9,
   },
 ];
 
-const AUTH = { core: 0.375, half: 3.375, back: 0.45, part: 0.3 };
+interface RemapCoordinateOptions {
+  coordinate: number;
+  sourceMin: number;
+  sourceMax: number;
+  targetMin: number;
+  targetMax: number;
+  halfExtent: number;
+}
 
-function rebase(l: Layout): Layout {
-  const map = (c: number, lo0: number, hi0: number, lo1: number, hi1: number, e: number) => {
-    if (c - e <= lo0 + 0.01) return lo1 + e;
-    if (c + e >= hi0 - 0.01) return hi1 - e;
-    const t = (c - lo0) / (hi0 - lo0);
-    return Math.min(hi1 - e, Math.max(lo1 + e, lo1 + t * (hi1 - lo1)));
-  };
-  const mapX = (x: number, e = 0) => map(x, -AUTH.half, AUTH.part, -HALF, PART_FACE, e);
-  const mapZ = (z: number, e = 0) => map(z, AUTH.back, AUTH.half, BACK_FACE, HALF, e);
+function remapCoordinate(options: RemapCoordinateOptions): number {
+  const { coordinate, sourceMin, sourceMax, targetMin, targetMax, halfExtent } = options;
+
+  if (coordinate - halfExtent <= sourceMin + REBASE_SNAP_TOLERANCE) {
+    return targetMin + halfExtent;
+  }
+  if (coordinate + halfExtent >= sourceMax - REBASE_SNAP_TOLERANCE) {
+    return targetMax - halfExtent;
+  }
+
+  const ratio = (coordinate - sourceMin) / (sourceMax - sourceMin);
+  const projected = targetMin + ratio * (targetMax - targetMin);
+
+  return Math.min(targetMax - halfExtent, Math.max(targetMin + halfExtent, projected));
+}
+
+function rebaseLayout(layout: Layout): Layout {
+  const mapX = (coordX: number, halfExtent = 0) =>
+    remapCoordinate({
+      coordinate: coordX,
+      sourceMin: -AUTHORED_BOUNDS.half,
+      sourceMax: AUTHORED_BOUNDS.part,
+      targetMin: -HALF,
+      targetMax: PART_FACE,
+      halfExtent,
+    });
+  const mapZ = (coordZ: number, halfExtent = 0) =>
+    remapCoordinate({
+      coordinate: coordZ,
+      sourceMin: AUTHORED_BOUNDS.back,
+      sourceMax: AUTHORED_BOUNDS.half,
+      targetMin: BACK_FACE,
+      targetMax: HALF,
+      halfExtent,
+    });
+
   return {
-    items: l.items.map((item) => {
-      const b = footprint(item);
+    items: layout.items.map((item) => {
+      const bounds = footprint(item);
+
       return {
         ...item,
-        x: mapX(item.x, (b.x1 - b.x0) / 2),
-        z: mapZ(item.z, (b.z1 - b.z0) / 2),
+        x: mapX(item.x, (bounds.x1 - bounds.x0) / 2),
+        z: mapZ(item.z, (bounds.z1 - bounds.z0) / 2),
       };
     }),
-    rug: [mapX(l.rug[0]), mapZ(l.rug[1])],
-    art: mapX(l.art),
+    rug: [mapX(layout.rug[0]), mapZ(layout.rug[1])],
+    art: mapX(layout.art),
   };
 }
 
-export const LAYOUTS: Layout[] = AUTHORED.map(rebase);
+export const LAYOUTS: Layout[] = AUTHORED.map(rebaseLayout);
 
 export interface Box2 {
   x0: number;
@@ -154,121 +279,245 @@ export interface Box2 {
 }
 
 export function footprint(item: Item): Box2 {
-  const [w, d] = FOOTPRINT[item.k];
-  const sideways = item.r === 90 || item.r === 270;
-  const ex = (sideways ? d : w) / 2;
-  const ez = (sideways ? w : d) / 2;
-  return { x0: item.x - ex, x1: item.x + ex, z0: item.z - ez, z1: item.z + ez };
+  const [width, depth] = FOOTPRINT[item.k];
+  const isSideways = item.r === 90 || item.r === 270;
+  const extentX = isSideways ? depth : width;
+  const extentZ = isSideways ? width : depth;
+  const halfExtentX = extentX / 2;
+  const halfExtentZ = extentZ / 2;
+
+  return {
+    x0: item.x - halfExtentX,
+    x1: item.x + halfExtentX,
+    z0: item.z - halfExtentZ,
+    z1: item.z + halfExtentZ,
+  };
 }
 
-const RESIDENT_R = 0.25;
-const GRID = 0.25;
+function isBlocked(layout: Layout, posX: number, posZ: number): boolean {
+  const isOutsideWalkableBounds =
+    posX < -HALF + 0.3 ||
+    posX > PART_FACE - 0.22 ||
+    posZ < BACK_FACE + 0.22 ||
+    posZ > HALF - 0.3;
 
-function blocked(layout: Layout, x: number, z: number): boolean {
-  if (x < -HALF + 0.3 || x > PART_FACE - 0.22 || z < BACK_FACE + 0.22 || z > HALF - 0.3) return true;
+  if (isOutsideWalkableBounds) {
+    return true;
+  }
+
   for (const item of layout.items) {
-    const b = footprint(item);
-    if (x > b.x0 - RESIDENT_R && x < b.x1 + RESIDENT_R && z > b.z0 - RESIDENT_R && z < b.z1 + RESIDENT_R) {
+    const bounds = footprint(item);
+    const overlapsItem =
+      posX > bounds.x0 - RESIDENT_RADIUS &&
+      posX < bounds.x1 + RESIDENT_RADIUS &&
+      posZ > bounds.z0 - RESIDENT_RADIUS &&
+      posZ < bounds.z1 + RESIDENT_RADIUS;
+
+    if (overlapsItem) {
       return true;
     }
   }
+
   return false;
 }
 
-export function segmentClear(layout: Layout, a: [number, number], b: [number, number]): boolean {
-  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  const n = Math.max(2, Math.ceil(len / 0.06));
-  for (let i = 0; i <= n; i++) {
-    const t = i / n;
-    if (blocked(layout, a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)) return false;
+export function segmentClear(
+  layout: Layout,
+  start: [number, number],
+  end: [number, number],
+): boolean {
+  const length = Math.hypot(end[0] - start[0], end[1] - start[1]);
+  const steps = Math.max(2, Math.ceil(length / SEGMENT_SAMPLE_STEP));
+
+  for (let i = 0; i <= steps; i++) {
+    const ratio = i / steps;
+    const sampleX = start[0] + (end[0] - start[0]) * ratio;
+    const sampleZ = start[1] + (end[1] - start[1]) * ratio;
+
+    if (isBlocked(layout, sampleX, sampleZ)) {
+      return false;
+    }
   }
+
   return true;
 }
 
 export interface NavMesh {
   pts: [number, number][];
   wander: number[];
-  route: (a: number, b: number) => [number, number][];
+  route: (startIndex: number, endIndex: number) => [number, number][];
+}
+
+function collectWalkablePoints(layout: Layout): [number, number][] {
+  const points: [number, number][] = [ENTRY];
+
+  for (let gridX = -HALF + 0.3; gridX <= PART_FACE - 0.2; gridX += NAV_GRID_STEP) {
+    for (let gridZ = BACK_FACE + 0.25; gridZ <= HALF - 0.3; gridZ += NAV_GRID_STEP) {
+      const point: [number, number] = [
+        Math.round(gridX * 1000) / 1000,
+        Math.round(gridZ * 1000) / 1000,
+      ];
+      const distanceToEntry = Math.hypot(point[0] - ENTRY[0], point[1] - ENTRY[1]);
+
+      if (distanceToEntry < ENTRY_PROXIMITY_THRESHOLD) {
+        continue;
+      }
+
+      if (!isBlocked(layout, point[0], point[1])) {
+        points.push(point);
+      }
+    }
+  }
+
+  return points;
+}
+
+function buildAdjacency(layout: Layout, points: [number, number][]): number[][] {
+  const adjacency: number[][] = points.map(() => []);
+  const maxLinkDistance = NAV_GRID_STEP * 1.5;
+
+  for (let i = 0; i < points.length; i++) {
+    for (let j = i + 1; j < points.length; j++) {
+      const distance = Math.hypot(points[i][0] - points[j][0], points[i][1] - points[j][1]);
+
+      if (distance <= maxLinkDistance && segmentClear(layout, points[i], points[j])) {
+        adjacency[i].push(j);
+        adjacency[j].push(i);
+      }
+    }
+  }
+
+  return adjacency;
+}
+
+function findPreviousNodes(adjacency: number[][], startIndex: number): number[] {
+  const previous = new Array<number>(adjacency.length).fill(UNVISITED_NODE);
+  previous[startIndex] = -1;
+  const queue = [startIndex];
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+
+    if (current === undefined) {
+      break;
+    }
+
+    for (const neighbor of adjacency[current]) {
+      if (previous[neighbor] === UNVISITED_NODE) {
+        previous[neighbor] = current;
+        queue.push(neighbor);
+      }
+    }
+  }
+
+  return previous;
+}
+
+function simplifyRoute(
+  layout: Layout,
+  points: [number, number][],
+  chain: number[],
+): [number, number][] {
+  const waypoints: [number, number][] = [];
+  let anchor = points[chain[0]];
+  let index = 1;
+
+  while (index < chain.length) {
+    let farthest = index;
+
+    while (
+      farthest + 1 < chain.length &&
+      segmentClear(layout, anchor, points[chain[farthest + 1]])
+    ) {
+      farthest += 1;
+    }
+
+    waypoints.push(points[chain[farthest]]);
+    anchor = points[chain[farthest]];
+    index = farthest + 1;
+  }
+
+  return waypoints;
 }
 
 export function buildNav(layout: Layout): NavMesh {
-  const pts: [number, number][] = [ENTRY];
-  for (let x = -HALF + 0.3; x <= PART_FACE - 0.2; x += GRID) {
-    for (let z = BACK_FACE + 0.25; z <= HALF - 0.3; z += GRID) {
-      const p: [number, number] = [Math.round(x * 1000) / 1000, Math.round(z * 1000) / 1000];
-      if (Math.hypot(p[0] - ENTRY[0], p[1] - ENTRY[1]) < 0.12) continue;
-      if (!blocked(layout, p[0], p[1])) pts.push(p);
-    }
-  }
-  const adj: number[][] = pts.map(() => []);
-  for (let i = 0; i < pts.length; i++) {
-    for (let j = i + 1; j < pts.length; j++) {
-      const d = Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]);
-      if (d <= GRID * 1.5 && segmentClear(layout, pts[i], pts[j])) {
-        adj[i].push(j);
-        adj[j].push(i);
-      }
-    }
-  }
-  const bfs = (from: number) => {
-    const prev = new Array<number>(pts.length).fill(-2);
-    prev[from] = -1;
-    const q = [from];
-    while (q.length) {
-      const c = q.shift()!;
-      for (const n of adj[c]) if (prev[n] === -2) {
-        prev[n] = c;
-        q.push(n);
-      }
-    }
-    return prev;
-  };
-  const fromDoor = bfs(0);
-  const wander = pts
-    .map((_, i) => i)
-    .filter((i) => i !== 0 && fromDoor[i] !== -2 && Math.hypot(pts[i][0] - ENTRY[0], pts[i][1] - ENTRY[1]) > 0.6);
+  const pts = collectWalkablePoints(layout);
+  const adjacency = buildAdjacency(layout, pts);
+  const fromDoor = findPreviousNodes(adjacency, 0);
+  const pointIndices = pts.map((_, index) => index);
+  const wander = pointIndices.filter((index) => {
+    const distanceToEntry = Math.hypot(pts[index][0] - ENTRY[0], pts[index][1] - ENTRY[1]);
+    const isReachable = index !== 0 && fromDoor[index] !== UNVISITED_NODE;
 
-  const route = (a: number, b: number): [number, number][] => {
-    const prev = bfs(a);
-    if (prev[b] === -2) return [pts[b]];
-    const chain: number[] = [];
-    for (let c = b; c !== -1; c = prev[c]) chain.push(c);
-    chain.reverse();
-    const out: [number, number][] = [];
-    let anchor = pts[a];
-    let i = 1;
-    while (i < chain.length) {
-      let far = i;
-      while (far + 1 < chain.length && segmentClear(layout, anchor, pts[chain[far + 1]])) far++;
-      out.push(pts[chain[far]]);
-      anchor = pts[chain[far]];
-      i = far + 1;
+    return isReachable && distanceToEntry > MIN_WANDER_ENTRY_DISTANCE;
+  });
+
+  const route = (startIndex: number, endIndex: number): [number, number][] => {
+    const previous = findPreviousNodes(adjacency, startIndex);
+
+    if (previous[endIndex] === UNVISITED_NODE) {
+      return [pts[endIndex]];
     }
-    return out;
+
+    const chain: number[] = [];
+
+    for (let cursor = endIndex; cursor !== -1; cursor = previous[cursor]) {
+      chain.push(cursor);
+    }
+
+    chain.reverse();
+
+    return simplifyRoute(layout, pts, chain);
   };
 
   return { pts, wander, route };
 }
 
 export function validate(layout: Layout, label: string): string[] {
-  const errs: string[] = [];
+  const errors: string[] = [];
   const boxes = layout.items.map(footprint);
-  boxes.forEach((b, i) => {
-    const k = layout.items[i].k;
-    if (b.x0 < -HALF - 1e-6 || b.x1 > PART_FACE + 1e-6 || b.z0 < BACK_FACE - 1e-6 || b.z1 > HALF + 1e-6) {
-      errs.push(`${label}: ${k} outside room`);
+
+  boxes.forEach((box, index) => {
+    const kind = layout.items[index].k;
+    const isOutsideRoom =
+      box.x0 < -HALF - BOUNDARY_EPSILON ||
+      box.x1 > PART_FACE + BOUNDARY_EPSILON ||
+      box.z0 < BACK_FACE - BOUNDARY_EPSILON ||
+      box.z1 > HALF + BOUNDARY_EPSILON;
+
+    if (isOutsideRoom) {
+      errors.push(`${label}: ${kind} outside room`);
     }
-    if (b.x0 < KEEP_OUT.x1 && b.x1 > KEEP_OUT.x0 && b.z0 < KEEP_OUT.z1 && b.z1 > KEEP_OUT.z0) {
-      errs.push(`${label}: ${k} blocks the door`);
+
+    const blocksDoor =
+      box.x0 < KEEP_OUT.x1 &&
+      box.x1 > KEEP_OUT.x0 &&
+      box.z0 < KEEP_OUT.z1 &&
+      box.z1 > KEEP_OUT.z0;
+
+    if (blocksDoor) {
+      errors.push(`${label}: ${kind} blocks the door`);
     }
-    for (let j = i + 1; j < boxes.length; j++) {
-      const o = boxes[j];
-      if (b.x0 < o.x1 - 0.02 && b.x1 > o.x0 + 0.02 && b.z0 < o.z1 - 0.02 && b.z1 > o.z0 + 0.02) {
-        errs.push(`${label}: ${k} overlaps ${layout.items[j].k}`);
+
+    for (let j = index + 1; j < boxes.length; j++) {
+      const other = boxes[j];
+      const overlapsOther =
+        box.x0 < other.x1 - OVERLAP_TOLERANCE &&
+        box.x1 > other.x0 + OVERLAP_TOLERANCE &&
+        box.z0 < other.z1 - OVERLAP_TOLERANCE &&
+        box.z1 > other.z0 + OVERLAP_TOLERANCE;
+
+      if (overlapsOther) {
+        errors.push(`${label}: ${kind} overlaps ${layout.items[j].k}`);
       }
     }
   });
-  const n = buildNav(layout).wander.length;
-  if (n < 10) errs.push(`${label}: only ${n} wander points`);
-  return errs;
+
+  const wanderCount = buildNav(layout).wander.length;
+
+  if (wanderCount < MIN_WANDER_POINTS) {
+    errors.push(`${label}: only ${wanderCount} wander points`);
+  }
+
+  return errors;
 }

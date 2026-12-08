@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
-import { useDocumentTitle } from '../hooks/useDocumentTitle';
-import { Kos } from '../types';
+
 import { VisitModal } from '../components/booking/VisitModal';
-import { Hero } from '../components/home/Hero';
 import { FeaturedKos } from '../components/home/FeaturedKos';
-import { WhyRows } from '../components/home/WhyRows';
+import { Hero } from '../components/home/Hero';
 import { OwnerCta } from '../components/home/OwnerCta';
 import { StudentFaq } from '../components/home/StudentFaq';
+import { WhyRows } from '../components/home/WhyRows';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { Kos } from '../types';
 
 export const Home: React.FC = () => {
   useDocumentTitle('KoBo');
@@ -14,13 +15,16 @@ export const Home: React.FC = () => {
 
   return (
     <>
-    <div className="landing-backdrop" style={{ display: 'flex', flexDirection: 'column', gap: 'calc(var(--section-gap) * 1.5)' }}>
-      <Hero />
-      <FeaturedKos onOpenSurvey={setSelectedVisitKos} />
-      <WhyRows />
-      <StudentFaq />
-      <OwnerCta />
-    </div>
+      <div
+        className="landing-backdrop"
+        style={{ display: 'flex', flexDirection: 'column', gap: 'calc(var(--section-gap) * 1.5)' }}
+      >
+        <Hero />
+        <FeaturedKos onOpenSurvey={setSelectedVisitKos} />
+        <WhyRows />
+        <StudentFaq />
+        <OwnerCta />
+      </div>
 
       {selectedVisitKos && (
         <VisitModal

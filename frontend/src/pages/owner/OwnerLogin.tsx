@@ -1,14 +1,10 @@
+import { ArrowRight, FileText, LayoutDashboard, MessageCircle } from 'lucide-react';
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  ArrowRight,
-  LayoutDashboard,
-  MessageCircle,
-  FileText,
-} from 'lucide-react';
+
 import { Button } from '../../components/ui/Button';
-import { useAuthActions, useSession } from '../../lib/session';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
+import { useAuthActions, useSession } from '../../lib/session';
 
 export const OwnerLogin: React.FC = () => {
   useDocumentTitle('Masuk pemilik');
@@ -17,11 +13,21 @@ export const OwnerLogin: React.FC = () => {
   const { logout } = useAuthActions();
   const isDemo = !!me?.user.isDemo;
 
-  const ctaLabel = !me ? 'Masuk atau daftar sebagai pemilik' : me.isOwner ? 'Lanjut ke dasbor pemilik' : 'Daftarkan diri sebagai pemilik';
+  const resolveCtaLabel = () => {
+    if (!me) {
+      return 'Masuk atau daftar sebagai pemilik';
+    }
+    return me.isOwner ? 'Lanjut ke dasbor pemilik' : 'Daftarkan diri sebagai pemilik';
+  };
+  const ctaLabel = resolveCtaLabel();
   const onCta = () => {
-    if (!me) navigate('/masuk?peran=pemilik&next=%2Fowner%2Fdashboard');
-    else if (me.isOwner) navigate('/owner/dashboard');
-    else navigate('/masuk?peran=pemilik&langkah=3');
+    if (!me) {
+      navigate('/masuk?peran=pemilik&next=%2Fowner%2Fdashboard');
+    } else if (me.isOwner) {
+      navigate('/owner/dashboard');
+    } else {
+      navigate('/masuk?peran=pemilik&langkah=3');
+    }
   };
 
   const switchToOwner = async () => {
@@ -58,11 +64,11 @@ export const OwnerLogin: React.FC = () => {
               marginBottom: '1.5rem',
             }}
           >
-            {features.map((f, i) => (
-              <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                <span style={{ color: 'var(--primary)', flexShrink: 0 }}>{f.icon}</span>
+            {features.map((feature, index) => (
+              <div key={index} style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                <span style={{ color: 'var(--primary)', flexShrink: 0 }}>{feature.icon}</span>
                 <span style={{ fontSize: 'var(--step--1)', fontWeight: 600, color: 'var(--text-main)' }}>
-                  {f.text}
+                  {feature.text}
                 </span>
               </div>
             ))}

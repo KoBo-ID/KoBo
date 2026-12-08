@@ -1,5 +1,9 @@
 import React from 'react';
+
 import posterUrl from '../../assets/hero-poster.webp';
+
+const POSTER_ALT_TEXT =
+  'Potongan gedung kos tiga lantai: kamar hangat berperabot dengan penghuni dan lampu menyala, pintu ke koridor';
 
 interface BuildingPosterProps {
   className?: string;
@@ -13,7 +17,7 @@ export const BuildingPoster: React.FC<BuildingPosterProps> = ({ className, decor
     width={1428}
     height={952}
     decoding="async"
-    alt={decorative ? '' : 'Potongan gedung kos tiga lantai: kamar hangat berperabot dengan penghuni dan lampu menyala, pintu ke koridor'}
+    alt={decorative ? '' : POSTER_ALT_TEXT}
     aria-hidden={decorative || undefined}
     style={{ objectFit: 'contain' }}
   />

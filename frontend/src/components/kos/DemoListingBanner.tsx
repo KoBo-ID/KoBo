@@ -1,4 +1,5 @@
 import React from 'react';
+
 import { Badge } from '../ui/Badge';
 import { ButtonLink } from '../ui/Button';
 
@@ -8,9 +9,19 @@ interface DemoListingBannerProps {
   campusLabel?: string | null;
 }
 
-export const DemoListingBanner: React.FC<DemoListingBannerProps> = ({ mirror, campusId, campusLabel }) => {
-  const realTo = campusId ? `/search?campus=${encodeURIComponent(campusId)}` : '/search';
-  const realLabel = campusId && campusLabel ? `Cari kos sungguhan di sekitar ${campusLabel}` : 'Cari kos sungguhan';
+export const DemoListingBanner: React.FC<DemoListingBannerProps> = ({
+  mirror,
+  campusId,
+  campusLabel,
+}) => {
+  const hasCampusContext = Boolean(campusId && campusLabel);
+  const realListingsPath = campusId
+    ? `/search?campus=${encodeURIComponent(campusId)}`
+    : '/search';
+  const realListingsLabel = hasCampusContext
+    ? `Cari kos sungguhan di sekitar ${campusLabel}`
+    : 'Cari kos sungguhan';
+
   return (
     <div
       role="note"
@@ -27,15 +38,26 @@ export const DemoListingBanner: React.FC<DemoListingBannerProps> = ({ mirror, ca
       }}
     >
       <Badge variant="subtle">{mirror ? 'Kos sungguhan' : 'Kos contoh (demo)'}</Badge>
-      <p style={{ margin: 0, fontSize: 'var(--step--1)', color: 'var(--text-main)', lineHeight: 1.5 }}>
+      <p
+        style={{
+          margin: 0,
+          fontSize: 'var(--step--1)',
+          color: 'var(--text-main)',
+          lineHeight: 1.5,
+        }}
+      >
         {mirror
           ? 'Akun demo hanya dapat mengajukan sewa, survey, dan daftar tunggu di kos contoh.'
           : 'Kos ini hanya untuk mencoba KoBo dengan akun demo. Pengajuan sewa, survey, dan daftar tunggu tidak tersedia untuk akun Anda.'}
       </p>
       {mirror ? (
-        <ButtonLink to="/search" variant="primary" size="md">Lihat kos contoh</ButtonLink>
+        <ButtonLink to="/search" variant="primary" size="md">
+          Lihat kos contoh
+        </ButtonLink>
       ) : (
-        <ButtonLink to={realTo} variant="primary" size="md">{realLabel}</ButtonLink>
+        <ButtonLink to={realListingsPath} variant="primary" size="md">
+          {realListingsLabel}
+        </ButtonLink>
       )}
     </div>
   );

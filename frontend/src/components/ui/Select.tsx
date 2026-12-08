@@ -1,6 +1,7 @@
-import React, { useId } from 'react';
-import { InfoTip } from './InfoTip';
 import { ChevronDown } from 'lucide-react';
+import React, { useId } from 'react';
+
+import { InfoTip } from './InfoTip';
 
 export interface SelectOption {
   value: string;
@@ -70,9 +71,9 @@ export const Select: React.FC<SelectProps> = ({
           }}
           {...props}
         >
-          {options.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
+          {options.map((selectOption) => (
+            <option key={selectOption.value} value={selectOption.value}>
+              {selectOption.label}
             </option>
           ))}
         </select>

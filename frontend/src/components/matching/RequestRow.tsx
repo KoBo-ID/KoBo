@@ -1,68 +1,131 @@
+import type { PartnerRequestStatusName, PartnerRequestView } from '@kobo/shared/types';
 import React from 'react';
 import { Link } from 'react-router-dom';
-import type { PartnerRequestStatusName, PartnerRequestView } from '@kobo/shared/types';
+
+import { AGE_BAND_LABEL, formatChatTime, MATCH_BASE } from '../../lib/matching';
 import { Button } from '../ui/Button';
 import { ScoreBadge } from './ScoreBreakdown';
-import { AGE_BAND_LABEL, MATCH_BASE, formatChatTime } from '../../lib/matching';
+
 import '../../styles/matching.css';
 import '../../styles/matching-chat.css';
 
-const STATUS_LABEL = (status: PartnerRequestStatusName, direction: 'sent' | 'received'): string => {
+function getStatusLabel(status: PartnerRequestStatusName, direction: 'sent' | 'received'): string {
   switch (status) {
-    case 'PENDING': return 'Menunggu jawaban';
-    case 'ACCEPTED': return 'Diterima';
-    case 'DECLINED': return direction === 'sent' ? 'Tidak dilanjutkan' : 'Kamu tolak';
-    case 'CANCELLED': return 'Dibatalkan';
-    default: return 'Kedaluwarsa';
+    case 'PENDING':
+      return 'Menunggu jawaban';
+    case 'ACCEPTED':
+      return 'Diterima';
+    case 'DECLINED':
+      return direction === 'sent' ? 'Tidak dilanjutkan' : 'Kamu tolak';
+    case 'CANCELLED':
+      return 'Dibatalkan';
+    default:
+      return 'Kedaluwarsa';
   }
-};
+}
 
-export const RequestRow: React.FC<{
+function getStatusTone(status: PartnerRequestStatusName): 'wait' | 'ok' | 'off' {
+  if (status === 'PENDING') {
+    return 'wait';
+  }
+  if (status === 'ACCEPTED') {
+    return 'ok';
+  }
+  return 'off';
+}
+
+interface RequestRowProps {
   request: PartnerRequestView;
   busy: boolean;
   onAccept: (id: string) => void;
   onDecline: (id: string) => void;
   onCancel: (id: string) => void;
-}> = ({ request: r, busy, onAccept, onDecline, onCancel }) => {
-  const pending = r.status === 'PENDING';
-  const name = r.partner.profileId && !r.partner.deleted
-    ? <Link to={`${MATCH_BASE}/p/${r.partner.profileId}`} className="mc-link">{r.partner.displayName}</Link>
-    : <span>{r.partner.displayName}</span>;
+}
+
+export const RequestRow: React.FC<RequestRowProps> = ({
+  request,
+  busy,
+  onAccept,
+  onDecline,
+  onCancel,
+}) => {
+  const isPending = request.status === 'PENDING';
+  const statusTone = getStatusTone(request.status);
+  const partnerName = request.partner.profileId && !request.partner.deleted ? (
+    <Link to={`${MATCH_BASE}/p/${request.partner.profileId}`} className="mc-link">
+      {request.partner.displayName}
+    </Link>
+  ) : (
+    <span>{request.partner.displayName}</span>
+  );
+
   return (
-    <li className="mt-card mc-req" data-status={r.status}>
+    <li className="mt-card mc-req" data-status={request.status}>
       <div className="mt-card__top">
         <div style={{ minWidth: 0 }}>
-          <div className="mt-card__name">{name}</div>
+          <div className="mt-card__name">{partnerName}</div>
           <div className="mt-card__sub">
-            {r.partner.ageBand ? `${AGE_BAND_LABEL(r.partner.ageBand)} · ` : ''}
-            {r.direction === 'received' ? 'Diterima' : 'Dikirim'} {formatChatTime(r.createdAt)}
+            {request.partner.ageBand ? `${AGE_BAND_LABEL(request.partner.ageBand)} · ` : ''}
+            {request.direction === 'received' ? 'Diterima' : 'Dikirim'}{' '}
+            {formatChatTime(request.createdAt)}
           </div>
         </div>
-        {r.match && <ScoreBadge match={r.match} />}
+        {request.match && <ScoreBadge match={request.match} />}
       </div>
-      {r.message && <p className="mc-quote">{r.message}</p>}
+      {request.message && <p className="mc-quote">{request.message}</p>}
       <div className="mt-row">
-        <span className="mc-tag" data-tone={pending ? 'wait' : r.status === 'ACCEPTED' ? 'ok' : 'off'}>{STATUS_LABEL(r.status, r.direction)}</span>
-        {pending && <span className="mt-help">Kedaluwarsa {formatChatTime(r.expiresAt)}</span>}
+        <span className="mc-tag" data-tone={statusTone}>
+          {getStatusLabel(request.status, request.direction)}
+        </span>
+        {isPending && (
+          <span className="mt-help">Kedaluwarsa {formatChatTime(request.expiresAt)}</span>
+        )}
       </div>
-      {pending && r.direction === 'received' && r.blockedByCap && (
+      {isPending && request.direction === 'received' && request.blockedByCap && (
         <p className="mt-help" role="note">
-          Kamu sudah mencapai batas koneksi. Akhiri satu koneksi dulu di <Link to={`${MATCH_BASE}/pesan`} className="mc-link">Pesan</Link>, lalu terima permintaan ini.
+          Kamu sudah mencapai batas koneksi. Akhiri satu koneksi dulu di{' '}
+          <Link to={`${MATCH_BASE}/pesan`} className="mc-link">Pesan</Link>, lalu terima permintaan
+          ini.
         </p>
       )}
-      {pending && (
+      {isPending && (
         <div className="mt-row">
-          {r.direction === 'received' ? (
+          {request.direction === 'received' ? (
             <>
-              <Button size="sm" variant="primary" disabled={busy || r.blockedByCap} onClick={() => onAccept(r.id)}>Terima</Button>
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => onDecline(r.id)}>Tolak</Button>
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={busy || request.blockedByCap}
+                onClick={() => onAccept(request.id)}
+              >
+                Terima
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => onDecline(request.id)}
+              >
+                Tolak
+              </Button>
             </>
           ) : (
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => onCancel(r.id)}>Batalkan</Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => onCancel(request.id)}
+            >
+              Batalkan
+            </Button>
           )}
         </div>
       )}
-      {r.status === 'ACCEPTED' && <div><Link to={`${MATCH_BASE}/pesan`} className="mc-link">Buka Pesan</Link></div>}
+      {request.status === 'ACCEPTED' && (
+        <div>
+          <Link to={`${MATCH_BASE}/pesan`} className="mc-link">Buka Pesan</Link>
+        </div>
+      )}
     </li>
   );
 };

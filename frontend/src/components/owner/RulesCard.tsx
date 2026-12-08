@@ -1,11 +1,12 @@
-import React from 'react';
-import { Pencil } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
+import { Pencil } from 'lucide-react';
+import React from 'react';
+
+import { formatRupiah } from '../../lib/ownerWorkspace';
+import { useTRPC } from '../../lib/trpc';
 import { Button } from '../ui/Button';
 import { Notice } from '../ui/Notice';
 import { Skeleton } from '../ui/Skeleton';
-import { useTRPC } from '../../lib/trpc';
-import { formatRupiah } from '../../lib/ownerWorkspace';
 
 export const RulesCard: React.FC<{ kosId: string; onEdit: () => void }> = ({ kosId, onEdit }) => {
   const trpc = useTRPC();
@@ -26,7 +27,10 @@ export const RulesCard: React.FC<{ kosId: string; onEdit: () => void }> = ({ kos
       {detail.isPending && <Skeleton width="60%" height="1rem" />}
       {detail.isError && <Notice tone="error">Gagal memuat tata tertib.</Notice>}
       {detail.isSuccess && rules.length === 0 && (
-        <p className="os-card__hint">Belum ada tata tertib. Calon penyewa membacanya di halaman kos sebelum mengajukan sewa, jadi isi aturan dan denda di sini.</p>
+        <p className="os-card__hint">
+          Belum ada tata tertib. Calon penyewa membacanya di halaman kos sebelum mengajukan sewa,
+          jadi isi aturan dan denda di sini.
+        </p>
       )}
       {rules.length > 0 && (
         <ul className="rules-card__list">
@@ -34,7 +38,11 @@ export const RulesCard: React.FC<{ kosId: string; onEdit: () => void }> = ({ kos
             <li key={rule.id} className="rules-card__row">
               <span className="rules-card__title">{rule.categoryTitle}</span>
               <span className="rules-card__count">{rule.rules.length} aturan</span>
-              <span className="rules-card__fine">{rule.penaltyAmount != null ? `Denda ${formatRupiah(rule.penaltyAmount)}` : 'Tanpa denda'}</span>
+              <span className="rules-card__fine">
+                {rule.penaltyAmount != null
+                  ? `Denda ${formatRupiah(rule.penaltyAmount)}`
+                  : 'Tanpa denda'}
+              </span>
             </li>
           ))}
         </ul>

@@ -15,17 +15,23 @@ export const useResizeObserver = <T extends HTMLElement>(
 
   useEffect(() => {
     const element = ref.current;
-    if (!element) return;
+    if (!element) {
+      return;
+    }
 
     setDimensions({
       width: element.offsetWidth,
       height: element.offsetHeight,
     });
 
-    if (typeof ResizeObserver === 'undefined') return;
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
 
     const observer = new ResizeObserver((entries) => {
-      if (!entries || !entries[0]) return;
+      if (!entries || !entries[0]) {
+        return;
+      }
       setDimensions({ width: element.offsetWidth, height: element.offsetHeight });
     });
 

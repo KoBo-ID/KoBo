@@ -1,13 +1,14 @@
-import React from 'react';
-import { CheckCircle2 } from 'lucide-react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { diffDays, todayWIB } from '@kobo/shared/domain';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { CheckCircle2 } from 'lucide-react';
+import React from 'react';
+
+import { messageForError } from '../../lib/errors';
+import { useTRPC } from '../../lib/trpc';
+import { formatVisitDate, useOwnerVisits, VISIT_SLOT_LABEL } from '../../lib/visits';
+import { useAppStore } from '../../store/AppContext';
 import { Button } from '../ui/Button';
 import { Notice } from '../ui/Notice';
-import { useAppStore } from '../../store/AppContext';
-import { useTRPC } from '../../lib/trpc';
-import { messageForError } from '../../lib/errors';
-import { formatVisitDate, useOwnerVisits, VISIT_SLOT_LABEL } from '../../lib/visits';
 
 const STATUS_LABEL = { SCHEDULED: 'Terjadwal', COMPLETED: 'Selesai', CANCELLED: 'Dibatalkan' } as const;
 
@@ -27,10 +28,12 @@ export const VisitsPanel: React.FC<{ kosId: string }> = ({ kosId }) => {
 
   const today = todayWIB(new Date());
   const all = visits.data ?? [];
-  const rows = all.filter((v) => v.status === 'SCHEDULED');
-  const history = all.filter((v) => v.status !== 'SCHEDULED');
+  const rows = all.filter((visit) => visit.status === 'SCHEDULED');
+  const history = all.filter((visit) => visit.status !== 'SCHEDULED');
 
-  if (rows.length === 0 && history.length === 0 && !visits.isError && !complete.isError) return null;
+  if (rows.length === 0 && history.length === 0 && !visits.isError && !complete.isError) {
+    return null;
+  }
 
   return (
     <section aria-labelledby="visits-title" className="od-section">
@@ -43,24 +46,24 @@ export const VisitsPanel: React.FC<{ kosId: string }> = ({ kosId }) => {
       {rows.length === 0 && history.length > 0 && <p className="od-row__sub">Tidak ada survey terjadwal.</p>}
       {rows.length > 0 && (
         <ul className="od-list">
-          {rows.map((v) => {
-            const daysPast = diffDays(v.date, today);
+          {rows.map((scheduledVisit) => {
+            const daysPast = diffDays(scheduledVisit.date, today);
             return (
-              <li key={v.id} data-testid="owner-visit" className="od-row">
+              <li key={scheduledVisit.id} data-testid="owner-visit" className="od-row">
                 <div className="od-row__main">
-                  <span className="od-row__title">{v.student.name}</span>
+                  <span className="od-row__title">{scheduledVisit.student.name}</span>
                   <span className="od-row__sub">
-                    {[v.student.campus, v.student.phone].filter(Boolean).join(', ') || 'Calon penghuni'}
+                    {[scheduledVisit.student.campus, scheduledVisit.student.phone].filter(Boolean).join(', ') || 'Calon penghuni'}
                   </span>
-                  {v.notes ? <span className="od-row__note">"{v.notes}"</span> : null}
+                  {scheduledVisit.notes ? <span className="od-row__note">"{scheduledVisit.notes}"</span> : null}
                 </div>
                 <div className="od-row__due">
-                  <span>{formatVisitDate(v.date)}, {VISIT_SLOT_LABEL[v.timeSlot]}</span>
+                  <span>{formatVisitDate(scheduledVisit.date)}, {VISIT_SLOT_LABEL[scheduledVisit.timeSlot]}</span>
                   {daysPast === 0 ? <span className="od-row__soon">Hari ini</span> : null}
                   {daysPast > 0 ? <span className="od-row__late">Terlewat {daysPast} hari</span> : null}
                 </div>
                 <div className="od-row__actions" style={{ alignItems: 'center' }}>
-                  <Button variant="outline" size="sm" icon={<CheckCircle2 size={14} />} disabled={complete.isPending} onClick={() => complete.mutate({ kosId, visitId: v.id })}>
+                  <Button variant="outline" size="sm" icon={<CheckCircle2 size={14} />} disabled={complete.isPending} onClick={() => complete.mutate({ kosId, visitId: scheduledVisit.id })}>
                     Tandai selesai
                   </Button>
                 </div>
@@ -73,17 +76,17 @@ export const VisitsPanel: React.FC<{ kosId: string }> = ({ kosId }) => {
         <details className="od-history" data-testid="owner-visit-history">
           <summary>Riwayat survey ({history.length})</summary>
           <ul className="od-list">
-            {history.map((v) => (
-              <li key={v.id} className="od-row">
+            {history.map((visit) => (
+              <li key={visit.id} className="od-row">
                 <div className="od-row__main">
-                  <span className="od-row__title">{v.student.name}</span>
-                  <span className="od-row__sub">{[v.student.campus, v.student.phone].filter(Boolean).join(', ') || 'Calon penghuni'}</span>
+                  <span className="od-row__title">{visit.student.name}</span>
+                  <span className="od-row__sub">{[visit.student.campus, visit.student.phone].filter(Boolean).join(', ') || 'Calon penghuni'}</span>
                 </div>
                 <div className="od-row__due">
-                  <span>{formatVisitDate(v.date)}, {VISIT_SLOT_LABEL[v.timeSlot]}</span>
+                  <span>{formatVisitDate(visit.date)}, {VISIT_SLOT_LABEL[visit.timeSlot]}</span>
                 </div>
                 <div className="od-row__actions">
-                  <span className="od-row__sub">{STATUS_LABEL[v.status]}</span>
+                  <span className="od-row__sub">{STATUS_LABEL[visit.status]}</span>
                 </div>
               </li>
             ))}

@@ -1,12 +1,20 @@
-import React, { useId, useState } from 'react';
-import { Check, Send } from 'lucide-react';
-import { useMutation } from '@tanstack/react-query';
 import { containsContactInfo } from '@kobo/shared/domain';
 import type { MatchCandidate } from '@kobo/shared/types';
+import { useMutation } from '@tanstack/react-query';
+import { Check, Send } from 'lucide-react';
+import React, { useId, useState } from 'react';
+
+import {
+  CONTACT_MESSAGE,
+  MATCH_BASE,
+  refusalMessage,
+  useInvalidateMatching,
+  useMatchingProfile,
+} from '../../lib/matching';
+import { useTRPC } from '../../lib/trpc';
 import { Button, ButtonLink } from '../ui/Button';
 import { Notice } from '../ui/Notice';
-import { useTRPC } from '../../lib/trpc';
-import { CONTACT_MESSAGE, MATCH_BASE, refusalMessage, useInvalidateMatching, useMatchingProfile } from '../../lib/matching';
+
 import '../../styles/matching.css';
 
 const MAX = 300;
@@ -23,13 +31,21 @@ export const RequestButton: React.FC<{ candidate: MatchCandidate }> = ({ candida
 
   const send = useMutation({
     ...trpc.matching.request.send.mutationOptions(),
-    onSuccess: () => { setDone(true); setOpen(false); setError(null); void invalidate(); },
-    onError: (e) => setError(refusalMessage(e)),
+    onSuccess: () => {
+      setDone(true);
+      setOpen(false);
+      setError(null);
+      void invalidate();
+    },
+    onError: (error) => setError(refusalMessage(error)),
   });
   const cancel = useMutation({
     ...trpc.matching.request.cancel.mutationOptions(),
-    onSuccess: () => { setDone(false); void invalidate(); },
-    onError: (e) => setError(refusalMessage(e)),
+    onSuccess: () => {
+      setDone(false);
+      void invalidate();
+    },
+    onError: (error) => setError(refusalMessage(error)),
   });
 
   const mine = profile.data;
@@ -62,10 +78,16 @@ export const RequestButton: React.FC<{ candidate: MatchCandidate }> = ({ candida
     );
   }
 
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault();
+
     const text = message.trim();
-    if (text && containsContactInfo(text)) { setError(CONTACT_MESSAGE); return; }
+
+    if (text && containsContactInfo(text)) {
+      setError(CONTACT_MESSAGE);
+      return;
+    }
+
     setError(null);
     send.mutate({ profileId: candidate.profileId, ...(text ? { message: text } : {}) });
   };
@@ -92,7 +114,13 @@ export const RequestButton: React.FC<{ candidate: MatchCandidate }> = ({ candida
           placeholder="Halo, aku jurusan ... dan cari kos dekat kampus. Boleh kenalan?"
           aria-invalid={error ? true : undefined}
           aria-describedby={`${fieldId}-count`}
-          onChange={(e) => { setMessage(e.target.value); if (error) setError(null); }}
+          onChange={(event) => {
+            setMessage(event.target.value);
+
+            if (error) {
+              setError(null);
+            }
+          }}
         />
         <span id={`${fieldId}-count`} className="mt-counter">{message.length}/{MAX}</span>
         <span className="mt-help">Jangan tulis nomor, email, atau tautan. Berbagi kontak lebih aman setelah permintaan diterima, lewat obrolan KoBo.</span>

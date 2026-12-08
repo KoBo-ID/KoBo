@@ -1,13 +1,14 @@
-import React, { useRef, useState } from 'react';
-import { Send, Star } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Send, Star } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+
 import type { MyReview } from '../../../../backend/src/trpc/router';
-import { Modal } from '../ui/Modal';
-import { Button } from '../ui/Button';
-import { Notice } from '../ui/Notice';
-import { useAppStore } from '../../store/AppContext';
-import { useTRPC } from '../../lib/trpc';
 import { messageForError } from '../../lib/errors';
+import { useTRPC } from '../../lib/trpc';
+import { useAppStore } from '../../store/AppContext';
+import { Button } from '../ui/Button';
+import { Modal } from '../ui/Modal';
+import { Notice } from '../ui/Notice';
 
 interface ReviewFormModalProps {
   onClose: () => void;
@@ -18,128 +19,226 @@ interface ReviewFormModalProps {
 
 type SubKey = 'cleanliness' | 'wifi' | 'owner' | 'quietness';
 
-const SUBS: { key: SubKey; label: string }[] = [
+interface StarsProps {
+  label: string;
+  groupLabel?: string;
+  value: number | null;
+  onChange: (ratingValue: number) => void;
+  firstRef?: React.Ref<HTMLButtonElement>;
+}
+
+const RATING_OPTIONS = [1, 2, 3, 4, 5] as const;
+const MAX_COMMENT_LENGTH = 1500;
+const EMPTY_SUB_RATINGS: Record<SubKey, number | null> = {
+  cleanliness: null,
+  wifi: null,
+  owner: null,
+  quietness: null,
+};
+
+const SUB_RATING_FIELDS: { key: SubKey; label: string }[] = [
   { key: 'cleanliness', label: 'Kebersihan Kamar & Gedung' },
   { key: 'wifi', label: 'Kecepatan & Stabilitas Wi-Fi' },
   { key: 'owner', label: 'Respon & Keramahan Pemilik' },
   { key: 'quietness', label: 'Ketenangan Jam Belajar' },
 ];
 
-const Stars: React.FC<{
-  label: string;
-  groupLabel?: string;
-  value: number | null;
-  onChange: (n: number) => void;
-  firstRef?: React.Ref<HTMLButtonElement>;
-}> = ({ label, groupLabel, value, onChange, firstRef }) => (
-  <div role="group" aria-label={groupLabel ?? label} style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
-    {[1, 2, 3, 4, 5].map((n) => {
-      const on = value !== null && value >= n;
+const Stars: React.FC<StarsProps> = ({ label, groupLabel, value, onChange, firstRef }) => (
+  <div
+    role="group"
+    aria-label={groupLabel ?? label}
+    style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}
+  >
+    {RATING_OPTIONS.map((score) => {
+      const isFilled = value !== null && value >= score;
+
       return (
         <button
-          key={n}
-          ref={n === 1 ? firstRef : undefined}
+          key={score}
+          ref={score === 1 ? firstRef : undefined}
           type="button"
-          aria-label={`${label}: ${n} bintang`}
-          aria-pressed={value === n}
-          onClick={() => onChange(n)}
+          aria-label={`${label}: ${score} bintang`}
+          aria-pressed={value === score}
+          onClick={() => onChange(score)}
           className="interactive-tap"
           style={{
             backgroundColor: 'var(--bg-surface)',
-            border: `1px solid ${on ? 'var(--accent)' : 'var(--border-subtle)'}`,
+            border: `1px solid ${isFilled ? 'var(--accent)' : 'var(--border-subtle)'}`,
             borderRadius: 'var(--radius-sm)',
             padding: '0.3rem 0.6rem',
             display: 'flex',
             alignItems: 'center',
             gap: '0.2rem',
-            color: on ? 'var(--accent)' : 'var(--text-muted)',
+            color: isFilled ? 'var(--accent)' : 'var(--text-muted)',
             fontWeight: 700,
           }}
         >
-          <Star size={14} fill={on ? 'var(--accent)' : 'none'} />
-          <span>{n}</span>
+          <Star size={14} fill={isFilled ? 'var(--accent)' : 'none'} />
+          <span>{score}</span>
         </button>
       );
     })}
   </div>
 );
 
-export const ReviewFormModal: React.FC<ReviewFormModalProps> = ({ onClose, tenancyId, kosName, existing }) => {
+export const ReviewFormModal: React.FC<ReviewFormModalProps> = ({
+  onClose,
+  tenancyId,
+  kosName,
+  existing,
+}) => {
   const trpc = useTRPC();
-  const qc = useQueryClient();
+  const queryClient = useQueryClient();
   const { addToast } = useAppStore();
-  const create = useMutation(trpc.review.create.mutationOptions());
-  const update = useMutation(trpc.review.update.mutationOptions());
+  const createReviewMutation = useMutation(trpc.review.create.mutationOptions());
+  const updateReviewMutation = useMutation(trpc.review.update.mutationOptions());
   const [rating, setRating] = useState<number | null>(existing?.rating ?? null);
-  const [ratingError, setRatingError] = useState(false);
-  const firstChip = useRef<HTMLButtonElement>(null);
-  const [subs, setSubs] = useState<Record<SubKey, number | null>>(existing?.subRatings ?? { cleanliness: null, wifi: null, owner: null, quietness: null });
+  const [hasRatingError, setHasRatingError] = useState(false);
+  const firstStarButtonRef = useRef<HTMLButtonElement>(null);
+  const [subRatingsState, setSubRatingsState] = useState<Record<SubKey, number | null>>(
+    existing?.subRatings ?? EMPTY_SUB_RATINGS,
+  );
   const [comment, setComment] = useState(existing?.comment ?? '');
-  const [error, setError] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setErrorMessage(null);
+
     if (rating === null) {
-      setRatingError(true);
-      firstChip.current?.focus();
+      setHasRatingError(true);
+      firstStarButtonRef.current?.focus();
       return;
     }
-    const subRatings = Object.fromEntries(Object.entries(subs).filter(([, v]) => v !== null)) as Partial<Record<SubKey, number>>;
+
+    const filledEntries = Object.entries(subRatingsState).filter(([, value]) => value !== null);
+    const filledSubRatings = Object.fromEntries(filledEntries) as Partial<Record<SubKey, number>>;
+
     try {
-      if (existing) await update.mutateAsync({ reviewId: existing.id, rating, subRatings, comment });
-      else await create.mutateAsync({ tenancyId, rating, subRatings, comment });
-      addToast(existing ? 'Ulasan Anda diperbarui.' : 'Ulasan Anda berhasil dikirim! Terima kasih.', 'success');
-      void qc.invalidateQueries({ queryKey: trpc.booking.mine.queryKey() });
-      void qc.invalidateQueries({ queryKey: trpc.kos.pathKey() });
-      void qc.invalidateQueries({ queryKey: trpc.owner.reviews.pathKey() });
+      if (existing) {
+        await updateReviewMutation.mutateAsync({
+          reviewId: existing.id,
+          rating,
+          subRatings: filledSubRatings,
+          comment,
+        });
+      } else {
+        await createReviewMutation.mutateAsync({
+          tenancyId,
+          rating,
+          subRatings: filledSubRatings,
+          comment,
+        });
+      }
+
+      const toastMessage = existing
+        ? 'Ulasan Anda diperbarui.'
+        : 'Ulasan Anda berhasil dikirim! Terima kasih.';
+      addToast(toastMessage, 'success');
+      void queryClient.invalidateQueries({ queryKey: trpc.booking.mine.queryKey() });
+      void queryClient.invalidateQueries({ queryKey: trpc.kos.pathKey() });
+      void queryClient.invalidateQueries({ queryKey: trpc.owner.reviews.pathKey() });
       onClose();
-    } catch (err) {
-      setError(messageForError(err));
+    } catch (error) {
+      setErrorMessage(messageForError(error));
     }
   };
 
   return (
-    <Modal isOpen onClose={onClose} title={existing ? 'Ubah Ulasan Anda' : 'Tulis Ulasan'} subtitle={kosName} maxWidth="md">
-      <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+    <Modal
+      isOpen
+      onClose={onClose}
+      title={existing ? 'Ubah Ulasan Anda' : 'Tulis Ulasan'}
+      subtitle={kosName}
+      maxWidth="md"
+    >
+      <form
+        onSubmit={handleSubmit}
+        style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}
+      >
         <div>
-          <span style={{ fontSize: 'var(--step--1)', fontWeight: 600, display: 'block', marginBottom: '0.35rem' }}>Rating keseluruhan</span>
+          <span
+            style={{
+              fontSize: 'var(--step--1)',
+              fontWeight: 600,
+              display: 'block',
+              marginBottom: '0.35rem',
+            }}
+          >
+            Rating keseluruhan
+          </span>
           <Stars
             label="Rating keseluruhan"
             groupLabel="Rating"
             value={rating}
-            firstRef={firstChip}
-            onChange={(n) => {
-              setRating(n);
-              setRatingError(false);
+            firstRef={firstStarButtonRef}
+            onChange={(selectedRating) => {
+              setRating(selectedRating);
+              setHasRatingError(false);
             }}
           />
-          {ratingError && (
-            <p role="alert" style={{ margin: '0.35rem 0 0', fontSize: 'var(--step--1)', color: 'var(--status-overdue-text)' }}>
+          {hasRatingError && (
+            <p
+              role="alert"
+              style={{
+                margin: '0.35rem 0 0',
+                fontSize: 'var(--step--1)',
+                color: 'var(--status-overdue-text)',
+              }}
+            >
               Pilih rating 1 sampai 5.
             </p>
           )}
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '0.85rem' }}>
-          {SUBS.map(({ key, label }) => (
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+            gap: '0.85rem',
+          }}
+        >
+          {SUB_RATING_FIELDS.map(({ key, label }) => (
             <div key={key}>
-              <span style={{ fontSize: 'var(--step--1)', fontWeight: 600, display: 'block', marginBottom: '0.3rem' }}>{label} (opsional)</span>
-              <Stars label={label} value={subs[key]} onChange={(n) => setSubs((s) => ({ ...s, [key]: n }))} />
+              <span
+                style={{
+                  fontSize: 'var(--step--1)',
+                  fontWeight: 600,
+                  display: 'block',
+                  marginBottom: '0.3rem',
+                }}
+              >
+                {label} (opsional)
+              </span>
+              <Stars
+                label={label}
+                value={subRatingsState[key]}
+                onChange={(selectedScore) =>
+                  setSubRatingsState((previous) => ({ ...previous, [key]: selectedScore }))
+                }
+              />
             </div>
           ))}
         </div>
 
         <div>
-          <label htmlFor="review-comment" style={{ fontSize: 'var(--step--1)', fontWeight: 600, display: 'block', marginBottom: '0.35rem' }}>
+          <label
+            htmlFor="review-comment"
+            style={{
+              fontSize: 'var(--step--1)',
+              fontWeight: 600,
+              display: 'block',
+              marginBottom: '0.35rem',
+            }}
+          >
             Ceritakan pengalaman tinggal Anda
           </label>
           <textarea
             id="review-comment"
             rows={4}
             value={comment}
-            maxLength={1500}
-            onChange={(e) => setComment(e.target.value)}
+            maxLength={MAX_COMMENT_LENGTH}
+            onChange={(event) => setComment(event.target.value)}
             placeholder="Kondisi kamar, Wi-Fi saat tugas malam, interaksi dengan pemilik kos, dsb."
             required
             style={{
@@ -155,16 +254,36 @@ export const ReviewFormModal: React.FC<ReviewFormModalProps> = ({ onClose, tenan
           />
         </div>
 
-        {error && <Notice tone="error">{error}</Notice>}
+        {errorMessage && <Notice tone="error">{errorMessage}</Notice>}
 
-        <p style={{ margin: 0, fontSize: 'var(--step--1)', color: 'var(--text-muted)', textAlign: 'right' }}>
+        <p
+          style={{
+            margin: 0,
+            fontSize: 'var(--step--1)',
+            color: 'var(--text-muted)',
+            textAlign: 'right',
+          }}
+        >
           Ulasan dapat diubah selama 14 hari setelah dikirim.
         </p>
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '-0.5rem' }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'flex-end',
+            gap: '0.75rem',
+            marginTop: '-0.5rem',
+          }}
+        >
           <Button type="button" variant="ghost" size="sm" onClick={onClose}>
             Batal
           </Button>
-          <Button type="submit" variant="primary" size="sm" isLoading={create.isPending || update.isPending} icon={<Send size={14} />}>
+          <Button
+            type="submit"
+            variant="primary"
+            size="sm"
+            isLoading={createReviewMutation.isPending || updateReviewMutation.isPending}
+            icon={<Send size={14} />}
+          >
             {existing ? 'Simpan Perubahan' : 'Kirim Ulasan'}
           </Button>
         </div>

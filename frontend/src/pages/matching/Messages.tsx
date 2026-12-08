@@ -1,13 +1,14 @@
+import { ArrowLeft, MessageCircle } from 'lucide-react';
 import React from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, MessageCircle } from 'lucide-react';
-import { ButtonLink } from '../../components/ui/Button';
-import { ErrorState } from '../../components/ui/QueryState';
-import { Skeleton } from '../../components/ui/Skeleton';
+
 import { ChatThread } from '../../components/matching/ChatThread';
 import { ConversationList } from '../../components/matching/ConversationList';
 import { MatchEmptyState } from '../../components/matching/EmptyState';
 import { MatchingShell } from '../../components/matching/MatchingShell';
+import { ButtonLink } from '../../components/ui/Button';
+import { ErrorState } from '../../components/ui/QueryState';
+import { Skeleton } from '../../components/ui/Skeleton';
 import { messageForError } from '../../lib/errors';
 import { MATCH_BASE, useConnections } from '../../lib/matching';
 import '../../styles/matching.css';
@@ -32,7 +33,9 @@ const MessagesBody: React.FC = () => {
       </div>
     );
   }
-  if (list.isError) return <ErrorState message={messageForError(list.error)} onRetry={() => void list.refetch()} minHeight="12rem" />;
+  if (list.isError) {
+    return <ErrorState message={messageForError(list.error)} onRetry={() => void list.refetch()} minHeight="12rem" />;
+  }
 
   const connections = list.data;
   if (connections.length === 0) {
@@ -47,7 +50,24 @@ const MessagesBody: React.FC = () => {
     );
   }
 
-  const current = connectionId ? connections.find((c) => c.id === connectionId) : undefined;
+  const current = connectionId ? connections.find((item) => item.id === connectionId) : undefined;
+  let threadContent: React.ReactNode;
+  if (current) {
+    threadContent = <ChatThread key={current.id} connection={current} />;
+  } else if (connectionId) {
+    threadContent = (
+      <MatchEmptyState title="Percakapan tidak ditemukan" actions={<ButtonLink to={`${MATCH_BASE}/pesan`} variant="outline">Lihat semua percakapan</ButtonLink>}>
+        Percakapan ini tidak ada atau bukan milikmu.
+      </MatchEmptyState>
+    );
+  } else {
+    threadContent = (
+      <MatchEmptyState icon={<MessageCircle size={36} />} title="Pilih percakapan">
+        Pilih salah satu teman sekamar di daftar untuk membaca dan membalas pesan.
+      </MatchEmptyState>
+    );
+  }
+
   return (
     <div className="mc-layout" data-view={connectionId ? 'thread' : 'list'}>
       <div className="mc-layout__list">
@@ -57,17 +77,7 @@ const MessagesBody: React.FC = () => {
         {connectionId && (
           <Link to={`${MATCH_BASE}/pesan`} className="mc-back mc-link"><ArrowLeft size={16} aria-hidden="true" /> Semua percakapan</Link>
         )}
-        {current ? (
-          <ChatThread key={current.id} connection={current} />
-        ) : connectionId ? (
-          <MatchEmptyState title="Percakapan tidak ditemukan" actions={<ButtonLink to={`${MATCH_BASE}/pesan`} variant="outline">Lihat semua percakapan</ButtonLink>}>
-            Percakapan ini tidak ada atau bukan milikmu.
-          </MatchEmptyState>
-        ) : (
-          <MatchEmptyState icon={<MessageCircle size={36} />} title="Pilih percakapan">
-            Pilih salah satu teman sekamar di daftar untuk membaca dan membalas pesan.
-          </MatchEmptyState>
-        )}
+        {threadContent}
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
+import { ArrowLeft } from 'lucide-react';
 import React from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft } from 'lucide-react';
 
 interface BackButtonProps {
   label?: string;
@@ -12,10 +12,18 @@ export const BackButton: React.FC<BackButtonProps> = ({ label = 'Kembali', style
   const location = useLocation();
   const canGoBack = location.key !== 'default';
 
+  const handleClick = () => {
+    if (canGoBack) {
+      navigate(-1);
+      return;
+    }
+    navigate('/');
+  };
+
   return (
     <button
       type="button"
-      onClick={() => (canGoBack ? navigate(-1) : navigate('/'))}
+      onClick={handleClick}
       className="kobo-back"
       aria-label={label}
       style={style}

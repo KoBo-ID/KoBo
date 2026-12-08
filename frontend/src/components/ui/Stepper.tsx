@@ -1,5 +1,5 @@
-import React from 'react';
 import { Check } from 'lucide-react';
+import React from 'react';
 
 export interface StepperProps {
   steps: {
@@ -13,30 +13,69 @@ export interface StepperProps {
   onStepClick?: (index: number) => void;
 }
 
+function getStepState(isDone: boolean, isCurrent: boolean): 'done' | 'current' | 'todo' {
+  if (isDone) {
+    return 'done';
+  }
+
+  if (isCurrent) {
+    return 'current';
+  }
+
+  return 'todo';
+}
+
+function getStepSrText(
+  caption: string | undefined,
+  isDone: boolean,
+  isCurrent: boolean,
+): string {
+  if (caption) {
+    return `: ${caption}`;
+  }
+
+  if (isDone) {
+    return ' selesai';
+  }
+
+  if (isCurrent) {
+    return '';
+  }
+
+  return ' belum';
+}
+
 export const Stepper: React.FC<StepperProps> = ({ steps, current, furthest, onStepClick }) => {
   const shown = Math.min(Math.max(current, 0), steps.length - 1);
+
   return (
     <nav className="stepper" aria-label="Langkah pendaftaran">
       <ol className="stepper__list">
-        {steps.map((s, i) => {
-          const done = s.status ? s.status === 'done' : i < current;
-          const here = s.status ? s.status === 'current' : i === current;
-          const reachable = !!onStepClick && i <= furthest && !here;
-          const state = done ? 'done' : here ? 'current' : 'todo';
+        {steps.map((step, index) => {
+          const isDone = step.status ? step.status === 'done' : index < current;
+          const isCurrent = step.status ? step.status === 'current' : index === current;
+          const isReachable = !!onStepClick && index <= furthest && !isCurrent;
+          const state = getStepState(isDone, isCurrent);
           const orb = (
             <>
               <span className="stepper__orb" aria-hidden="true">
-                {done ? <Check size={14} strokeWidth={3} /> : i + 1}
+                {isDone ? <Check size={14} strokeWidth={3} /> : index + 1}
               </span>
-              <span className="stepper__label">{s.label}</span>
-              {s.caption && <span className="stepper__caption">{s.caption}</span>}
-              <span className="sr-only">{s.caption ? `: ${s.caption}` : done ? ' selesai' : here ? '' : ' belum'}</span>
+              <span className="stepper__label">{step.label}</span>
+              {step.caption && <span className="stepper__caption">{step.caption}</span>}
+              <span className="sr-only">{getStepSrText(step.caption, isDone, isCurrent)}</span>
             </>
           );
+
           return (
-            <li key={s.id} className="stepper__item" data-state={state} aria-current={here ? 'step' : undefined}>
-              {reachable ? (
-                <button type="button" className="stepper__btn" onClick={() => onStepClick(i)}>
+            <li
+              key={step.id}
+              className="stepper__item"
+              data-state={state}
+              aria-current={isCurrent ? 'step' : undefined}
+            >
+              {isReachable ? (
+                <button type="button" className="stepper__btn" onClick={() => onStepClick(index)}>
                   {orb}
                 </button>
               ) : (
@@ -47,7 +86,8 @@ export const Stepper: React.FC<StepperProps> = ({ steps, current, furthest, onSt
         })}
       </ol>
       <p className="stepper__live" aria-live="polite">
-        Langkah {shown + 1} dari {steps.length}: {steps[shown]?.label}{steps[shown]?.caption ? ` (${steps[shown]?.caption})` : ''}
+        Langkah {shown + 1} dari {steps.length}: {steps[shown]?.label}
+        {steps[shown]?.caption ? ` (${steps[shown]?.caption})` : ''}
       </p>
     </nav>
   );

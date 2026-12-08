@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
 import { ImageOff } from 'lucide-react';
+import React, { useState } from 'react';
 
 type SafeImageProps = React.ImgHTMLAttributes<HTMLImageElement> & {
   placeholderStyle?: React.CSSProperties;
@@ -7,11 +7,22 @@ type SafeImageProps = React.ImgHTMLAttributes<HTMLImageElement> & {
 };
 
 export const widthSrcSet = (src: string | undefined, widths: number[]): { srcSet?: string } => {
-  if (!src || !/[?&]w=\d+/.test(src)) return {};
-  return { srcSet: widths.map((w) => `${src.replace(/([?&])w=\d+/, `$1w=${w}`)} ${w}w`).join(', ') };
+  if (!src || !/[?&]w=\d+/.test(src)) {
+    return {};
+  }
+  const entries = widths.map(
+    (width) => `${src.replace(/([?&])w=\d+/, `$1w=${width}`)} ${width}w`,
+  );
+
+  return { srcSet: entries.join(', ') };
 };
 
-export const SafeImage: React.FC<SafeImageProps> = ({ placeholderStyle, iconSize = 24, onError, ...img }) => {
+export const SafeImage: React.FC<SafeImageProps> = ({
+  placeholderStyle,
+  iconSize = 24,
+  onError,
+  ...img
+}) => {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const src = typeof img.src === 'string' ? img.src : '';
 
@@ -45,9 +56,9 @@ export const SafeImage: React.FC<SafeImageProps> = ({ placeholderStyle, iconSize
     <img
       decoding="async"
       {...img}
-      onError={(e) => {
+      onError={(event) => {
         setFailedSrc(src);
-        onError?.(e);
+        onError?.(event);
       }}
     />
   );

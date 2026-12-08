@@ -1,20 +1,21 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Home,
-  User,
-  LogOut,
+  Building2,
   Calendar,
   CheckCircle2,
-  Building2,
+  Home,
   LogIn,
+  LogOut,
+  User,
   Users,
 } from 'lucide-react';
-import { useAppStore } from '../../store/AppContext';
-import { useScheduledVisitCount } from '../../lib/visits';
-import { useAuthActions, useGoogleSignInReturn, useSession } from '../../lib/session';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+
 import { useLiveTenancyCount } from '../../lib/booking';
 import { MATCH_BASE, useMatchingUnread } from '../../lib/matching';
+import { useAuthActions, useGoogleSignInReturn, useSession } from '../../lib/session';
+import { useScheduledVisitCount } from '../../lib/visits';
+import { useAppStore } from '../../store/AppContext';
 
 interface NavbarProps {
   onOpenAuth?: () => void;
@@ -32,14 +33,20 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
   const profileRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!profileDropdownOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+    if (!profileDropdownOpen) {
+      return;
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') {
+        return;
+      }
       setProfileDropdownOpen(false);
       profileRef.current?.querySelector<HTMLButtonElement>('button[aria-haspopup]')?.focus();
     };
-    const onPointer = (e: PointerEvent) => {
-      if (profileRef.current && !profileRef.current.contains(e.target as Node)) setProfileDropdownOpen(false);
+    const onPointer = (event: PointerEvent) => {
+      if (profileRef.current && !profileRef.current.contains(event.target as Node)) {
+        setProfileDropdownOpen(false);
+      }
     };
     document.addEventListener('keydown', onKey);
     document.addEventListener('pointerdown', onPointer);
@@ -57,14 +64,19 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
       return;
     }
     const hero = document.getElementById('kobo-hero');
-    if (!hero) return;
-    const headerPx =
-      parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-height')) || 72;
-    const io = new IntersectionObserver(([entry]) => setOverHero(entry.isIntersecting), {
+    if (!hero) {
+      return;
+    }
+    const headerHeight = getComputedStyle(document.documentElement).getPropertyValue(
+      '--header-height',
+    );
+    const headerPx = parseFloat(headerHeight) || 72;
+    const observer = new IntersectionObserver(([entry]) => setOverHero(entry.isIntersecting), {
       rootMargin: `-${headerPx}px 0px 0px 0px`,
     });
-    io.observe(hero);
-    return () => io.disconnect();
+
+    observer.observe(hero);
+    return () => observer.disconnect();
   }, [isHome]);
   const solid = !overHero;
 
@@ -88,8 +100,10 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
   const activeVisitsCount = useScheduledVisitCount();
 
   const showMatching = !me?.isOwner;
-  const unread = useMatchingUnread(!!me && showMatching && (me.campusVerified || me.user.isDemo));
-  const matchingCount = showMatching && unread.data ? unread.data.messages + unread.data.requests : 0;
+  const isMatchingEligible = !!me && showMatching && (me.campusVerified || me.user.isDemo);
+  const unread = useMatchingUnread(isMatchingEligible);
+  const matchingCount =
+    showMatching && unread.data ? unread.data.messages + unread.data.requests : 0;
   const matchActive = location.pathname.startsWith(MATCH_BASE);
 
   return (
@@ -153,11 +167,18 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
           </span>
         </Link>
 
-        <nav className="kobo-header__nav" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexShrink: 0 }}>
+        <nav
+          className="kobo-header__nav"
+          style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexShrink: 0 }}
+        >
           {showMatching && (
             <Link
               to={MATCH_BASE}
-              aria-label={matchingCount > 0 ? `Teman Sekamar (${matchingCount} belum dibaca)` : 'Teman Sekamar'}
+              aria-label={
+                matchingCount > 0
+                  ? `Teman Sekamar (${matchingCount} belum dibaca)`
+                  : 'Teman Sekamar'
+              }
               className="kobo-header__chip kobo-nav-matching"
               style={{
                 fontSize: 'var(--step--1)',
@@ -201,7 +222,11 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
 
           <Link
             to="/my-kos"
-            aria-label={activeRentalsCount + activeVisitsCount > 0 ? `Kos Saya (${activeRentalsCount + activeVisitsCount})` : 'Kos Saya'}
+            aria-label={
+              activeRentalsCount + activeVisitsCount > 0
+                ? `Kos Saya (${activeRentalsCount + activeVisitsCount})`
+                : 'Kos Saya'
+            }
             className="kobo-nav-mykos kobo-header__chip"
             style={{
               fontSize: 'var(--step--1)',
@@ -242,13 +267,31 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
           </Link>
 
           {!me && sessionLoading && (
-            <span aria-hidden="true" className="kobo-header__chip" style={{ width: '5.5rem', height: '2.4rem', borderRadius: '10px', backgroundColor: chipFill, border: `1px solid ${chipBorder}`, opacity: 0.6 }} />
+            <span
+              aria-hidden="true"
+              className="kobo-header__chip"
+              style={{
+                width: '5.5rem',
+                height: '2.4rem',
+                borderRadius: '10px',
+                backgroundColor: chipFill,
+                border: `1px solid ${chipBorder}`,
+                opacity: 0.6,
+              }}
+            />
           )}
           {!me && !sessionLoading && (
             <Link
               to="/owner/login"
               className="interactive-tap kobo-header__chip kobo-nav-owner"
-              style={{ fontSize: 'var(--step--1)', fontWeight: 600, color: 'var(--text-main)', padding: '0.5rem 0.6rem', whiteSpace: 'nowrap', transition: fade }}
+              style={{
+                fontSize: 'var(--step--1)',
+                fontWeight: 600,
+                color: 'var(--text-main)',
+                padding: '0.5rem 0.6rem',
+                whiteSpace: 'nowrap',
+                transition: fade,
+              }}
             >
               Untuk pemilik kos
             </Link>
@@ -281,7 +324,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
           {me && (
           <div ref={profileRef} style={{ position: 'relative' }}>
             <button
-              onClick={() => setProfileDropdownOpen((prev) => !prev)}
+              onClick={() => setProfileDropdownOpen((previous) => !previous)}
               className="interactive-tap"
               aria-label="Menu Pengguna"
               aria-haspopup="true"
@@ -306,7 +349,9 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
                     height: '28px',
                     borderRadius: '50%',
                     objectFit: 'cover',
-                    border: profileDropdownOpen ? '2px solid var(--primary)' : '2px solid var(--border-subtle)',
+                    border: profileDropdownOpen
+                      ? '2px solid var(--primary)'
+                      : '2px solid var(--border-subtle)',
                   }}
                 />
               ) : (
@@ -323,7 +368,9 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    border: profileDropdownOpen ? '2px solid var(--primary)' : '2px solid var(--border-subtle)',
+                    border: profileDropdownOpen
+                      ? '2px solid var(--primary)'
+                      : '2px solid var(--border-subtle)',
                   }}
                 >
                   {me.user.name.trim().charAt(0).toUpperCase()}
@@ -347,14 +394,25 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
                   zIndex: 'var(--z-dropdown)',
                 }}
               >
-                <div style={{ padding: '0.75rem 1rem', borderBottom: '1px solid var(--border-subtle)' }}>
-                  <p style={{ fontWeight: 700, fontSize: 'var(--step--1)', color: 'var(--text-main)' }}>
-                    {me!.user.name}
+                <div
+                  style={{
+                    padding: '0.75rem 1rem',
+                    borderBottom: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <p
+                    style={{
+                      fontWeight: 700,
+                      fontSize: 'var(--step--1)',
+                      color: 'var(--text-main)',
+                    }}
+                  >
+                    {me.user.name}
                   </p>
                   <p style={{ fontSize: 'var(--step--2)', color: 'var(--text-muted)' }}>
-                    {me!.user.email}
+                    {me.user.email}
                   </p>
-                  {me!.campusVerified && (
+                  {me.campusVerified && (
                     <div
                       style={{
                         display: 'flex',
@@ -372,7 +430,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
                   )}
                 </div>
 
-                {me!.isOwner && (
+                {me.isOwner && (
                   <Link
                     to="/owner/dashboard"
                     onClick={() => setProfileDropdownOpen(false)}
@@ -425,7 +483,13 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
                   <span>Jadwal Survey &amp; Sewa</span>
                 </Link>
 
-                <div style={{ height: '1px', backgroundColor: 'var(--border-subtle)', margin: '0.35rem 0' }} />
+                <div
+                  style={{
+                    height: '1px',
+                    backgroundColor: 'var(--border-subtle)',
+                    margin: '0.35rem 0',
+                  }}
+                />
 
                 <button
                   onClick={handleLogout}

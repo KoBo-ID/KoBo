@@ -2,7 +2,9 @@ import { useEffect } from 'react';
 
 export const useScrollLock = (isLocked: boolean): void => {
   useEffect(() => {
-    if (!isLocked) return;
+    if (!isLocked) {
+      return;
+    }
 
     const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
 

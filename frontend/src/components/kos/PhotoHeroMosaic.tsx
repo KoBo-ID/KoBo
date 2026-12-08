@@ -1,5 +1,6 @@
+import { ChevronLeft, ChevronRight, Grid, ImageOff, X } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
-import { Grid, X, ChevronLeft, ChevronRight, ImageOff } from 'lucide-react';
+
 import { SafeImage, widthSrcSet } from '../ui/SafeImage';
 
 interface PhotoHeroMosaicProps {
@@ -7,70 +8,105 @@ interface PhotoHeroMosaicProps {
   kosName: string;
 }
 
-export const PhotoHeroMosaic: React.FC<PhotoHeroMosaicProps> = ({ images, kosName }) => {
-  const [lightboxOpen, setLightboxOpen] = useState(false);
-  const [activePhotoIdx, setActivePhotoIdx] = useState(0);
+const MAX_MOSAIC_IMAGES = 5;
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
-  const displayImages = images.slice(0, 5);
+const handleLightboxTabKey = (
+  event: KeyboardEvent,
+  container: HTMLDivElement | null,
+): void => {
+  const focusableElements = container
+    ? Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+    : [];
+
+  if (focusableElements.length === 0) {
+    event.preventDefault();
+    return;
+  }
+
+  const firstElement = focusableElements[0];
+  const lastElement = focusableElements[focusableElements.length - 1];
+  const activeElement = document.activeElement;
+  const isOutsideContainer = !container?.contains(activeElement);
+
+  if (event.shiftKey) {
+    if (activeElement === firstElement || activeElement === container || isOutsideContainer) {
+      event.preventDefault();
+      lastElement.focus();
+    }
+    return;
+  }
+
+  if (activeElement === lastElement || isOutsideContainer) {
+    event.preventDefault();
+    firstElement.focus();
+  }
+};
+
+export const PhotoHeroMosaic: React.FC<PhotoHeroMosaicProps> = ({ images, kosName }) => {
+  const [isLightboxOpen, setIsLightboxOpen] = useState(false);
+  const [activePhotoIndex, setActivePhotoIndex] = useState(0);
+  const displayImages = images.slice(0, MAX_MOSAIC_IMAGES);
+  const previewPhotos = displayImages.slice(1, MAX_MOSAIC_IMAGES);
   const lightboxRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (!lightboxOpen) return;
-    openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (!isLightboxOpen) {
+      return;
+    }
+
+    openerRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     closeRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        setLightboxOpen(false);
-      } else if (e.key === 'ArrowLeft') {
-        setActivePhotoIdx((p) => (p > 0 ? p - 1 : images.length - 1));
-      } else if (e.key === 'ArrowRight') {
-        setActivePhotoIdx((p) => (p < images.length - 1 ? p + 1 : 0));
-      } else if (e.key === 'Tab') {
-        const container = lightboxRef.current;
-        const items = container
-          ? Array.from(container.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'))
-          : [];
-        if (items.length === 0) {
-          e.preventDefault();
-          return;
-        }
-        const first = items[0];
-        const last = items[items.length - 1];
-        const active = document.activeElement;
-        if (e.shiftKey) {
-          if (active === first || active === container || !container?.contains(active)) {
-            e.preventDefault();
-            last.focus();
-          }
-        } else if (active === last || !container?.contains(active)) {
-          e.preventDefault();
-          first.focus();
-        }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        setIsLightboxOpen(false);
+      } else if (event.key === 'ArrowLeft') {
+        setActivePhotoIndex((previousIndex) =>
+          previousIndex > 0 ? previousIndex - 1 : images.length - 1,
+        );
+      } else if (event.key === 'ArrowRight') {
+        setActivePhotoIndex((previousIndex) =>
+          previousIndex < images.length - 1 ? previousIndex + 1 : 0,
+        );
+      } else if (event.key === 'Tab') {
+        handleLightboxTabKey(event, lightboxRef.current);
       }
     };
-    document.addEventListener('keydown', onKey);
+
+    document.addEventListener('keydown', handleKeyDown);
+
     return () => {
-      document.removeEventListener('keydown', onKey);
-      if (openerRef.current?.isConnected) openerRef.current.focus();
+      document.removeEventListener('keydown', handleKeyDown);
+
+      if (openerRef.current?.isConnected) {
+        openerRef.current.focus();
+      }
     };
-  }, [lightboxOpen, images.length]);
+  }, [isLightboxOpen, images.length]);
 
-  const openLightbox = (index: number) => {
-    setActivePhotoIdx(index);
-    setLightboxOpen(true);
+  const openLightbox = (photoIndex: number) => {
+    setActivePhotoIndex(photoIndex);
+    setIsLightboxOpen(true);
   };
 
-  const handlePrev = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    setActivePhotoIdx((prev) => (prev > 0 ? prev - 1 : images.length - 1));
+  const handlePrev = (event: React.MouseEvent) => {
+    event.stopPropagation();
+    setActivePhotoIndex((previousIndex) =>
+      previousIndex > 0 ? previousIndex - 1 : images.length - 1,
+    );
   };
 
-  const handleNext = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    setActivePhotoIdx((prev) => (prev < images.length - 1 ? prev + 1 : 0));
+  const handleNext = (event: React.MouseEvent) => {
+    event.stopPropagation();
+    setActivePhotoIndex((previousIndex) =>
+      previousIndex < images.length - 1 ? previousIndex + 1 : 0,
+    );
   };
 
   if (images.length === 0) {
@@ -100,7 +136,14 @@ export const PhotoHeroMosaic: React.FC<PhotoHeroMosaicProps> = ({ images, kosNam
   }
 
   return (
-    <div style={{ position: 'relative', width: '100%', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
+    <div
+      style={{
+        position: 'relative',
+        width: '100%',
+        borderRadius: 'var(--radius-lg)',
+        overflow: 'hidden',
+      }}
+    >
       <div
         style={{
           display: 'grid',
@@ -140,14 +183,19 @@ export const PhotoHeroMosaic: React.FC<PhotoHeroMosaicProps> = ({ images, kosNam
                 objectFit: 'cover',
                 transition: 'transform 0.3s var(--ease-out-spring)',
               }}
-              onMouseEnter={(e) => (e.currentTarget.style.transform = 'scale(1.02)')}
-              onMouseLeave={(e) => (e.currentTarget.style.transform = 'scale(1)')}
+              onMouseEnter={(event) => {
+                event.currentTarget.style.transform = 'scale(1.02)';
+              }}
+              onMouseLeave={(event) => {
+                event.currentTarget.style.transform = 'scale(1)';
+              }}
             />
           </button>
         )}
 
-        {displayImages.slice(1, 5).map((img, idx) => {
-          const actualIndex = idx + 1;
+        {previewPhotos.map((imageUrl, offsetIndex) => {
+          const actualIndex = offsetIndex + 1;
+
           return (
             <button
               key={actualIndex}
@@ -164,12 +212,12 @@ export const PhotoHeroMosaic: React.FC<PhotoHeroMosaicProps> = ({ images, kosNam
               }}
             >
               <SafeImage
-                src={img}
+                src={imageUrl}
                 alt={`${kosName} ${actualIndex + 1}`}
                 width={400}
                 height={300}
                 sizes="(min-width: 1024px) 25vw, 50vw"
-                {...widthSrcSet(img, [400, 800])}
+                {...widthSrcSet(imageUrl, [400, 800])}
                 loading="lazy"
                 style={{
                   width: '100%',
@@ -177,8 +225,12 @@ export const PhotoHeroMosaic: React.FC<PhotoHeroMosaicProps> = ({ images, kosNam
                   objectFit: 'cover',
                   transition: 'transform 0.3s var(--ease-out-spring)',
                 }}
-                onMouseEnter={(e) => (e.currentTarget.style.transform = 'scale(1.03)')}
-                onMouseLeave={(e) => (e.currentTarget.style.transform = 'scale(1)')}
+                onMouseEnter={(event) => {
+                  event.currentTarget.style.transform = 'scale(1.03)';
+                }}
+                onMouseLeave={(event) => {
+                  event.currentTarget.style.transform = 'scale(1)';
+                }}
               />
             </button>
           );
@@ -210,7 +262,7 @@ export const PhotoHeroMosaic: React.FC<PhotoHeroMosaicProps> = ({ images, kosNam
         <span>Lihat Semua ({images.length} Foto)</span>
       </button>
 
-      {lightboxOpen && (
+      {isLightboxOpen && (
         <div
           ref={lightboxRef}
           tabIndex={-1}
@@ -227,7 +279,7 @@ export const PhotoHeroMosaic: React.FC<PhotoHeroMosaicProps> = ({ images, kosNam
             justifyContent: 'space-between',
             padding: '1.5rem',
           }}
-          onClick={() => setLightboxOpen(false)}
+          onClick={() => setIsLightboxOpen(false)}
           className="animate-fade-in"
         >
           <div
@@ -240,13 +292,13 @@ export const PhotoHeroMosaic: React.FC<PhotoHeroMosaicProps> = ({ images, kosNam
             }}
           >
             <span style={{ fontSize: 'var(--step-0)', fontWeight: 600 }}>
-              {kosName} · Foto {activePhotoIdx + 1} dari {images.length}
+              {kosName} · Foto {activePhotoIndex + 1} dari {images.length}
             </span>
             <button
               ref={closeRef}
               type="button"
               aria-label="Tutup galeri foto"
-              onClick={() => setLightboxOpen(false)}
+              onClick={() => setIsLightboxOpen(false)}
               className="interactive-tap"
               style={{
                 color: 'white',
@@ -271,7 +323,7 @@ export const PhotoHeroMosaic: React.FC<PhotoHeroMosaicProps> = ({ images, kosNam
               justifyContent: 'center',
               padding: '1rem 0',
             }}
-            onClick={(e) => e.stopPropagation()}
+            onClick={(event) => event.stopPropagation()}
           >
             <button
               type="button"
@@ -294,9 +346,13 @@ export const PhotoHeroMosaic: React.FC<PhotoHeroMosaicProps> = ({ images, kosNam
             </button>
 
             <SafeImage
-              src={images[activePhotoIdx]}
+              src={images[activePhotoIndex]}
               alt={`${kosName} Fullview`}
-              placeholderStyle={{ width: 'min(85vw, 960px)', height: '60vh', backgroundColor: 'rgba(255, 255, 255, 0.08)' }}
+              placeholderStyle={{
+                width: 'min(85vw, 960px)',
+                height: '60vh',
+                backgroundColor: 'rgba(255, 255, 255, 0.08)',
+              }}
               iconSize={40}
               style={{
                 maxHeight: '75vh',
@@ -337,47 +393,51 @@ export const PhotoHeroMosaic: React.FC<PhotoHeroMosaicProps> = ({ images, kosNam
               padding: '0.5rem 0',
               zIndex: 2,
             }}
-            onClick={(e) => e.stopPropagation()}
+            onClick={(event) => event.stopPropagation()}
           >
-            {images.map((img, i) => (
-              <button
-                key={i}
-                type="button"
-                aria-label={`Lihat foto ${i + 1}`}
-                aria-pressed={i === activePhotoIdx}
-                onClick={() => setActivePhotoIdx(i)}
-                style={{
-                  padding: 0,
-                  background: 'none',
-                  cursor: 'pointer',
-                  flexShrink: 0,
-                  width: '60px',
-                  height: '42px',
-                  overflow: 'hidden',
-                  borderRadius: 'var(--radius-xs)',
-                  border: i === activePhotoIdx ? '2px solid var(--accent)' : '2px solid transparent',
-                  opacity: i === activePhotoIdx ? 1 : 0.6,
-                  transition: 'border-color 0.2s ease, opacity 0.2s ease',
-                }}
-              >
-                <SafeImage
-                  src={img}
-                  alt=""
-                  width={60}
-                  height={42}
-                  sizes="60px"
-                  {...widthSrcSet(img, [120, 240])}
-                  loading="lazy"
-                  iconSize={16}
+            {images.map((imageUrl, imageIndex) => {
+              const isSelected = imageIndex === activePhotoIndex;
+
+              return (
+                <button
+                  key={imageIndex}
+                  type="button"
+                  aria-label={`Lihat foto ${imageIndex + 1}`}
+                  aria-pressed={isSelected}
+                  onClick={() => setActivePhotoIndex(imageIndex)}
                   style={{
-                    width: '100%',
-                    height: '100%',
-                    objectFit: 'cover',
-                    display: 'block',
+                    padding: 0,
+                    background: 'none',
+                    cursor: 'pointer',
+                    flexShrink: 0,
+                    width: '60px',
+                    height: '42px',
+                    overflow: 'hidden',
+                    borderRadius: 'var(--radius-xs)',
+                    border: isSelected ? '2px solid var(--accent)' : '2px solid transparent',
+                    opacity: isSelected ? 1 : 0.6,
+                    transition: 'border-color 0.2s ease, opacity 0.2s ease',
                   }}
-                />
-              </button>
-            ))}
+                >
+                  <SafeImage
+                    src={imageUrl}
+                    alt=""
+                    width={60}
+                    height={42}
+                    sizes="60px"
+                    {...widthSrcSet(imageUrl, [120, 240])}
+                    loading="lazy"
+                    iconSize={16}
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'cover',
+                      display: 'block',
+                    }}
+                  />
+                </button>
+              );
+            })}
           </div>
         </div>
       )}

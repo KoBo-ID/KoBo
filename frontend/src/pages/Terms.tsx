@@ -1,6 +1,7 @@
-import React from 'react';
 import { TERMS_DRAFT_NOTE, TERMS_VERSION } from '@kobo/shared/domain';
-import { InfoPage, InfoSection, InfoList } from '../components/ui/InfoPage';
+import React from 'react';
+
+import { InfoList, InfoPage, InfoSection } from '../components/ui/InfoPage';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 
 export const LegalMeta: React.FC = () => (
@@ -9,11 +10,14 @@ export const LegalMeta: React.FC = () => (
   </p>
 );
 
-const Clauses: React.FC<{ n: number; items: React.ReactNode[] }> = ({ n, items }) => (
+const Clauses: React.FC<{ sectionNumber: number; items: React.ReactNode[] }> = ({
+  sectionNumber,
+  items,
+}) => (
   <ol style={{ margin: 0, paddingLeft: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-    {items.map((item, i) => (
-      <li key={i} style={{ display: 'grid', gridTemplateColumns: '2.75rem 1fr', columnGap: '0.5rem' }}>
-        <span style={{ color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>{n}.{i + 1}</span>
+    {items.map((item, index) => (
+      <li key={index} style={{ display: 'grid', gridTemplateColumns: '2.75rem 1fr', columnGap: '0.5rem' }}>
+        <span style={{ color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>{sectionNumber}.{index + 1}</span>
         <span>{item}</span>
       </li>
     ))}
@@ -129,9 +133,9 @@ export const Terms: React.FC = () => {
   return (
     <InfoPage title="Syarat dan ketentuan" intro="Dengan memakai KoBo, Anda setuju dengan syarat di halaman ini.">
       <LegalMeta />
-      {SECTIONS.map((s, i) => (
-        <InfoSection key={s.heading} heading={`${i + 1}. ${s.heading}`}>
-          <Clauses n={i + 1} items={s.items} />
+      {SECTIONS.map((section, index) => (
+        <InfoSection key={section.heading} heading={`${index + 1}. ${section.heading}`}>
+          <Clauses sectionNumber={index + 1} items={section.items} />
         </InfoSection>
       ))}
       <InfoSection heading="Catatan untuk peninjau hukum">

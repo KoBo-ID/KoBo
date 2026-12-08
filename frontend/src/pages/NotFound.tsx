@@ -1,4 +1,5 @@
 import React from 'react';
+
 import { NotFoundState } from '../components/ui/QueryState';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 

@@ -1,78 +1,157 @@
-import React from 'react';
 import { FACILITY_GROUPS, statusLabel } from '@kobo/shared/facilities';
 import type { FacilityItem } from '@kobo/shared/facilities';
+import {
+  Armchair,
+  Bed,
+  Check,
+  CircleParking,
+  DoorClosed,
+  GlassWater,
+  Shield,
+  Shirt,
+  ShowerHead,
+  Tv,
+  Utensils,
+  WashingMachine,
+  Wifi,
+  Wind,
+} from 'lucide-react';
+import React from 'react';
+
 import { formatRupiah } from '../../lib/format';
-import { Armchair, Bed, Check, CircleParking, DoorClosed, GlassWater, Shirt, Wind, Wifi, ShowerHead, Tv, Shield, WashingMachine, Utensils } from 'lucide-react';
 
 interface AmenitiesSectionProps {
   facilities: FacilityItem[];
-  building?: { floors: number | null; yearBuilt: number | null; areaM2: number | null; roomCount: number };
+  building?: {
+    floors: number | null;
+    yearBuilt: number | null;
+    areaM2: number | null;
+    roomCount: number;
+  };
 }
 
+interface AmenityIconRule {
+  matches: (lowerName: string) => boolean;
+  Icon: React.ComponentType<{ size?: number; color?: string }>;
+}
+
+const AMENITY_ICON_RULES: AmenityIconRule[] = [
+  { matches: (lowerName) => /\bac\b/.test(lowerName), Icon: Wind },
+  {
+    matches: (lowerName) => lowerName.includes('mandi') || lowerName.includes('water heater'),
+    Icon: ShowerHead,
+  },
+  {
+    matches: (lowerName) => lowerName.includes('kasur') || lowerName.includes('bed'),
+    Icon: Bed,
+  },
+  {
+    matches: (lowerName) => lowerName.includes('wi-fi') || lowerName.includes('wifi'),
+    Icon: Wifi,
+  },
+  {
+    matches: (lowerName) => lowerName.includes('meja') || lowerName.includes('kursi'),
+    Icon: Armchair,
+  },
+  { matches: (lowerName) => lowerName.includes('lemari'), Icon: DoorClosed },
+  { matches: (lowerName) => lowerName.includes('parkir'), Icon: CircleParking },
+  { matches: (lowerName) => lowerName.includes('jemur'), Icon: Shirt },
+  { matches: (lowerName) => lowerName.includes('dispenser'), Icon: GlassWater },
+  {
+    matches: (lowerName) => lowerName.includes('dapur') || lowerName.includes('masak'),
+    Icon: Utensils,
+  },
+  { matches: (lowerName) => lowerName.includes('cuci'), Icon: WashingMachine },
+  {
+    matches: (lowerName) =>
+      lowerName.includes('security') ||
+      lowerName.includes('cctv') ||
+      lowerName.includes('kartu'),
+    Icon: Shield,
+  },
+  { matches: (lowerName) => /\btv\b/.test(lowerName), Icon: Tv },
+];
+
+const ROOM_ORDER = [
+  /mandi|shower|toilet|wc|heater/i,
+  /kasur|bed|lemari|meja|kursi|sofa|rak/i,
+  /\bac\b|kipas|\btv\b|jendela|balkon/i,
+];
+
 const getIconForAmenity = (name: string) => {
-  const lower = name.toLowerCase();
-  if (/\bac\b/.test(lower)) return <Wind size={18} color="var(--primary)" />;
-  if (lower.includes('mandi') || lower.includes('water heater')) return <ShowerHead size={18} color="var(--primary)" />;
-  if (lower.includes('kasur') || lower.includes('bed')) return <Bed size={18} color="var(--primary)" />;
-  if (lower.includes('wi-fi') || lower.includes('wifi')) return <Wifi size={18} color="var(--primary)" />;
-  if (lower.includes('meja') || lower.includes('kursi')) return <Armchair size={18} color="var(--primary)" />;
-  if (lower.includes('lemari')) return <DoorClosed size={18} color="var(--primary)" />;
-  if (lower.includes('parkir')) return <CircleParking size={18} color="var(--primary)" />;
-  if (lower.includes('jemur')) return <Shirt size={18} color="var(--primary)" />;
-  if (lower.includes('dispenser')) return <GlassWater size={18} color="var(--primary)" />;
-  if (lower.includes('dapur') || lower.includes('masak')) return <Utensils size={18} color="var(--primary)" />;
-  if (lower.includes('cuci')) return <WashingMachine size={18} color="var(--primary)" />;
-  if (lower.includes('security') || lower.includes('cctv') || lower.includes('kartu')) return <Shield size={18} color="var(--primary)" />;
-  if (/\btv\b/.test(lower)) return <Tv size={18} color="var(--primary)" />;
-  return <Check size={18} color="var(--primary)" />;
+  const lowerName = name.toLowerCase();
+  const matchedRule = AMENITY_ICON_RULES.find((rule) => rule.matches(lowerName));
+  const Icon = matchedRule ? matchedRule.Icon : Check;
+
+  return <Icon size={18} color="var(--primary)" />;
 };
 
-const ROOM_ORDER = [/mandi|shower|toilet|wc|heater/i, /kasur|bed|lemari|meja|kursi|sofa|rak/i, /\bac\b|kipas|\btv\b|jendela|balkon/i];
-const BUILDING_ORDER = [/wi-?fi|internet/i, /dapur|kulkas|dispenser|masak|galon|air minum/i, /parkir|cctv|security|kartu|satpam|akses/i, /cuci|jemur|laundry|setrika/i];
-
-const byTopic = (items: string[], order: RegExp[]) => {
-  const rank = (item: string) => {
-    const index = order.findIndex((test) => test.test(item));
+const sortFacilitiesByTopic = (items: FacilityItem[], order: RegExp[]) => {
+  const getRank = (label: string) => {
+    const index = order.findIndex((pattern) => pattern.test(label));
     return index === -1 ? order.length : index;
   };
-  return items.map((item, position) => ({ item, position })).sort((a, b) => rank(a.item) - rank(b.item) || a.position - b.position).map((entry) => entry.item);
+  const indexed = items.map((item, position) => ({ item, position }));
+  const sorted = [...indexed].sort(
+    (left, right) =>
+      getRank(left.item.label) - getRank(right.item.label) || left.position - right.position,
+  );
+
+  return sorted.map((entry) => entry.item);
 };
 
-const Item: React.FC<{ item: FacilityItem }> = ({ item }) => (
+const AmenityItem: React.FC<{ item: FacilityItem }> = ({ item }) => (
   <li className="kos-amenities__item">
-    <span className="kos-amenities__icon" aria-hidden="true">{getIconForAmenity(item.label)}</span>
+    <span className="kos-amenities__icon" aria-hidden="true">
+      {getIconForAmenity(item.label)}
+    </span>
     <span className="kos-amenities__label">
       {item.label}
       {item.note && <small>{item.note}</small>}
     </span>
-    {item.status === 'PAID' && <span className="kos-amenities__status is-paid">{statusLabel(item, formatRupiah)}</span>}
+    {item.status === 'PAID' && (
+      <span className="kos-amenities__status is-paid">{statusLabel(item, formatRupiah)}</span>
+    )}
   </li>
 );
 
 export const AmenitiesSection: React.FC<AmenitiesSectionProps> = ({ facilities, building }) => {
   const headingId = React.useId();
-  const room = byTopic(facilities.filter((f) => f.scope === 'KAMAR').map((f) => f.label), ROOM_ORDER).map((label) => facilities.find((f) => f.scope === 'KAMAR' && f.label === label)!);
-  const groups = FACILITY_GROUPS.filter((g) => g.scope === 'GEDUNG')
-    .map((g) => ({ ...g, items: facilities.filter((f) => f.scope === 'GEDUNG' && f.group === g.id) }))
-    .filter((g) => g.items.length > 0);
-  const facts = [
+  const roomFacilities = facilities.filter((facility) => facility.scope === 'KAMAR');
+  const sortedRoomFacilities = sortFacilitiesByTopic(roomFacilities, ROOM_ORDER);
+
+  const buildingGroups = FACILITY_GROUPS.filter((group) => group.scope === 'GEDUNG');
+  const groupsWithItems = buildingGroups.map((group) => ({
+    ...group,
+    items: facilities.filter(
+      (facility) => facility.scope === 'GEDUNG' && facility.group === group.id,
+    ),
+  }));
+  const populatedGroups = groupsWithItems.filter((group) => group.items.length > 0);
+
+  const rawFacts = [
     building?.floors ? { label: 'Lantai', value: String(building.floors) } : null,
     building?.roomCount ? { label: 'Kamar', value: String(building.roomCount) } : null,
     building?.areaM2 ? { label: 'Luas bangunan', value: `${building.areaM2} m²` } : null,
-  ].filter((f): f is { label: string; value: string } => f !== null);
+  ];
+  const facts = rawFacts.filter(
+    (fact): fact is { label: string; value: string } => fact !== null,
+  );
 
   return (
     <section className="kos-amenities detail-card" aria-labelledby={`${headingId}-all`}>
       <div className="section-head">
-        <h2 id={`${headingId}-all`} className="section-title">Fasilitas</h2>
+        <h2 id={`${headingId}-all`} className="section-title">
+          Fasilitas
+        </h2>
       </div>
 
       {facts.length > 0 && (
         <dl className="kos-amenities__facts" aria-label="Informasi bangunan">
-          {facts.map((f) => (
-            <div key={f.label}>
-              <dt>{f.label}</dt>
-              <dd>{f.value}</dd>
+          {facts.map((fact) => (
+            <div key={fact.label}>
+              <dt>{fact.label}</dt>
+              <dd>{fact.value}</dd>
             </div>
           ))}
         </dl>
@@ -81,25 +160,29 @@ export const AmenitiesSection: React.FC<AmenitiesSectionProps> = ({ facilities, 
       <div className="kos-amenities__scopes">
         <section className="kos-amenities__scope" aria-labelledby={`${headingId}-room`}>
           <h3 id={`${headingId}-room`}>Kamar</h3>
-          {room.length === 0 ? (
+          {sortedRoomFacilities.length === 0 ? (
             <p className="kos-amenities__empty">Pemilik belum mengisi fasilitas kamar.</p>
           ) : (
             <ul className="kos-amenities__list">
-              {room.map((item) => <Item key={item.label} item={item} />)}
+              {sortedRoomFacilities.map((item) => (
+                <AmenityItem key={item.label} item={item} />
+              ))}
             </ul>
           )}
         </section>
 
         <section className="kos-amenities__scope" aria-labelledby={`${headingId}-building`}>
           <h3 id={`${headingId}-building`}>Gedung</h3>
-          {groups.length === 0 ? (
+          {populatedGroups.length === 0 ? (
             <p className="kos-amenities__empty">Pemilik belum mengisi fasilitas gedung.</p>
           ) : (
-            groups.map((g) => (
-              <div key={g.id} className="kos-amenities__group">
-                <h4>{g.label}</h4>
+            populatedGroups.map((group) => (
+              <div key={group.id} className="kos-amenities__group">
+                <h4>{group.label}</h4>
                 <ul className="kos-amenities__list">
-                  {g.items.map((item) => <Item key={item.label} item={item} />)}
+                  {group.items.map((item) => (
+                    <AmenityItem key={item.label} item={item} />
+                  ))}
                 </ul>
               </div>
             ))

@@ -1,11 +1,12 @@
-import React, { useState } from 'react';
-import { Ban } from 'lucide-react';
 import { useMutation } from '@tanstack/react-query';
+import { Ban } from 'lucide-react';
+import React, { useState } from 'react';
+
+import { refusalMessage, useInvalidateMatching } from '../../lib/matching';
+import { useTRPC } from '../../lib/trpc';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { Notice } from '../ui/Notice';
-import { useTRPC } from '../../lib/trpc';
-import { refusalMessage, useInvalidateMatching } from '../../lib/matching';
 
 export const BlockButton: React.FC<{
   profileId: string;
@@ -20,12 +21,27 @@ export const BlockButton: React.FC<{
   const [error, setError] = useState<string | null>(null);
   const block = useMutation({
     ...trpc.matching.safety.block.mutationOptions(),
-    onSuccess: () => { setOpen(false); void invalidate(); onBlocked?.(); },
-    onError: (e) => setError(refusalMessage(e)),
+    onSuccess: () => {
+      setOpen(false);
+      void invalidate();
+      onBlocked?.();
+    },
+    onError: (error) => setError(refusalMessage(error)),
   });
+
   return (
     <>
-      <Button variant={variant} size={size} icon={<Ban size={14} />} onClick={() => { setError(null); setOpen(true); }}>Blokir</Button>
+      <Button
+        variant={variant}
+        size={size}
+        icon={<Ban size={14} />}
+        onClick={() => {
+          setError(null);
+          setOpen(true);
+        }}
+      >
+        Blokir
+      </Button>
       {open && (
         <ConfirmDialog
           title={`Blokir ${displayName}?`}
@@ -39,7 +55,10 @@ export const BlockButton: React.FC<{
           confirmLabel="Blokir"
           danger
           busy={block.isPending}
-          onConfirm={() => { setError(null); block.mutate({ profileId }); }}
+          onConfirm={() => {
+            setError(null);
+            block.mutate({ profileId });
+          }}
           onCancel={() => setOpen(false)}
         />
       )}

@@ -26,23 +26,46 @@ const AUTH_CODES: Record<string, string> = {
   INVALID_PROFILE: 'Nama terlalu panjang (maksimal 80 karakter).',
 };
 
-export const CAMPUS_RETURN_MESSAGES: Record<string, { tone: 'success' | 'error'; text: string }> = {
+export const CAMPUS_RETURN_MESSAGES: Record<
+  string,
+  { tone: 'success' | 'error'; text: string }
+> = {
   verified: { tone: 'success', text: 'Status mahasiswa Anda terverifikasi.' },
   invalid: { tone: 'error', text: 'Verifikasi tidak berhasil. Kirim kode baru di bawah.' },
   'idp-invalid': { tone: 'error', text: 'Verifikasi akun kampus gagal. Silakan coba lagi.' },
   'idp-cancelled': { tone: 'error', text: 'Verifikasi akun kampus dibatalkan.' },
-  'idp-unknown': { tone: 'error', text: 'Kampus Anda belum terdaftar untuk verifikasi akun, coba unggah KTM.' },
+  'idp-unknown': {
+    tone: 'error',
+    text: 'Kampus Anda belum terdaftar untuk verifikasi akun, coba unggah KTM.',
+  },
   'idp-taken': { tone: 'error', text: 'Akun kampus ini sudah dipakai akun KoBo lain.' },
-  'idp-unavailable': { tone: 'error', text: 'Verifikasi lewat akun kampus belum tersedia. Gunakan email kampus atau unggah KTM.' },
+  'idp-unavailable': {
+    tone: 'error',
+    text: 'Verifikasi lewat akun kampus belum tersedia. Gunakan email kampus atau unggah KTM.',
+  },
 };
 
 const GATE_PREFIX = 'Verifikasi status mahasiswa';
+
 export function isStudentGateError(error: unknown): boolean {
-  const e = error as ErrorLike | null;
-  return e?.data?.code === 'PRECONDITION_FAILED' && typeof e.message === 'string' && e.message.startsWith(GATE_PREFIX);
+  const parsedError = error as ErrorLike | null;
+
+  return (
+    parsedError?.data?.code === 'PRECONDITION_FAILED' &&
+    typeof parsedError.message === 'string' &&
+    parsedError.message.startsWith(GATE_PREFIX)
+  );
 }
 
-const SERVER_MESSAGE_CODES = new Set(['UNAUTHORIZED', 'FORBIDDEN', 'NOT_FOUND', 'CONFLICT', 'PRECONDITION_FAILED', 'BAD_GATEWAY', 'BAD_REQUEST']);
+const SERVER_MESSAGE_CODES = new Set([
+  'UNAUTHORIZED',
+  'FORBIDDEN',
+  'NOT_FOUND',
+  'CONFLICT',
+  'PRECONDITION_FAILED',
+  'BAD_GATEWAY',
+  'BAD_REQUEST',
+]);
 
 const TRPC_FALLBACK: Record<string, string> = {
   UNAUTHORIZED: 'Silakan masuk terlebih dahulu.',
@@ -72,28 +95,71 @@ interface ErrorLike {
 }
 
 export function isNetworkError(error: unknown): boolean {
-  const e = error as ErrorLike | null;
-  return !!e && typeof e.message === 'string' && /failed to fetch|networkerror|load failed|network request failed/i.test(e.message);
+  const parsedError = error as ErrorLike | null;
+
+  return (
+    !!parsedError &&
+    typeof parsedError.message === 'string' &&
+    /failed to fetch|networkerror|load failed|network request failed/i.test(parsedError.message)
+  );
 }
 
 export function messageForError(error: unknown): string {
-  if (error == null) return GENERIC;
-  if (isNetworkError(error)) return NETWORK;
-  const e = error as ErrorLike;
+  if (error == null) {
+    return GENERIC;
+  }
 
-  const trpcCode = e.data?.code;
+  if (isNetworkError(error)) {
+    return NETWORK;
+  }
+
+  const parsedError = error as ErrorLike;
+  const trpcCode = parsedError.data?.code;
+
   if (trpcCode) {
-    if (isStudentGateError(error)) return 'Verifikasi status mahasiswa dulu';
-    const rawIssues = trpcCode === 'BAD_REQUEST' && /^\s*[[{]/.test(e.message ?? '');
-    if (SERVER_MESSAGE_CODES.has(trpcCode) && e.message && !rawIssues) return e.message;
+    if (isStudentGateError(error)) {
+      return 'Verifikasi status mahasiswa dulu';
+    }
+
+    const rawIssues = trpcCode === 'BAD_REQUEST' && /^\s*[[{]/.test(parsedError.message ?? '');
+
+    if (SERVER_MESSAGE_CODES.has(trpcCode) && parsedError.message && !rawIssues) {
+      return parsedError.message;
+    }
+
     return TRPC_FALLBACK[trpcCode] ?? GENERIC;
   }
 
-  if (e.status === 429) return RATE_LIMIT;
-  if (e.status === 403 && e.code === 'TOO_MANY_ATTEMPTS') return AUTH_CODES.TOO_MANY_ATTEMPTS;
-  if (e.code === 'INVALID_PROFILE' && typeof e.message === 'string' && e.message.trim()) return e.message;
-  if (e.code && AUTH_CODES[e.code]) return AUTH_CODES[e.code];
-  if (e.status === 400 && (!e.code || e.code === 'INVALID_OTP' || e.code === 'OTP_EXPIRED')) return 'Kode salah atau sudah kedaluwarsa.';
-  if (e.status && STATUS_FALLBACK[e.status]) return STATUS_FALLBACK[e.status];
+  if (parsedError.status === 429) {
+    return RATE_LIMIT;
+  }
+
+  if (parsedError.status === 403 && parsedError.code === 'TOO_MANY_ATTEMPTS') {
+    return AUTH_CODES.TOO_MANY_ATTEMPTS;
+  }
+
+  if (
+    parsedError.code === 'INVALID_PROFILE' &&
+    typeof parsedError.message === 'string' &&
+    parsedError.message.trim()
+  ) {
+    return parsedError.message;
+  }
+
+  if (parsedError.code && AUTH_CODES[parsedError.code]) {
+    return AUTH_CODES[parsedError.code];
+  }
+
+  const isInvalidOtp =
+    !parsedError.code || parsedError.code === 'INVALID_OTP' || parsedError.code === 'OTP_EXPIRED';
+
+  if (parsedError.status === 400 && isInvalidOtp) {
+    return 'Kode salah atau sudah kedaluwarsa.';
+  }
+
+  if (parsedError.status && STATUS_FALLBACK[parsedError.status]) {
+    return STATUS_FALLBACK[parsedError.status];
+  }
+
   return GENERIC;
 }

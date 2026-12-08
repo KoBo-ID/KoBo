@@ -1,6 +1,12 @@
-import React, { useId, useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
+import React, { useId, useState } from 'react';
+
 import { InfoTip } from './InfoTip';
+
+const INPUT_TRANSITION = [
+  'border-color var(--duration-fast) var(--ease-out-spring)',
+  'box-shadow var(--duration-fast) var(--ease-out-spring)',
+].join(', ');
 
 export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label?: string;
@@ -32,7 +38,14 @@ export const Input: React.FC<InputProps> = ({
   const [revealed, setRevealed] = useState(false);
 
   return (
-    <div style={{ width: fullWidth ? '100%' : 'auto', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+    <div
+      style={{
+        width: fullWidth ? '100%' : 'auto',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '0.35rem',
+      }}
+    >
       {label && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
           <label
@@ -86,7 +99,7 @@ export const Input: React.FC<InputProps> = ({
             color: 'var(--text-main)',
             border: `1.5px solid ${error ? 'var(--status-overdue)' : 'var(--border-strong)'}`,
             borderRadius: 'var(--radius-md)',
-            transition: 'border-color var(--duration-fast) var(--ease-out-spring), box-shadow var(--duration-fast) var(--ease-out-spring)',
+            transition: INPUT_TRANSITION,
             ...style,
           }}
           {...props}
@@ -95,12 +108,26 @@ export const Input: React.FC<InputProps> = ({
         {isPassword && (
           <button
             type="button"
-            onClick={() => setRevealed((v) => !v)}
+            onClick={() => setRevealed((isRevealed) => !isRevealed)}
             aria-label={revealed ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
             aria-pressed={revealed}
-            style={{ position: 'absolute', right: '0.35rem', width: '2.25rem', height: '2.25rem', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', borderRadius: 'var(--radius-sm)' }}
+            style={{
+              position: 'absolute',
+              right: '0.35rem',
+              width: '2.25rem',
+              height: '2.25rem',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: 'var(--text-muted)',
+              borderRadius: 'var(--radius-sm)',
+            }}
           >
-            {revealed ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
+            {revealed ? (
+              <EyeOff size={17} aria-hidden="true" />
+            ) : (
+              <Eye size={17} aria-hidden="true" />
+            )}
           </button>
         )}
         {iconRight && (
@@ -118,7 +145,14 @@ export const Input: React.FC<InputProps> = ({
         )}
       </div>
       {error && (
-        <span id={noteId} style={{ fontSize: 'var(--step--1)', color: 'var(--status-overdue-text)', fontWeight: 500 }}>
+        <span
+          id={noteId}
+          style={{
+            fontSize: 'var(--step--1)',
+            color: 'var(--status-overdue-text)',
+            fontWeight: 500,
+          }}
+        >
           <span className="sr-only">Error: </span>
           {error}
         </span>

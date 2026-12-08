@@ -1,63 +1,87 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useDeferredValue } from 'react';
-import { useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import {
-  MapPin,
-  GraduationCap,
-  BedDouble,
-  X,
-  Map as MapIcon,
-  List,
-  LocateFixed,
-  SlidersHorizontal,
-  ChevronDown,
-} from 'lucide-react';
-import { setHoveredKosId, useHoveredKosId } from '../store/hoverStore';
-import { CAMPUSES } from '../data/campuses';
 import { branchById, groupOfBranch } from '@kobo/shared/campuses';
-import { PRESET_LOCATIONS } from '../data/locations';
-import { useTRPC } from '../lib/trpc';
-import { kosCardToKos } from '../utils/kosCard';
+import type { KosSearchInput } from '@kobo/shared/schemas';
 import {
+  DEFAULT_FILTERS,
+  parseSearchParams,
   PRICE_MAX,
   PRICE_MIN,
   PRICE_STEP,
-  DEFAULT_FILTERS,
   SEARCH_RADIUS_METERS,
-  parseSearchParams,
   serializeSearchParams,
   type GenderFilter,
   type SearchFilters,
   type SortKey,
 } from '@kobo/shared/search';
-import type { KosSearchInput } from '@kobo/shared/schemas';
-import { ListingCard } from '../components/kos/ListingCard';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import {
+  BedDouble,
+  ChevronDown,
+  GraduationCap,
+  List,
+  LocateFixed,
+  Map as MapIcon,
+  MapPin,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
+import React, {
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
+
 import { VisitModal } from '../components/booking/VisitModal';
 import { KosCardSkeleton } from '../components/kos/KosCardSkeleton';
+import { formatCompactRupiah, LeafletMap } from '../components/kos/LeafletMap';
+import { ListingCard } from '../components/kos/ListingCard';
 import { CampusSearchField } from '../components/search/CampusSearchField';
-import { ErrorState } from '../components/ui/QueryState';
-import { LeafletMap, formatCompactRupiah } from '../components/kos/LeafletMap';
 import { Button } from '../components/ui/Button';
 import { Popover } from '../components/ui/Popover';
-import { useResizeObserver } from '../hooks/useResizeObserver';
+import { ErrorState } from '../components/ui/QueryState';
+import { PRESET_LOCATIONS } from '../data/locations';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { useResizeObserver } from '../hooks/useResizeObserver';
+import { useTRPC } from '../lib/trpc';
+import { setHoveredKosId, useHoveredKosId } from '../store/hoverStore';
 import { Kos, LocationPin } from '../types';
-import { averageLatLng, formatDistance, haversineMeters } from '../utils/geo';
-
-const NEARBY_CAMPUS_METERS = 3000;
+import { averageLatLng } from '../utils/geo';
+import { kosCardToKos } from '../utils/kosCard';
 
 const formatJuta = formatCompactRupiah;
 
 const priceFillPercent = (value: number) =>
   `${((value - PRICE_MIN) / (PRICE_MAX - PRICE_MIN)) * 100}%`;
 
-const bareRegionName = (name: string) =>
-  name.toLowerCase().replace(/\./g, ' ').replace(/^(provinsi|kota administrasi|kabupaten administrasi|kota adm|kabupaten|kab|kota)\s+/, '').replace(/\s+/g, ' ').trim();
+const REGION_PREFIX_PATTERN =
+  /^(provinsi|kota administrasi|kabupaten administrasi|kota adm|kabupaten|kab|kota)\s+/;
 
-export function pickRegion<T extends { code: string; level: number; kind: string; name: string }>(q: string, hits: T[]): T | null {
-  const want = bareRegionName(q);
-  const exact = hits.filter((h) => h.level <= 2 && (bareRegionName(h.name) === want || h.name.toLowerCase() === q.trim().toLowerCase()));
-  exact.sort((a, b) => a.level - b.level || Number(b.kind === 'kota') - Number(a.kind === 'kota'));
+const bareRegionName = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/\./g, ' ')
+    .replace(REGION_PREFIX_PATTERN, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+export function pickRegion<
+  T extends { code: string; level: number; kind: string; name: string },
+>(query: string, hits: T[]): T | null {
+  const want = bareRegionName(query);
+  const normalizedQuery = query.trim().toLowerCase();
+  const exact = hits.filter(
+    (hit) =>
+      hit.level <= 2 &&
+      (bareRegionName(hit.name) === want || hit.name.toLowerCase() === normalizedQuery),
+  );
+  exact.sort(
+    (first, second) =>
+      first.level - second.level ||
+      Number(second.kind === 'kota') - Number(first.kind === 'kota'),
+  );
   return exact[0] ?? null;
 }
 
@@ -84,7 +108,10 @@ export const Search: React.FC = () => {
 
   const filters = useMemo(() => parseSearchParams(searchParams), [searchParams]);
   const updateFilters = (patch: Partial<SearchFilters>) =>
-    setSearchParams((prev) => serializeSearchParams({ ...parseSearchParams(prev), ...patch }), { replace: true });
+    setSearchParams(
+      (previous) => serializeSearchParams({ ...parseSearchParams(previous), ...patch }),
+      { replace: true },
+    );
 
   const defaultedCampusRef = useRef<string | null>(null);
   useEffect(() => {
@@ -136,7 +163,9 @@ export const Search: React.FC = () => {
     groups.forEach((items, key) => {
       const [district, city] = key.split('|');
       const center = averageLatLng(items.map((kos) => kos.coordinates));
-      if (!center) return;
+      if (!center) {
+        return;
+      }
       result.push({
         id: `area-${district.toLowerCase().replace(/\s+/g, '-')}`,
         label: district,
@@ -151,10 +180,10 @@ export const Search: React.FC = () => {
   }, [kosList]);
 
   const allLocations = useMemo(() => {
-    const presetLabels = new Set(PRESET_LOCATIONS.map((loc) => loc.label.toLowerCase()));
+    const presetLabels = new Set(PRESET_LOCATIONS.map((pin) => pin.label.toLowerCase()));
     return [
       ...PRESET_LOCATIONS,
-      ...areaLocations.filter((loc) => !presetLabels.has(loc.label.toLowerCase())),
+      ...areaLocations.filter((pin) => !presetLabels.has(pin.label.toLowerCase())),
     ];
   }, [areaLocations]);
 
@@ -171,22 +200,40 @@ export const Search: React.FC = () => {
         ...(filters.radius ? { radiusMeters: filters.radius } : {}),
       };
     }
+
     if (filters.campus) {
-      const branch = branchById(filters.campus)
-      const group = groupOfBranch(filters.campus)
-      if (branch && group) return {
-        id: `campus-${branch.id}`,
-        label: group.branches.length === 1 ? group.shortName : `${group.shortName} ${branch.label}`,
-        area: branch.label,
-        city: branch.city,
-        coordinates: { lat: branch.lat, lng: branch.lng },
-        source: 'preset',
+      const branch = branchById(filters.campus);
+      const group = groupOfBranch(filters.campus);
+      if (branch && group) {
+        const campusLabel =
+          group.branches.length === 1 ? group.shortName : `${group.shortName} ${branch.label}`;
+        return {
+          id: `campus-${branch.id}`,
+          label: campusLabel,
+          area: branch.label,
+          city: branch.city,
+          coordinates: { lat: branch.lat, lng: branch.lng },
+          source: 'preset',
+        };
       }
     }
-    return filters.loc ? (allLocations.find((loc) => loc.id === filters.loc) ?? null) : null;
-  }, [filters.lat, filters.lng, filters.place, filters.radius, filters.campus, filters.loc, allLocations]);
 
-  useDocumentTitle(filters.campus && activeLocation?.id.startsWith('campus-') ? `Kos dekat ${activeLocation.label}` : 'Cari kos');
+    return filters.loc ? (allLocations.find((pin) => pin.id === filters.loc) ?? null) : null;
+  }, [
+    filters.lat,
+    filters.lng,
+    filters.place,
+    filters.radius,
+    filters.campus,
+    filters.loc,
+    allLocations,
+  ]);
+
+  const documentTitle =
+    filters.campus && activeLocation?.id.startsWith('campus-')
+      ? `Kos dekat ${activeLocation.label}`
+      : 'Cari kos';
+  useDocumentTitle(documentTitle);
 
   const regionOutline = useQuery({
     ...trpc.region.outline.queryOptions({ code: filters.region ?? '00' }),
@@ -195,61 +242,105 @@ export const Search: React.FC = () => {
     retry: false,
   });
   const regionName = filters.region ? (regionOutline.data?.name ?? null) : null;
-  const locationInput = typedInput ?? (activeLocation ? activeLocation.label : regionName ?? filters.q);
+  const fallbackLocationLabel = activeLocation ? activeLocation.label : (regionName ?? filters.q);
+  const locationInput = typedInput ?? fallbackLocationLabel;
   const setLocationInput = (value: string) => setTypedInput(value);
   const clearLocationInput = () => {
     setTypedInput('');
-    updateFilters({ q: '', loc: null, campus: null, lat: null, lng: null, place: null, radius: null, region: null });
+    updateFilters({
+      q: '',
+      loc: null,
+      campus: null,
+      lat: null,
+      lng: null,
+      place: null,
+      radius: null,
+      region: null,
+    });
   };
 
-  const locationPending = !!filters.loc && !activeLocation && universe.isPending;
+  const isLocationPending = !!filters.loc && !activeLocation && universe.isPending;
 
-  const resolveText = filters.q.length >= 2 && filters.lat === null && !filters.loc && !filters.campus && !filters.region;
+  const shouldResolveText =
+    filters.q.length >= 2 &&
+    filters.lat === null &&
+    !filters.loc &&
+    !filters.campus &&
+    !filters.region;
   const regionQuery = useQuery({
     ...trpc.region.search.queryOptions({ q: filters.q, limit: 8 }),
-    enabled: resolveText,
+    enabled: shouldResolveText,
     staleTime: Infinity,
     retry: false,
   });
   const regionHit = useMemo(() => {
-    if (!resolveText || !regionQuery.data) return null;
+    if (!shouldResolveText || !regionQuery.data) {
+      return null;
+    }
     return pickRegion(filters.q, regionQuery.data);
-  }, [resolveText, regionQuery.data, filters.q]);
+  }, [shouldResolveText, regionQuery.data, filters.q]);
   useEffect(() => {
-    if (!regionHit) return;
+    if (!regionHit) {
+      return;
+    }
     setTypedInput((current) => current ?? filters.q);
-    updateFilters({ q: '', loc: null, campus: null, lat: null, lng: null, place: null, radius: null, region: regionHit.code });
+    updateFilters({
+      q: '',
+      loc: null,
+      campus: null,
+      lat: null,
+      lng: null,
+      place: null,
+      radius: null,
+      region: regionHit.code,
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [regionHit]);
-  const regionResolving = resolveText && (regionQuery.isPending || !!regionHit);
-  const resolvePlace = resolveText && !regionResolving;
+  const isRegionResolving = shouldResolveText && (regionQuery.isPending || !!regionHit);
+  const shouldResolvePlace = shouldResolveText && !isRegionResolving;
   const placeQuery = useQuery({
     ...trpc.place.search.queryOptions({ q: filters.q }),
-    enabled: resolvePlace,
+    enabled: shouldResolvePlace,
     staleTime: Infinity,
     retry: false,
   });
-  const placeResolving = resolvePlace && placeQuery.isPending;
+  const isPlaceResolving = shouldResolvePlace && placeQuery.isPending;
   const place = placeQuery.data;
   useEffect(() => {
-    if (!resolvePlace || !place) return;
+    if (!shouldResolvePlace || !place) {
+      return;
+    }
     setTypedInput((current) => current ?? filters.q);
-    updateFilters({ q: '', loc: null, campus: null, lat: place.lat, lng: place.lng, place: place.label, radius: place.radiusMeters });
+    updateFilters({
+      q: '',
+      loc: null,
+      campus: null,
+      lat: place.lat,
+      lng: place.lng,
+      place: place.label,
+      radius: place.radiusMeters,
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resolvePlace, place]);
-  const placeNotice = !resolvePlace
-    ? null
-    : placeQuery.isError
-      ? 'Pencarian lokasi sedang tidak tersedia, jadi kata ini dicari di alamat kos.'
-      : place === null
-        ? `Lokasi "${filters.q}" tidak ditemukan di peta, jadi kata ini dicari di alamat kos.`
-        : null;
+  }, [shouldResolvePlace, place]);
+  let placeNotice: string | null = null;
+  if (shouldResolvePlace) {
+    if (placeQuery.isError) {
+      placeNotice = 'Pencarian lokasi sedang tidak tersedia, jadi kata ini dicari di alamat kos.';
+    } else if (place === null) {
+      placeNotice =
+        `Lokasi "${filters.q}" tidak ditemukan di peta, jadi kata ini dicari di alamat kos.`;
+    }
+  }
   const searchInput = useMemo<KosSearchInput>(
     () => ({
       q: filters.q,
       ...(filters.region ? { regionCode: filters.region } : {}),
       ...(activeLocation
-        ? { lat: activeLocation.coordinates.lat, lng: activeLocation.coordinates.lng, ...(filters.radius ? { radius: filters.radius } : {}) }
+        ? {
+            lat: activeLocation.coordinates.lat,
+            lng: activeLocation.coordinates.lng,
+            ...(filters.radius ? { radius: filters.radius } : {}),
+          }
         : {}),
       gender: filters.gender,
       maxPrice: filters.maxPrice,
@@ -263,30 +354,42 @@ export const Search: React.FC = () => {
   const search = useQuery({
     ...trpc.kos.search.queryOptions(searchInput),
     placeholderData: keepPreviousData,
-    enabled: !locationPending && !placeResolving && !regionResolving,
+    enabled: !isLocationPending && !isPlaceResolving && !isRegionResolving,
   });
-  const searchPending = search.isPending;
-  const searchFailed = search.isError && !search.data;
+  const isSearchPending = search.isPending;
+  const isSearchFailed = search.isError && !search.data;
   const deferredResults = useDeferredValue(search.data);
-  const listPending = searchPending || deferredResults !== search.data;
+  const isListPending = isSearchPending || deferredResults !== search.data;
 
   const scrollKey = `kobo:search-scroll:${location.pathname}${location.search}`;
   const restorePending = useRef(navigationType === 'POP');
   useLayoutEffect(() => {
     const save = () => {
-      if (restorePending.current) return;
-      try { sessionStorage.setItem(scrollKey, String(Math.round(window.scrollY))); } catch {  }
+      if (restorePending.current) {
+        return;
+      }
+      try {
+        sessionStorage.setItem(scrollKey, String(Math.round(window.scrollY)));
+      } catch {
+      }
     };
     window.addEventListener('scroll', save, { passive: true });
     return () => window.removeEventListener('scroll', save);
   }, [scrollKey]);
   useLayoutEffect(() => {
-    if (!restorePending.current || searchPending || deferredResults !== search.data) return;
+    if (!restorePending.current || isSearchPending || deferredResults !== search.data) {
+      return;
+    }
     restorePending.current = false;
-    let y = 0;
-    try { y = Number(sessionStorage.getItem(scrollKey)) || 0; } catch {  }
-    if (y > 0) window.scrollTo({ top: y, left: 0, behavior: 'instant' });
-  }, [searchPending, scrollKey, deferredResults, search.data]);
+    let savedScrollY = 0;
+    try {
+      savedScrollY = Number(sessionStorage.getItem(scrollKey)) || 0;
+    } catch {
+    }
+    if (savedScrollY > 0) {
+      window.scrollTo({ top: savedScrollY, left: 0, behavior: 'instant' });
+    }
+  }, [isSearchPending, scrollKey, deferredResults, search.data]);
 
   const sortedKos = useMemo(() => (deferredResults ?? []).map(kosCardToKos), [deferredResults]);
   const distanceById = useMemo(
@@ -294,19 +397,21 @@ export const Search: React.FC = () => {
     [search.data],
   );
 
-  const applyLocation = (location: LocationPin | null, clearQuery = false) => {
+  const applyLocation = (selectedLocation: LocationPin | null, clearQuery = false) => {
     setTypedInput(null);
-    const geo = location?.source === 'geolocation';
+    const isGeolocation = selectedLocation?.source === 'geolocation';
     updateFilters({
-      loc: location && !geo ? location.id : null,
+      loc: selectedLocation && !isGeolocation ? selectedLocation.id : null,
       campus: null,
-      lat: location && geo ? location.coordinates.lat : null,
-      lng: location && geo ? location.coordinates.lng : null,
+      lat: selectedLocation && isGeolocation ? selectedLocation.coordinates.lat : null,
+      lng: selectedLocation && isGeolocation ? selectedLocation.coordinates.lng : null,
       place: null,
       radius: null,
       region: null,
       ...(clearQuery ? { q: '' } : {}),
-      ...(location && !searchParams.has('sort') ? { sort: 'distance_asc' as const } : {}),
+      ...(selectedLocation && !searchParams.has('sort')
+        ? { sort: 'distance_asc' as const }
+        : {}),
     });
   };
 
@@ -319,7 +424,7 @@ export const Search: React.FC = () => {
     navigator.geolocation.getCurrentPosition(
       (position) => {
         setIsLocating(false);
-        setMapFitVersion((v) => v + 1);
+        setMapFitVersion((version) => version + 1);
         applyLocation(
           {
             id: 'geo-me',
@@ -343,45 +448,68 @@ export const Search: React.FC = () => {
     );
   };
 
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
+  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
 
-    const typed = new FormData(e.currentTarget).get('location');
-    const q = (typeof typed === 'string' ? typed : locationInput).trim();
-    const exactLocation = allLocations.find((loc) => loc.label.toLowerCase() === q.toLowerCase());
+    const typed = new FormData(event.currentTarget).get('location');
+    const query = (typeof typed === 'string' ? typed : locationInput).trim();
+    const exactLocation = allLocations.find(
+      (pin) => pin.label.toLowerCase() === query.toLowerCase(),
+    );
 
     if (exactLocation) {
       applyLocation(exactLocation, true);
       return;
     }
 
-    updateFilters({ q, loc: null, campus: null, lat: null, lng: null, place: null, radius: null, region: null });
+    updateFilters({
+      q: query,
+      loc: null,
+      campus: null,
+      lat: null,
+      lng: null,
+      place: null,
+      radius: null,
+      region: null,
+    });
   };
 
   const handlePickCampus = (campusId: string) => {
     setTypedInput(null);
     defaultedCampusRef.current = campusId;
     updateFilters({
-      q: '', loc: null, campus: campusId, lat: null, lng: null, place: null, radius: null, region: null,
+      q: '',
+      loc: null,
+      campus: campusId,
+      lat: null,
+      lng: null,
+      place: null,
+      radius: null,
+      region: null,
       sort: 'distance_asc',
     });
   };
 
   const handleSearchText = (text: string) => {
-    const q = text.trim();
-    const exactLocation = allLocations.find((loc) => loc.label.toLowerCase() === q.toLowerCase());
-    if (exactLocation) { applyLocation(exactLocation, true); return; }
-    updateFilters({ q, loc: null, campus: null, lat: null, lng: null, place: null, radius: null, region: null });
+    const query = text.trim();
+    const exactLocation = allLocations.find(
+      (pin) => pin.label.toLowerCase() === query.toLowerCase(),
+    );
+    if (exactLocation) {
+      applyLocation(exactLocation, true);
+      return;
+    }
+    updateFilters({
+      q: query,
+      loc: null,
+      campus: null,
+      lat: null,
+      lng: null,
+      place: null,
+      radius: null,
+      region: null,
+    });
   };
-
-  const nearbyCampuses = activeLocation
-    ? CAMPUSES.map((campus) => ({
-        campus,
-        distance: haversineMeters(activeLocation.coordinates, campus.coordinates),
-      }))
-        .filter((item) => item.distance <= NEARBY_CAMPUS_METERS)
-        .sort((a, b) => a.distance - b.distance)
-    : [];
 
   const hasActiveFilters =
     genderFilter !== 'all' ||
@@ -396,7 +524,17 @@ export const Search: React.FC = () => {
     setTypedInput(null);
     const { campus, loc, lat, lng, place, radius, region, sort } = filters;
     setSearchParams(
-      serializeSearchParams({ ...DEFAULT_FILTERS, campus, loc, lat, lng, place, radius, region, sort }),
+      serializeSearchParams({
+        ...DEFAULT_FILTERS,
+        campus,
+        loc,
+        lat,
+        lng,
+        place,
+        radius,
+        region,
+        sort,
+      }),
       { replace: true },
     );
   };
@@ -407,12 +545,23 @@ export const Search: React.FC = () => {
   const sortOptions = [
     { id: 'rating', label: 'Rating Tertinggi' },
     { id: 'price_asc', label: 'Harga Terendah' },
-    { id: 'distance_asc', label: activeLocation ? 'Terdekat dari Titik Lokasi' : 'Terdekat ke Kampus' },
+    {
+      id: 'distance_asc',
+      label: activeLocation ? 'Terdekat dari Titik Lokasi' : 'Terdekat ke Kampus',
+    },
   ] as const;
-  const currentSortLabel = sortOptions.find((o) => o.id === sortBy)?.label ?? 'Urutkan';
+  const currentSortLabel = sortOptions.find((option) => option.id === sortBy)?.label ?? 'Urutkan';
+  const totalKosCount = universe.data ? kosList.length : sortedKos.length;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100vh - var(--header-height))', ['--filter-bar-height' as string]: `${filterBarHeight}px` }}>
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        minHeight: 'calc(100vh - var(--header-height))',
+        ['--filter-bar-height' as string]: `${filterBarHeight}px`,
+      }}
+    >
       <div
         ref={filterBarRef}
         className="search-filter-bar"
@@ -426,9 +575,15 @@ export const Search: React.FC = () => {
           boxShadow: 'var(--shadow-xs)',
         }}
       >
-        <div className="app-container" style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+        <div
+          className="app-container"
+          style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}
+        >
           <div style={{ position: 'relative' }}>
-            <form onSubmit={handleSubmit} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <form
+              onSubmit={handleSubmit}
+              style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+            >
               <CampusSearchField
                 value={locationInput}
                 label="Cari lokasi"
@@ -438,8 +593,33 @@ export const Search: React.FC = () => {
                 onClear={clearLocationInput}
                 onSubmitText={handleSearchText}
                 onPickCampus={(branch) => handlePickCampus(branch.id)}
-                onPickRegion={(region) => { setTypedInput(null); updateFilters({ q: '', loc: null, campus: null, lat: null, lng: null, place: null, radius: null, region: region.code }); }}
-                onPickPoint={(p) => { setTypedInput(null); updateFilters({ q: '', loc: null, campus: null, lat: p.lat, lng: p.lng, place: p.label, radius: 3000, region: null, sort: searchParams.has('sort') ? filters.sort : 'distance_asc' }); }}
+                onPickRegion={(region) => {
+                  setTypedInput(null);
+                  updateFilters({
+                    q: '',
+                    loc: null,
+                    campus: null,
+                    lat: null,
+                    lng: null,
+                    place: null,
+                    radius: null,
+                    region: region.code,
+                  });
+                }}
+                onPickPoint={(point) => {
+                  setTypedInput(null);
+                  updateFilters({
+                    q: '',
+                    loc: null,
+                    campus: null,
+                    lat: point.lat,
+                    lng: point.lng,
+                    place: point.label,
+                    radius: 3000,
+                    region: null,
+                    sort: searchParams.has('sort') ? filters.sort : 'distance_asc',
+                  });
+                }}
                 style={{ flex: 1, minWidth: 0 }}
               />
               <button
@@ -451,7 +631,11 @@ export const Search: React.FC = () => {
               >
                 <LocateFixed size={16} color={isLocating ? 'var(--text-subtle)' : undefined} />
               </button>
-              <Button type="submit" variant="primary" style={{ flexShrink: 0, height: 'var(--control-height-lg)' }}>
+              <Button
+                type="submit"
+                variant="primary"
+                style={{ flexShrink: 0, height: 'var(--control-height-lg)' }}
+              >
                 Cari
               </Button>
             </form>
@@ -475,11 +659,17 @@ export const Search: React.FC = () => {
             )}
 
             {placeNotice && (
-              <p role="status" style={{ marginTop: '0.5rem', fontSize: 'var(--step--1)', color: 'var(--text-muted)' }}>
+              <p
+                role="status"
+                style={{
+                  marginTop: '0.5rem',
+                  fontSize: 'var(--step--1)',
+                  color: 'var(--text-muted)',
+                }}
+              >
                 {placeNotice}
               </p>
             )}
-
           </div>
 
           <div
@@ -517,9 +707,9 @@ export const Search: React.FC = () => {
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' }}>
               <Popover
                 label="Filter pencarian"
-                trigger={(p) => (
+                trigger={(triggerProps) => (
                   <button
-                    {...p}
+                    {...triggerProps}
                     type="button"
                     className={`kobo-control${secondaryFilterCount > 0 ? ' is-active' : ''}`}
                   >
@@ -565,11 +755,21 @@ export const Search: React.FC = () => {
                       >
                         <label
                           htmlFor="search-price"
-                          style={{ fontSize: 'var(--step--2)', color: 'var(--text-muted)', fontWeight: 600 }}
+                          style={{
+                            fontSize: 'var(--step--2)',
+                            color: 'var(--text-muted)',
+                            fontWeight: 600,
+                          }}
                         >
                           Maks. Sewa
                         </label>
-                        <span style={{ fontSize: 'var(--step--1)', fontWeight: 700, color: 'var(--text-main)' }}>
+                        <span
+                          style={{
+                            fontSize: 'var(--step--1)',
+                            fontWeight: 700,
+                            color: 'var(--text-main)',
+                          }}
+                        >
                           {formatJuta(maxPrice)}
                         </span>
                       </div>
@@ -581,7 +781,7 @@ export const Search: React.FC = () => {
                         max={PRICE_MAX}
                         step={PRICE_STEP}
                         value={maxPrice}
-                        onChange={(e) => setMaxPrice(Number(e.target.value))}
+                        onChange={(event) => setMaxPrice(Number(event.target.value))}
                         style={{ ['--fill' as string]: priceFillPercent(maxPrice) }}
                       />
                     </div>
@@ -591,7 +791,11 @@ export const Search: React.FC = () => {
                         <button
                           type="button"
                           onClick={handleResetFilters}
-                          style={{ fontSize: 'var(--step--1)', fontWeight: 600, color: 'var(--text-muted)' }}
+                          style={{
+                            fontSize: 'var(--step--1)',
+                            fontWeight: 600,
+                            color: 'var(--text-muted)',
+                          }}
                         >
                           Reset filter
                         </button>
@@ -607,8 +811,8 @@ export const Search: React.FC = () => {
               <Popover
                 role="menu"
                 label="Urutkan hasil"
-                trigger={(p) => (
-                  <button {...p} type="button" className="kobo-control">
+                trigger={(triggerProps) => (
+                  <button {...triggerProps} type="button" className="kobo-control">
                     {currentSortLabel}
                     <ChevronDown size={14} />
                   </button>
@@ -616,19 +820,19 @@ export const Search: React.FC = () => {
               >
                 {({ close }) => (
                   <>
-                    {sortOptions.map((opt) => (
+                    {sortOptions.map((option) => (
                       <button
-                        key={opt.id}
+                        key={option.id}
                         type="button"
                         role="menuitemradio"
                         className="kobo-optionrow"
-                        aria-checked={sortBy === opt.id}
+                        aria-checked={sortBy === option.id}
                         onClick={() => {
-                          setSortBy(opt.id);
+                          setSortBy(option.id);
                           close();
                         }}
                       >
-                        {opt.label}
+                        {option.label}
                       </button>
                     ))}
                   </>
@@ -639,7 +843,10 @@ export const Search: React.FC = () => {
         </div>
       </div>
 
-      <div className="app-container" style={{ flex: 1, paddingBottom: '1.5rem', paddingTop: '0.85rem' }}>
+      <div
+        className="app-container"
+        style={{ flex: 1, paddingBottom: '1.5rem', paddingTop: '0.85rem' }}
+      >
         {filters.region && !activeLocation && (
           <div
             style={{
@@ -654,9 +861,24 @@ export const Search: React.FC = () => {
             }}
           >
             <MapPin size={15} color="var(--accent)" style={{ flexShrink: 0 }} />
-            <span style={{ fontSize: 'var(--step--1)', fontWeight: 700, color: 'var(--text-main)' }}>{regionName ?? 'Wilayah'}</span>
-            <div style={{ marginLeft: 'auto', fontSize: 'var(--step--2)', color: 'var(--text-muted)' }}>
-              <strong style={{ color: 'var(--text-main)' }}>{sortedKos.length}</strong> kos di {regionName ?? 'wilayah ini'}
+            <span
+              style={{
+                fontSize: 'var(--step--1)',
+                fontWeight: 700,
+                color: 'var(--text-main)',
+              }}
+            >
+              {regionName ?? 'Wilayah'}
+            </span>
+            <div
+              style={{
+                marginLeft: 'auto',
+                fontSize: 'var(--step--2)',
+                color: 'var(--text-muted)',
+              }}
+            >
+              <strong style={{ color: 'var(--text-main)' }}>{sortedKos.length}</strong> kos di{' '}
+              {regionName ?? 'wilayah ini'}
             </div>
           </div>
         )}
@@ -680,40 +902,71 @@ export const Search: React.FC = () => {
               paddingBottom: '6.5rem',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '1rem' }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'baseline',
+                justifyContent: 'space-between',
+                gap: '1rem',
+              }}
+            >
               <div>
-                <h1 style={{ fontSize: 'var(--step-1)', fontWeight: 800, color: 'var(--text-main)' }}>
+                <h1
+                  style={{
+                    fontSize: 'var(--step-1)',
+                    fontWeight: 800,
+                    color: 'var(--text-main)',
+                  }}
+                >
                   {activeLocation ? `Kos di Sekitar ${activeLocation.label}` : 'Semua Kos'}
                 </h1>
-                <p style={{ fontSize: 'var(--step--1)', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
-                  {searchFailed ? null : listPending ? (
-                    'Memuat daftar kos…'
-                  ) : (
-                    <>
-                      Menampilkan <strong>{sortedKos.length}</strong> pilihan dari {universe.data ? kosList.length : sortedKos.length} kos terdaftar
-                    </>
-                  )}
+                <p
+                  style={{
+                    fontSize: 'var(--step--1)',
+                    color: 'var(--text-muted)',
+                    marginTop: '0.15rem',
+                  }}
+                >
+                  {!isSearchFailed &&
+                    (isListPending ? (
+                      'Memuat daftar kos…'
+                    ) : (
+                      <>
+                        Menampilkan <strong>{sortedKos.length}</strong> pilihan dari{' '}
+                        {totalKosCount} kos terdaftar
+                      </>
+                    ))}
                 </p>
               </div>
             </div>
 
-            {searchFailed && (
+            {isSearchFailed && (
               <ErrorState
                 message="Gagal memuat daftar kos. Periksa koneksi Anda lalu coba lagi."
                 onRetry={() => void search.refetch()}
               />
             )}
 
-            <div className="search-cards-grid" aria-busy={listPending} style={searchFailed ? { display: 'none' } : undefined}>
-              {listPending && [0, 1, 2, 3, 4, 5].map((i) => <KosCardSkeleton key={i} />)}
+            <div
+              className="search-cards-grid"
+              aria-busy={isListPending}
+              style={isSearchFailed ? { display: 'none' } : undefined}
+            >
+              {isListPending &&
+                [0, 1, 2, 3, 4, 5].map((skeletonIndex) => <KosCardSkeleton key={skeletonIndex} />)}
               {sortedKos.map((kos, index) => (
                 <div key={kos.id}>
-                  <ListingCard kos={kos} index={index} onOpenSurvey={setVisitKos} distance={activeLocation ? (distanceById.get(kos.id) ?? undefined) : undefined} />
+                  <ListingCard
+                    kos={kos}
+                    index={index}
+                    onOpenSurvey={setVisitKos}
+                    distance={activeLocation ? (distanceById.get(kos.id) ?? undefined) : undefined}
+                  />
                 </div>
               ))}
             </div>
 
-            {!listPending && !searchFailed && sortedKos.length === 0 && (
+            {!isListPending && !isSearchFailed && sortedKos.length === 0 && (
               <div
                 style={{
                   textAlign: 'center',
@@ -724,8 +977,18 @@ export const Search: React.FC = () => {
                 }}
               >
                 <MapPin size={36} color="var(--text-subtle)" style={{ margin: '0 auto 0.85rem' }} />
-                <h3 style={{ fontSize: 'var(--step-0)', fontWeight: 700 }}>Tidak ada kos yang cocok</h3>
-                <p style={{ fontSize: 'var(--step--1)', color: 'var(--text-muted)', marginTop: '0.35rem', maxWidth: '380px', margin: '0.35rem auto 1.25rem' }}>
+                <h3 style={{ fontSize: 'var(--step-0)', fontWeight: 700 }}>
+                  Tidak ada kos yang cocok
+                </h3>
+                <p
+                  style={{
+                    fontSize: 'var(--step--1)',
+                    color: 'var(--text-muted)',
+                    marginTop: '0.35rem',
+                    maxWidth: '380px',
+                    margin: '0.35rem auto 1.25rem',
+                  }}
+                >
                   Coba perluas titik lokasi, naikkan batas sewa, atau kurangi kriteria filter.
                 </p>
                 <Button variant="outline" size="sm" onClick={handleResetFilters}>
@@ -741,7 +1004,8 @@ export const Search: React.FC = () => {
               display: mobileViewMode === 'list' ? 'none' : 'block',
               position: 'sticky',
               top: `calc(var(--header-height) + ${filterBarHeight}px + 1rem)`,
-              height: `min(calc(100vh - var(--header-height) - ${filterBarHeight}px - 3.5rem), 520px)`,
+              height:
+                `min(calc(100vh - var(--header-height) - ${filterBarHeight}px - 3.5rem), 520px)`,
               minHeight: '400px',
               zIndex: 0,
               isolation: 'isolate',
@@ -751,7 +1015,7 @@ export const Search: React.FC = () => {
               kosList={sortedKos}
               activeLocation={activeLocation}
               regionOutline={regionOutline.data ?? null}
-              isLoading={searchPending || search.isPlaceholderData}
+              isLoading={isSearchPending || search.isPlaceholderData}
               fitKey={mapFitVersion}
             />
           </aside>

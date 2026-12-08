@@ -1,5 +1,6 @@
-import React from 'react';
 import { Info } from 'lucide-react';
+import React from 'react';
+
 import { Popover } from './Popover';
 
 interface InfoTipProps {
@@ -13,8 +14,8 @@ export const InfoTip: React.FC<InfoTipProps> = ({ label, children }) => (
     align="left"
     label={`Info: ${label}`}
     panelClassName="kobo-infotip"
-    trigger={(p) => (
-      <button {...p} type="button" className="kobo-infotip__btn" aria-label={`Info: ${label}`}>
+    trigger={(triggerProps) => (
+      <button {...triggerProps} type="button" className="kobo-infotip__btn" aria-label={`Info: ${label}`}>
         <Info size={15} aria-hidden="true" />
       </button>
     )}

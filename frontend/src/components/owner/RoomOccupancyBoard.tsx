@@ -1,10 +1,11 @@
+import { CheckCircle2, ChevronRight, FileText, MessageSquare, MoreHorizontal } from 'lucide-react';
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { MessageSquare, FileText, CheckCircle2, MoreHorizontal, ChevronRight } from 'lucide-react';
+
 import type { BoardRoom } from '../../../../backend/src/trpc/router';
+import { formatDueDate, formatRupiah } from '../../lib/ownerWorkspace';
 import { RoomStatus } from '../../types';
 import { Popover } from '../ui/Popover';
-import { formatDueDate, formatRupiah } from '../../lib/ownerWorkspace';
 
 export const STATUS_META: Record<RoomStatus, { label: string; dot: string }> = {
   paid: { label: 'Lunas', dot: 'var(--status-paid)' },
@@ -57,7 +58,8 @@ export const RoomOccupancyBoard: React.FC<RoomOccupancyBoardProps> = ({
   const filterStatus = controlledStatus ?? internalStatus;
   const setFilterStatus = onFilterStatusChange ?? setInternalStatus;
 
-  const floors = Array.from(new Set(rooms.map((r) => r.floor))).sort((a, b) => a - b);
+  const uniqueFloors = Array.from(new Set(rooms.map((room) => room.floor)));
+  const floors = uniqueFloors.sort((first, second) => first - second);
 
   const filteredRooms = rooms.filter((room) => {
     const matchesStatus = filterStatus === 'all' || room.status === filterStatus;
@@ -65,14 +67,15 @@ export const RoomOccupancyBoard: React.FC<RoomOccupancyBoardProps> = ({
     return matchesStatus && matchesFloor;
   });
 
-  const visibleFloors = floors.filter((f) => filteredRooms.some((r) => r.floor === f));
+  const activeFloorSet = new Set(filteredRooms.map((room) => room.floor));
+  const visibleFloors = floors.filter((floorNumber) => activeFloorSet.has(floorNumber));
 
-  const countFor = (status: RoomStatus | 'all') =>
-    status === 'all' ? rooms.length : rooms.filter((r) => r.status === status).length;
+  const countRoomsForStatus = (status: RoomStatus | 'all') =>
+    status === 'all' ? rooms.length : rooms.filter((room) => room.status === status).length;
 
   const statusFilters: { id: RoomStatus | 'all'; label: string }[] = [
     { id: 'all', label: 'Semua' },
-    ...STATUS_ORDER.map((s) => ({ id: s, label: STATUS_META[s].label })),
+    ...STATUS_ORDER.map((status) => ({ id: status, label: STATUS_META[status].label })),
   ];
 
   const countStyle: React.CSSProperties = {
@@ -81,19 +84,25 @@ export const RoomOccupancyBoard: React.FC<RoomOccupancyBoardProps> = ({
     fontWeight: 600,
   };
 
-  const statusClass = (s: RoomStatus) => (s === 'vacant' ? 'kobo-status kobo-status--hollow' : 'kobo-status');
+  const getStatusClass = (status: RoomStatus) =>
+    status === 'vacant' ? 'kobo-status kobo-status--hollow' : 'kobo-status';
 
-  const btnClass = 'kobo-icon-btn kobo-icon-btn--sm kobo-icon-btn--ghost';
+  const iconButtonClass = 'kobo-icon-btn kobo-icon-btn--sm kobo-icon-btn--ghost';
 
   const renderPrimaryAction = (room: BoardRoom) => {
-    const busy = busyRoomId === room.id;
+    const isBusy = busyRoomId === room.id;
+    const isAwaitingOnline = room.payment?.state === 'AWAITING_ONLINE';
+    const bookingTitle = isAwaitingOnline
+      ? 'Penyewa sedang membayar online. Tunggu sesi pembayaran berakhir.'
+      : 'Tandai Lunas dan aktifkan sewa';
+
     switch (room.status) {
       case 'overdue':
       case 'due':
         return (
           <button
             type="button"
-            className={btnClass}
+            className={iconButtonClass}
             aria-label={`Kirim tagihan WhatsApp Kamar ${room.roomNumber}`}
             title="Kirim tagihan WhatsApp"
             onClick={() => onOpenWhatsApp(room)}
@@ -105,7 +114,7 @@ export const RoomOccupancyBoard: React.FC<RoomOccupancyBoardProps> = ({
         return room.lastReceipt ? (
           <Link
             to={`/kuitansi/${room.lastReceipt.receiptNumber}`}
-            className={btnClass}
+            className={iconButtonClass}
             aria-label={`Lihat kuitansi Kamar ${room.roomNumber}`}
             title="Kuitansi"
           >
@@ -116,10 +125,10 @@ export const RoomOccupancyBoard: React.FC<RoomOccupancyBoardProps> = ({
         return room.invoice ? (
           <button
             type="button"
-            className={btnClass}
-            disabled={busy || room.payment?.state === 'AWAITING_ONLINE'}
+            className={iconButtonClass}
+            disabled={isBusy || isAwaitingOnline}
             aria-label={`Tandai Lunas Kamar ${room.roomNumber}`}
-            title={room.payment?.state === 'AWAITING_ONLINE' ? 'Penyewa sedang membayar online. Tunggu sesi pembayaran berakhir.' : 'Tandai Lunas dan aktifkan sewa'}
+            title={bookingTitle}
             onClick={() => onMarkPaid(room)}
           >
             <CheckCircle2 size={15} />
@@ -130,8 +139,14 @@ export const RoomOccupancyBoard: React.FC<RoomOccupancyBoardProps> = ({
     }
   };
 
+  const boardMinHeight = `${5 + Math.min(rooms.length, 6) * 4}rem`;
+
   return (
-    <section aria-labelledby="room-board-title" className="od-board os-card" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+    <section
+      aria-labelledby="room-board-title"
+      className="od-board os-card"
+      style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}
+    >
       <div
         style={{
           display: 'flex',
@@ -147,21 +162,38 @@ export const RoomOccupancyBoard: React.FC<RoomOccupancyBoardProps> = ({
           </h2>
         </div>
 
-        <div className="od-board__filters" style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+        <div
+          className="od-board__filters"
+          style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}
+        >
           {floors.length > 1 && (
             <div className="kobo-segmented" role="group" aria-label="Filter lantai">
-              <button type="button" aria-pressed={selectedFloor === 'all'} onClick={() => setSelectedFloor('all')}>
+              <button
+                type="button"
+                aria-pressed={selectedFloor === 'all'}
+                onClick={() => setSelectedFloor('all')}
+              >
                 Semua Lantai
               </button>
-              {floors.map((f) => (
-                <button key={f} type="button" aria-pressed={selectedFloor === f} onClick={() => setSelectedFloor(f)}>
-                  Lt. {f}
+              {floors.map((floorNumber) => (
+                <button
+                  key={floorNumber}
+                  type="button"
+                  aria-pressed={selectedFloor === floorNumber}
+                  onClick={() => setSelectedFloor(floorNumber)}
+                >
+                  Lt. {floorNumber}
                 </button>
               ))}
             </div>
           )}
 
-          <div className="kobo-segmented" role="group" aria-label="Filter status kamar" style={{ flexWrap: 'wrap' }}>
+          <div
+            className="kobo-segmented"
+            role="group"
+            aria-label="Filter status kamar"
+            style={{ flexWrap: 'wrap' }}
+          >
             {statusFilters.map((item) => (
               <button
                 key={item.id}
@@ -170,17 +202,22 @@ export const RoomOccupancyBoard: React.FC<RoomOccupancyBoardProps> = ({
                 onClick={() => setFilterStatus(item.id)}
               >
                 {item.label}
-                <span style={countStyle}>{countFor(item.id)}</span>
+                <span style={countStyle}>{countRoomsForStatus(item.id)}</span>
               </button>
             ))}
           </div>
         </div>
       </div>
 
-      <div className="kobo-table-wrap" style={{ ['--od-board-min' as string]: `${5 + Math.min(rooms.length, 6) * 4}rem` }}>
+      <div
+        className="kobo-table-wrap"
+        style={{ ['--od-board-min' as string]: boardMinHeight }}
+      >
         <table className="kobo-table kobo-table--stack" role="table">
           <colgroup>
-            {COLUMN_CLASSES.map((c) => <col key={c} className={`od-col-${c}`} />)}
+            {COLUMN_CLASSES.map((columnClass) => (
+              <col key={columnClass} className={`od-col-${columnClass}`} />
+            ))}
           </colgroup>
           <caption className="od-sr">
             Daftar kamar {kosName} per lantai beserta penghuni, jatuh tempo, dan status pembayaran.
@@ -204,51 +241,92 @@ export const RoomOccupancyBoard: React.FC<RoomOccupancyBoardProps> = ({
               </tr>
             )}
 
-            {visibleFloors.map((floor) => (
-              <React.Fragment key={floor}>
-                {visibleFloors.length > 1 && (
-                  <tr role="row" className="kobo-table__group od-floor">
-                    <th role="rowheader" colSpan={COLUMN_COUNT} scope="colgroup">
-                      Lantai {floor}
-                      <span className="od-floor__count">{filteredRooms.filter((r) => r.floor === floor).length} kamar</span>
-                    </th>
-                  </tr>
-                )}
-                {filteredRooms
-                  .filter((r) => r.floor === floor)
-                  .map((room) => {
+            {visibleFloors.map((floor) => {
+              const floorRooms = filteredRooms.filter((room) => room.floor === floor);
+
+              return (
+                <React.Fragment key={floor}>
+                  {visibleFloors.length > 1 && (
+                    <tr role="row" className="kobo-table__group od-floor">
+                      <th role="rowheader" colSpan={COLUMN_COUNT} scope="colgroup">
+                        Lantai {floor}
+                        <span className="od-floor__count">{floorRooms.length} kamar</span>
+                      </th>
+                    </tr>
+                  )}
+                  {floorRooms.map((room) => {
                     const isVacant = room.status === 'vacant';
-                    const late = room.daysOverdue;
+                    const daysOverdue = room.daysOverdue;
+                    const tenancyId = room.tenancyId;
+                    const isAwaitingOnline = room.payment?.state === 'AWAITING_ONLINE';
+                    const paymentLabel = PAYMENT_LABEL[room.payment?.state ?? 'NONE'];
+                    const markPaidMenuLabel = isAwaitingOnline
+                      ? 'Tandai Lunas (penyewa sedang membayar online)'
+                      : 'Tandai Lunas';
+                    const endActionLabel =
+                      room.status === 'booking' ? 'Batalkan Pesanan' : 'Akhiri Sewa';
+
                     return (
                       <tr role="row" key={room.id}>
                         <td role="cell" data-cell="room">
-                          <div className="kobo-table__strong od-trunc" title={`Kamar ${room.roomNumber}`}>Kamar {room.roomNumber}</div>
-                          <div className="kobo-table__muted od-trunc" style={{ fontSize: 'var(--step--2)' }}>
+                          <div
+                            className="kobo-table__strong od-trunc"
+                            title={`Kamar ${room.roomNumber}`}
+                          >
+                            Kamar {room.roomNumber}
+                          </div>
+                          <div
+                            className="kobo-table__muted od-trunc"
+                            style={{ fontSize: 'var(--step--2)' }}
+                          >
                             {room.type} · {room.size}
                           </div>
                         </td>
-                        <td role="cell" data-cell="price" className="kobo-table__num kobo-table__right">{formatRupiah(room.priceMonthly)}</td>
+                        <td
+                          role="cell"
+                          data-cell="price"
+                          className="kobo-table__num kobo-table__right"
+                        >
+                          {formatRupiah(room.priceMonthly)}
+                        </td>
                         <td role="cell" data-cell="tenant">
                           {isVacant ? (
-                            <span className="kobo-table__muted" aria-label="Belum ada penghuni">&mdash;</span>
+                            <span className="kobo-table__muted" aria-label="Belum ada penghuni">
+                              &mdash;
+                            </span>
                           ) : (
                             <>
-                              {room.tenancyId && onOpenProfile ? (
+                              {tenancyId && onOpenProfile ? (
                                 <button
                                   type="button"
                                   className="od-person"
                                   title={room.tenant?.name}
                                   aria-label={`Lihat profil penyewa Kamar ${room.roomNumber}`}
-                                  onClick={() => onOpenProfile(room.tenancyId!)}
+                                  onClick={() => onOpenProfile(tenancyId)}
                                 >
-                                  <span className="od-trunc">{room.tenant?.name || 'Penghuni aktif'}</span>
-                                  <ChevronRight size={13} aria-hidden="true" style={{ flex: 'none' }} />
+                                  <span className="od-trunc">
+                                    {room.tenant?.name || 'Penghuni aktif'}
+                                  </span>
+                                  <ChevronRight
+                                    size={13}
+                                    aria-hidden="true"
+                                    style={{ flex: 'none' }}
+                                  />
                                 </button>
                               ) : (
-                                <div className="kobo-table__strong od-trunc" title={room.tenant?.name}>{room.tenant?.name || 'Penghuni aktif'}</div>
+                                <div
+                                  className="kobo-table__strong od-trunc"
+                                  title={room.tenant?.name}
+                                >
+                                  {room.tenant?.name || 'Penghuni aktif'}
+                                </div>
                               )}
                               {room.tenant?.campus && (
-                                <div className="kobo-table__muted od-trunc" style={{ fontSize: 'var(--step--2)' }} title={room.tenant.campus}>
+                                <div
+                                  className="kobo-table__muted od-trunc"
+                                  style={{ fontSize: 'var(--step--2)' }}
+                                  title={room.tenant.campus}
+                                >
                                   {room.tenant.campus}
                                 </div>
                               )}
@@ -257,26 +335,43 @@ export const RoomOccupancyBoard: React.FC<RoomOccupancyBoardProps> = ({
                         </td>
                         <td role="cell" data-cell="due">
                           {isVacant ? (
-                            <span className="kobo-table__muted" aria-label="Tidak ada jatuh tempo">&mdash;</span>
+                            <span className="kobo-table__muted" aria-label="Tidak ada jatuh tempo">
+                              &mdash;
+                            </span>
                           ) : (
                             <>
-                              <span className="kobo-table__num">{formatDueDate(room.invoice?.dueDate)}</span>
-                              {late > 0 && (
-                                <div style={{ color: 'var(--status-overdue-text)', fontSize: 'var(--step--2)', fontWeight: 700 }}>
-                                  Terlambat {late} hari
+                              <span className="kobo-table__num">
+                                {formatDueDate(room.invoice?.dueDate)}
+                              </span>
+                              {daysOverdue > 0 && (
+                                <div
+                                  style={{
+                                    color: 'var(--status-overdue-text)',
+                                    fontSize: 'var(--step--2)',
+                                    fontWeight: 700,
+                                  }}
+                                >
+                                  Terlambat {daysOverdue} hari
                                 </div>
                               )}
                             </>
                           )}
                         </td>
                         <td role="cell" data-cell="status">
-                          <span className={statusClass(room.status)} style={{ ['--dot' as string]: STATUS_META[room.status].dot }}>
+                          <span
+                            className={getStatusClass(room.status)}
+                            style={{ ['--dot' as string]: STATUS_META[room.status].dot }}
+                          >
                             <span className="kobo-status__dot" aria-hidden="true" />
                             {STATUS_META[room.status].label}
                           </span>
-                          {PAYMENT_LABEL[room.payment?.state ?? 'NONE'] && (
-                            <div className="kobo-table__muted" style={{ fontSize: 'var(--step--2)', marginTop: '0.2rem' }} data-testid="payment-label">
-                              {PAYMENT_LABEL[room.payment?.state ?? 'NONE']}
+                          {paymentLabel && (
+                            <div
+                              className="kobo-table__muted"
+                              style={{ fontSize: 'var(--step--2)', marginTop: '0.2rem' }}
+                              data-testid="payment-label"
+                            >
+                              {paymentLabel}
                             </div>
                           )}
                         </td>
@@ -288,11 +383,11 @@ export const RoomOccupancyBoard: React.FC<RoomOccupancyBoardProps> = ({
                                 role="menu"
                                 label={`Aksi Kamar ${room.roomNumber}`}
                                 panelClassName="kobo-menu"
-                                trigger={(p) => (
+                                trigger={(triggerProps) => (
                                   <button
-                                    {...p}
+                                    {...triggerProps}
                                     type="button"
-                                    className="kobo-icon-btn kobo-icon-btn--sm kobo-icon-btn--ghost"
+                                    className={iconButtonClass}
                                     aria-label={`Aksi lainnya Kamar ${room.roomNumber}`}
                                     title="Aksi lainnya"
                                   >
@@ -302,12 +397,12 @@ export const RoomOccupancyBoard: React.FC<RoomOccupancyBoardProps> = ({
                               >
                                 {({ close }) => (
                                   <>
-                                    {room.tenancyId && onOpenProfile && (
+                                    {tenancyId && onOpenProfile && (
                                       <button
                                         type="button"
                                         role="menuitem"
                                         onClick={() => {
-                                          onOpenProfile(room.tenancyId!);
+                                          onOpenProfile(tenancyId);
                                           close();
                                         }}
                                       >
@@ -318,13 +413,13 @@ export const RoomOccupancyBoard: React.FC<RoomOccupancyBoardProps> = ({
                                       <button
                                         type="button"
                                         role="menuitem"
-                                        disabled={busyRoomId === room.id || room.payment?.state === 'AWAITING_ONLINE'}
+                                        disabled={busyRoomId === room.id || isAwaitingOnline}
                                         onClick={() => {
                                           onMarkPaid(room);
                                           close();
                                         }}
                                       >
-                                        {room.payment?.state === 'AWAITING_ONLINE' ? 'Tandai Lunas (penyewa sedang membayar online)' : 'Tandai Lunas'}
+                                        {markPaidMenuLabel}
                                       </button>
                                     )}
                                     {(room.status === 'due' || room.status === 'overdue') && (
@@ -340,7 +435,12 @@ export const RoomOccupancyBoard: React.FC<RoomOccupancyBoardProps> = ({
                                       </button>
                                     )}
                                     {room.lastReceipt && (
-                                      <Link to={`/kuitansi/${room.lastReceipt.receiptNumber}`} role="menuitem" className="kobo-menu__link" onClick={close}>
+                                      <Link
+                                        to={`/kuitansi/${room.lastReceipt.receiptNumber}`}
+                                        role="menuitem"
+                                        className="kobo-menu__link"
+                                        onClick={close}
+                                      >
                                         Lihat Kuitansi
                                       </Link>
                                     )}
@@ -355,7 +455,7 @@ export const RoomOccupancyBoard: React.FC<RoomOccupancyBoardProps> = ({
                                         close();
                                       }}
                                     >
-                                      {room.status === 'booking' ? 'Batalkan Pesanan' : 'Akhiri Sewa'}
+                                      {endActionLabel}
                                     </button>
                                   </>
                                 )}
@@ -366,8 +466,9 @@ export const RoomOccupancyBoard: React.FC<RoomOccupancyBoardProps> = ({
                       </tr>
                     );
                   })}
-              </React.Fragment>
-            ))}
+                </React.Fragment>
+              );
+            })}
           </tbody>
         </table>
       </div>

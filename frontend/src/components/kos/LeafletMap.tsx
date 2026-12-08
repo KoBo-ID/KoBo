@@ -1,17 +1,18 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, Circle, GeoJSON, useMap } from 'react-leaflet';
+import { SEARCH_RADIUS_METERS } from '@kobo/shared/search';
+import { useQuery } from '@tanstack/react-query';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { useTRPC } from '../../lib/trpc';
 import { MapPin, Star } from 'lucide-react';
-import { Campus, Kos, LocationPin } from '../../types';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Circle, GeoJSON, MapContainer, Marker, Popup, TileLayer, useMap } from 'react-leaflet';
+import { Link } from 'react-router-dom';
+
 import { CAMPUSES } from '../../data/campuses';
+import { formatRupiah } from '../../lib/format';
+import { useTRPC } from '../../lib/trpc';
+import { Campus, Kos, LocationPin } from '../../types';
 import { formatDistance, haversineMeters } from '../../utils/geo';
 import { SafeImage } from '../ui/SafeImage';
-import { formatRupiah } from '../../lib/format';
-import { SEARCH_RADIUS_METERS } from '@kobo/shared/search';
 import { ClusteredMarkers } from './ClusteredMarkers';
 
 export interface RegionOutline {
@@ -32,9 +33,40 @@ interface LeafletMapProps {
   className?: string;
 }
 
+interface MapViewportControllerProps {
+  pin: LocationPin | null;
+  kosList: Kos[];
+  campuses: Campus[];
+  region: RegionOutline | null;
+  isLoading: boolean;
+  fitKey: number;
+}
+
+interface FitPinViewportOptions {
+  map: L.Map;
+  lat: number;
+  lng: number;
+  radiusMeters: number;
+  isLoading: boolean;
+  kosList: Kos[];
+}
+
 const PIN_ZOOM = 15;
+const DEFAULT_ZOOM = 13;
+const MAX_MAP_ZOOM = 18;
 const REGION_RADIUS_METERS = SEARCH_RADIUS_METERS;
 const NEARBY_CAMPUS_METERS = 3000;
+const METERS_PER_DEGREE_LAT = 111_000;
+const METERS_PER_KILOMETER = 1000;
+const CAMPUS_BOX_LIMIT = 40;
+const THOUSAND = 1000;
+const MILLION = 1_000_000;
+const ACTIVE_MARKER_Z_INDEX = 900;
+const LOCATION_MARKER_Z_INDEX = 1000;
+const DEFAULT_MAP_CENTER: [number, number] = [-6.24, 106.81];
+const EMPTY_BOUNDS = { minLat: 0, maxLat: 0, minLng: 0, maxLng: 0 };
+
+const COMPACT_MILLION_FORMATTER = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 });
 
 const HTML_ESCAPES: Record<string, string> = {
   '&': '&amp;',
@@ -44,31 +76,7 @@ const HTML_ESCAPES: Record<string, string> = {
   "'": '&#39;',
 };
 
-const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, (ch) => HTML_ESCAPES[ch]);
-
-export const formatCompactRupiah = (price: number): string => {
-  const thousands = Math.round(price / 1000);
-  if (thousands < 1000) return `Rp ${thousands}rb`;
-  return `Rp ${new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 }).format(price / 1000000)}jt`;
-};
-
-const priceIconCache = new Map<string, L.DivIcon>();
-const priceIconFor = (label: string, isActive: boolean): L.DivIcon => {
-  const key = `${label}|${isActive}`;
-  let icon = priceIconCache.get(key);
-  if (!icon) {
-    icon = L.divIcon({
-      className: 'kobo-price-marker-wrapper',
-      html: `<div class="kobo-price-pin ${isActive ? 'is-active' : ''}">${escapeHtml(label)}</div>`,
-      iconSize: [76, 28],
-      iconAnchor: [38, 14],
-    });
-    priceIconCache.set(key, icon);
-  }
-  return icon;
-};
-
-const gradCapSvg = `
+const GRAD_CAP_SVG = `
   <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
     <path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/>
     <path d="M22 10v6"/>
@@ -76,7 +84,7 @@ const gradCapSvg = `
   </svg>
 `;
 
-const locationTargetSvg = `
+const LOCATION_TARGET_SVG = `
   <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="12" cy="12" r="7"/>
     <line x1="12" y1="2" x2="12" y2="4"/>
@@ -87,14 +95,110 @@ const locationTargetSvg = `
   </svg>
 `;
 
-const MapViewportController: React.FC<{
-  pin: LocationPin | null;
-  kosList: Kos[];
-  campuses: Campus[];
-  region: RegionOutline | null;
-  isLoading: boolean;
-  fitKey: number;
-}> = ({ pin, kosList, campuses, region, isLoading, fitKey }) => {
+const escapeHtml = (text: string): string =>
+  text.replace(/[&<>"']/g, (character) => HTML_ESCAPES[character]);
+
+export const formatCompactRupiah = (price: number): string => {
+  const thousands = Math.round(price / THOUSAND);
+
+  if (thousands < THOUSAND) {
+    return `Rp ${thousands}rb`;
+  }
+
+  const millions = COMPACT_MILLION_FORMATTER.format(price / MILLION);
+
+  return `Rp ${millions}jt`;
+};
+
+const priceIconCache = new Map<string, L.DivIcon>();
+
+const getPriceIcon = (label: string, isActive: boolean): L.DivIcon => {
+  const cacheKey = `${label}|${isActive}`;
+  const cachedIcon = priceIconCache.get(cacheKey);
+
+  if (cachedIcon) {
+    return cachedIcon;
+  }
+
+  const activeClass = isActive ? 'is-active' : '';
+  const icon = L.divIcon({
+    className: 'kobo-price-marker-wrapper',
+    html: `<div class="kobo-price-pin ${activeClass}">${escapeHtml(label)}</div>`,
+    iconSize: [76, 28],
+    iconAnchor: [38, 14],
+  });
+  priceIconCache.set(cacheKey, icon);
+
+  return icon;
+};
+
+const toCoordinatePairs = (
+  items: { coordinates: { lat: number; lng: number } }[],
+): [number, number][] => items.map((item) => [item.coordinates.lat, item.coordinates.lng]);
+
+const isWithinBounds = (
+  coordinates: { lat: number; lng: number },
+  bounds: RegionOutline['bbox'],
+): boolean =>
+  coordinates.lat >= bounds.minLat &&
+  coordinates.lat <= bounds.maxLat &&
+  coordinates.lng >= bounds.minLng &&
+  coordinates.lng <= bounds.maxLng;
+
+const fitPinViewport = ({
+  map,
+  lat,
+  lng,
+  radiusMeters,
+  isLoading,
+  kosList,
+}: FitPinViewportOptions): void => {
+  if (radiusMeters > REGION_RADIUS_METERS) {
+    map.fitBounds(L.latLng(lat, lng).toBounds(radiusMeters * 2), {
+      padding: [24, 24],
+      animate: true,
+    });
+    return;
+  }
+
+  const effectiveRadius = radiusMeters > 0 ? radiusMeters : SEARCH_RADIUS_METERS;
+
+  if (isLoading) {
+    map.fitBounds(L.latLng(lat, lng).toBounds(effectiveRadius * 2), {
+      padding: [24, 24],
+      maxZoom: PIN_ZOOM,
+      animate: true,
+    });
+    return;
+  }
+
+  const kosPoints = toCoordinatePairs(kosList);
+
+  if (kosPoints.length > 0) {
+    map.fitBounds(L.latLngBounds([[lat, lng], ...kosPoints]), {
+      paddingTopLeft: [72, 60],
+      paddingBottomRight: [56, 36],
+      maxZoom: PIN_ZOOM,
+      animate: true,
+    });
+    return;
+  }
+
+  map.fitBounds(L.latLng(lat, lng).toBounds(effectiveRadius * 2), {
+    padding: [32, 32],
+    maxZoom: PIN_ZOOM,
+    animate: true,
+  });
+};
+
+const MapViewportController: React.FC<MapViewportControllerProps> = ({
+  pin,
+  kosList,
+  campuses,
+  region,
+  isLoading,
+  fitKey,
+}) => {
   const map = useMap();
   const [viewportVersion, setViewportVersion] = useState(0);
   const kosListRef = useRef(kosList);
@@ -113,7 +217,7 @@ const MapViewportController: React.FC<{
   const pinRadius = pin?.radiusMeters ?? 0;
   const pinKey = pinLat !== null && pinLng !== null ? `${pinLat},${pinLng},${pinRadius}` : 'none';
   const kosKey = useMemo(
-    () => kosList.map((k) => `${k.id}:${k.coordinates.lat},${k.coordinates.lng}`).join('|'),
+    () => kosList.map((kos) => `${kos.id}:${kos.coordinates.lat},${kos.coordinates.lng}`).join('|'),
     [kosList],
   );
 
@@ -123,9 +227,11 @@ const MapViewportController: React.FC<{
 
     const observer = new ResizeObserver(() => {
       const isVisible = container.clientWidth > 0 && container.clientHeight > 0;
+
       if (isVisible && !wasVisible) {
         setViewportVersion((version) => version + 1);
       }
+
       wasVisible = isVisible;
     });
     observer.observe(container);
@@ -135,63 +241,47 @@ const MapViewportController: React.FC<{
 
   useEffect(() => {
     const container = map.getContainer();
-    if (container.clientWidth === 0 || container.clientHeight === 0) return;
+
+    if (container.clientWidth === 0 || container.clientHeight === 0) {
+      return;
+    }
 
     map.invalidateSize();
 
     if (region) {
-      const b = region.bbox;
-      map.fitBounds([[b.minLat, b.minLng], [b.maxLat, b.maxLng]], { padding: [24, 24], animate: true });
-      return;
-    }
-
-    if (pinLat !== null && pinLng !== null && pinRadius > REGION_RADIUS_METERS) {
-      map.fitBounds(L.latLng(pinLat, pinLng).toBounds(pinRadius * 2), { padding: [24, 24], animate: true });
+      const { minLat, minLng, maxLat, maxLng } = region.bbox;
+      map.fitBounds(
+        [
+          [minLat, minLng],
+          [maxLat, maxLng],
+        ],
+        { padding: [24, 24], animate: true },
+      );
       return;
     }
 
     if (pinLat !== null && pinLng !== null) {
-      const effectiveRadius = pinRadius > 0 ? pinRadius : SEARCH_RADIUS_METERS;
-      if (isLoading) {
-        map.fitBounds(L.latLng(pinLat, pinLng).toBounds(effectiveRadius * 2), {
-          padding: [24, 24],
-          maxZoom: PIN_ZOOM,
-          animate: true,
-        });
-        return;
-      }
-
-      const kosPoints = kosListRef.current.map(
-        (k) => [k.coordinates.lat, k.coordinates.lng] as [number, number],
-      );
-      if (kosPoints.length > 0) {
-        map.fitBounds(L.latLngBounds([[pinLat, pinLng], ...kosPoints]), {
-          paddingTopLeft: [72, 60],
-          paddingBottomRight: [56, 36],
-          maxZoom: PIN_ZOOM,
-          animate: true,
-        });
-      } else {
-        map.fitBounds(L.latLng(pinLat, pinLng).toBounds(effectiveRadius * 2), {
-          padding: [32, 32],
-          maxZoom: PIN_ZOOM,
-          animate: true,
-        });
-      }
+      fitPinViewport({
+        map,
+        lat: pinLat,
+        lng: pinLng,
+        radiusMeters: pinRadius,
+        isLoading,
+        kosList: kosListRef.current,
+      });
       return;
     }
 
-    if (isLoading) return;
+    if (isLoading) {
+      return;
+    }
 
-    const kosPoints = kosListRef.current.map(
-      (k) => [k.coordinates.lat, k.coordinates.lng] as [number, number],
-    );
-    const points: [number, number][] =
-      kosPoints.length > 0
-        ? kosPoints
-        : campusesRef.current.map((c) => [c.coordinates.lat, c.coordinates.lng] as [number, number]);
-    if (points.length > 0) {
-      map.fitBounds(L.latLngBounds(points), { padding: [36, 36], maxZoom: 13 });
+    const kosPoints = toCoordinatePairs(kosListRef.current);
+    const fallbackPoints =
+      kosPoints.length > 0 ? kosPoints : toCoordinatePairs(campusesRef.current);
+
+    if (fallbackPoints.length > 0) {
+      map.fitBounds(L.latLngBounds(fallbackPoints), { padding: [36, 36], maxZoom: DEFAULT_ZOOM });
     }
   }, [pinKey, pinLat, pinLng, pinRadius, kosKey, isLoading, fitKey, map, viewportVersion, region]);
 
@@ -210,31 +300,64 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
   className = '',
 }) => {
   const trpc = useTRPC();
-  const box = useMemo(() => {
-    if (regionOutline) return regionOutline.bbox;
-    if (!activeLocation) return null;
-    const d = NEARBY_CAMPUS_METERS / 111_000;
+
+  const searchBounds = useMemo(() => {
+    if (regionOutline) {
+      return regionOutline.bbox;
+    }
+
+    if (!activeLocation) {
+      return null;
+    }
+
+    const degreeDelta = NEARBY_CAMPUS_METERS / METERS_PER_DEGREE_LAT;
     const { lat, lng } = activeLocation.coordinates;
-    return { minLat: lat - d, maxLat: lat + d, minLng: lng - d, maxLng: lng + d };
+
+    return {
+      minLat: lat - degreeDelta,
+      maxLat: lat + degreeDelta,
+      minLng: lng - degreeDelta,
+      maxLng: lng + degreeDelta,
+    };
   }, [activeLocation, regionOutline]);
-  const campusBox = useQuery({ ...trpc.campus.inBox.queryOptions({ ...(box ?? { minLat: 0, maxLat: 0, minLng: 0, maxLng: 0 }), limit: 40 }), enabled: !!box });
+
+  const campusBox = useQuery({
+    ...trpc.campus.inBox.queryOptions({
+      ...(searchBounds ?? EMPTY_BOUNDS),
+      limit: CAMPUS_BOX_LIMIT,
+    }),
+    enabled: Boolean(searchBounds),
+  });
+
   const nearbyCampuses = useMemo(() => {
     if (campusBox.data) {
-      return campusBox.data.map((c) => ({ id: c.id, name: c.name, shortName: c.shortName, city: c.city, coordinates: { lat: c.lat, lng: c.lng } })) as Campus[];
+      return campusBox.data.map((campus) => ({
+        id: campus.id,
+        name: campus.name,
+        shortName: campus.shortName,
+        city: campus.city,
+        coordinates: { lat: campus.lat, lng: campus.lng },
+      })) as Campus[];
     }
+
     if (regionOutline) {
-      const b = regionOutline.bbox;
-      return CAMPUSES.filter((c) => c.coordinates.lat >= b.minLat && c.coordinates.lat <= b.maxLat && c.coordinates.lng >= b.minLng && c.coordinates.lng <= b.maxLng);
+      return CAMPUSES.filter((campus) => isWithinBounds(campus.coordinates, regionOutline.bbox));
     }
-    if (!activeLocation) return [];
+
+    if (!activeLocation) {
+      return [];
+    }
+
     return CAMPUSES.filter(
-      (campus) => haversineMeters(activeLocation.coordinates, campus.coordinates) <= NEARBY_CAMPUS_METERS
+      (campus) =>
+        haversineMeters(activeLocation.coordinates, campus.coordinates) <= NEARBY_CAMPUS_METERS,
     );
   }, [activeLocation, regionOutline, campusBox.data]);
 
   const center: [number, number] = activeLocation
     ? [activeLocation.coordinates.lat, activeLocation.coordinates.lng]
-    : [-6.24, 106.81];
+    : DEFAULT_MAP_CENTER;
+  const activeRadius = activeLocation?.radiusMeters ?? SEARCH_RADIUS_METERS;
 
   return (
     <div
@@ -254,8 +377,8 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
     >
       <MapContainer
         center={center}
-        zoom={13}
-        maxZoom={18}
+        zoom={DEFAULT_ZOOM}
+        maxZoom={MAX_MAP_ZOOM}
         scrollWheelZoom={true}
         style={{ width: '100%', height: '100%', background: 'var(--bg-muted)' }}
       >
@@ -278,13 +401,17 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
             key={regionOutline.name}
             data={regionOutline.polygon}
             interactive={false}
-            style={{ color: 'hsl(190, 95%, 36%)', weight: 2, opacity: 0.9, fillColor: 'hsl(190, 95%, 42%)', fillOpacity: 0.05 }}
+            style={{
+              color: 'hsl(190, 95%, 36%)',
+              weight: 2,
+              opacity: 0.9,
+              fillColor: 'hsl(190, 95%, 42%)',
+              fillOpacity: 0.05,
+            }}
           />
         )}
 
-        {activeLocation && (() => {
-          const activeRadius = activeLocation.radiusMeters ?? SEARCH_RADIUS_METERS;
-          return (
+        {activeLocation && (
           <>
             <Circle
               center={[activeLocation.coordinates.lat, activeLocation.coordinates.lng]}
@@ -301,29 +428,52 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
 
             <Marker
               position={[activeLocation.coordinates.lat, activeLocation.coordinates.lng]}
-              zIndexOffset={1000}
+              zIndexOffset={LOCATION_MARKER_Z_INDEX}
               icon={L.divIcon({
                 className: 'kobo-location-marker-wrapper',
-                html: `<div class="kobo-location-pin"><span class="kobo-location-pin__chip">${locationTargetSvg}<span>Titik Lokasi &middot; ${escapeHtml(activeLocation.label)}</span></span><span class="kobo-location-pin__dot"></span></div>`,
+                html: `<div class="kobo-location-pin"><span class="kobo-location-pin__chip">${LOCATION_TARGET_SVG}<span>Titik Lokasi &middot; ${escapeHtml(activeLocation.label)}</span></span><span class="kobo-location-pin__dot"></span></div>`,
                 iconSize: [0, 0],
                 iconAnchor: [0, 0],
               })}
             >
               <Popup>
                 <div style={{ minWidth: '200px', fontFamily: 'var(--font-sans)' }}>
-                  <div style={{ fontWeight: 800, fontSize: 'var(--step--1)', color: 'var(--text-main)' }}>
+                  <div
+                    style={{
+                      fontWeight: 800,
+                      fontSize: 'var(--step--1)',
+                      color: 'var(--text-main)',
+                    }}
+                  >
                     {activeLocation.label}
                   </div>
-                  <div style={{ fontSize: 'var(--step--2)', color: 'var(--text-muted)', marginTop: '0.1rem' }}>
+                  <div
+                    style={{
+                      fontSize: 'var(--step--2)',
+                      color: 'var(--text-muted)',
+                      marginTop: '0.1rem',
+                    }}
+                  >
                     {activeLocation.area}, {activeLocation.city}
                   </div>
-                  <div style={{ fontSize: 'var(--step--2)', color: 'var(--text-muted)', marginTop: '0.45rem', lineHeight: 1.5 }}>
-                    Titik acuan pencarian. Menampilkan <strong style={{ color: 'var(--text-main)' }}>{kosList.length} kos</strong>
+                  <div
+                    style={{
+                      fontSize: 'var(--step--2)',
+                      color: 'var(--text-muted)',
+                      marginTop: '0.45rem',
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    Titik acuan pencarian. Menampilkan{' '}
+                    <strong style={{ color: 'var(--text-main)' }}>{kosList.length} kos</strong>
                     {nearbyCampuses.length > 0 && (
                       <>
-                        {' '}dan <strong style={{ color: 'var(--text-main)' }}>{nearbyCampuses.length} kampus</strong> di radius {Math.round(
-                          activeRadius / 1000
-                        )} km.
+                        {' '}
+                        dan{' '}
+                        <strong style={{ color: 'var(--text-main)' }}>
+                          {nearbyCampuses.length} kampus
+                        </strong>{' '}
+                        di radius {Math.round(activeRadius / METERS_PER_KILOMETER)} km.
                       </>
                     )}
                   </div>
@@ -331,8 +481,7 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
               </Popup>
             </Marker>
           </>
-          );
-        })()}
+        )}
 
         {nearbyCampuses.map((campus) => (
           <Marker
@@ -340,18 +489,39 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
             position={[campus.coordinates.lat, campus.coordinates.lng]}
             icon={L.divIcon({
               className: 'kobo-poi-marker-wrapper',
-              html: `<div class="kobo-poi-pin" title="${escapeHtml(campus.name)}">${gradCapSvg}<span>${escapeHtml(campus.name)}</span></div>`,
+              html: `<div class="kobo-poi-pin" title="${escapeHtml(campus.name)}">${GRAD_CAP_SVG}<span>${escapeHtml(campus.name)}</span></div>`,
               iconSize: [0, 0],
               iconAnchor: [0, 0],
             })}
           >
             <Popup>
               <div style={{ minWidth: '180px', fontFamily: 'var(--font-sans)' }}>
-                <div style={{ fontWeight: 800, fontSize: 'var(--step--1)', color: 'var(--text-main)' }}>{campus.name}</div>
-                <div style={{ fontSize: 'var(--step--2)', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
+                <div
+                  style={{
+                    fontWeight: 800,
+                    fontSize: 'var(--step--1)',
+                    color: 'var(--text-main)',
+                  }}
+                >
+                  {campus.name}
+                </div>
+                <div
+                  style={{
+                    fontSize: 'var(--step--2)',
+                    color: 'var(--text-muted)',
+                    marginTop: '0.15rem',
+                  }}
+                >
                   {campus.city}
                   {activeLocation && (
-                    <> &middot; {formatDistance(haversineMeters(activeLocation.coordinates, campus.coordinates))} dari titik lokasi</>
+                    <>
+                      {' '}
+                      &middot;{' '}
+                      {formatDistance(
+                        haversineMeters(activeLocation.coordinates, campus.coordinates),
+                      )}{' '}
+                      dari titik lokasi
+                    </>
                   )}
                 </div>
               </div>
@@ -360,73 +530,118 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
         ))}
 
         <ClusteredMarkers>
-        {kosList.map((kos) => {
-          const isActive = hoveredKosId === kos.id;
+          {kosList.map((kos) => {
+            const isActive = hoveredKosId === kos.id;
+            const priceIcon = getPriceIcon(formatCompactRupiah(kos.priceMonthlyStart), isActive);
 
-          const priceIcon = priceIconFor(formatCompactRupiah(kos.priceMonthlyStart), isActive);
-
-          return (
-            <Marker
-              key={kos.id}
-              position={[kos.coordinates.lat, kos.coordinates.lng]}
-              icon={priceIcon}
-              zIndexOffset={isActive ? 900 : 0}
-              eventHandlers={{
-                mouseover: () => onHoverKos && onHoverKos(kos.id),
-                mouseout: () => onHoverKos && onHoverKos(null),
-              }}
-            >
-              <Popup>
-                <div style={{ width: '220px', fontFamily: 'var(--font-sans)', padding: '0.2rem' }}>
-                  <SafeImage
-                    src={kos.images[0]}
-                    alt={kos.name}
-                    style={{
-                      width: '100%',
-                      height: '110px',
-                      borderRadius: '6px',
-                      objectFit: 'cover',
-                      marginBottom: '0.45rem',
-                    }}
-                  />
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <span style={{ fontSize: 'var(--step--2)', color: 'var(--text-muted)', textTransform: 'capitalize' }}>
-                      Kos {kos.gender}
-                    </span>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.2rem', fontSize: 'var(--step--2)', fontWeight: 700, color: 'var(--status-due-text)' }}>
-                      <Star size={12} fill="var(--accent)" />
-                      <span>{kos.rating}</span>
-                    </div>
-                  </div>
-                  <h4 style={{ fontSize: 'var(--step--1)', fontWeight: 700, margin: '0.2rem 0', color: 'var(--text-main)' }}>
-                    {kos.name}
-                  </h4>
-                  <div style={{ fontSize: 'var(--step--1)', fontWeight: 800, color: 'var(--primary)', margin: '0.25rem 0' }}>
-                    {formatRupiah(kos.priceMonthlyStart)}
-                    <span style={{ fontSize: 'var(--step--2)', fontWeight: 500, color: 'var(--text-muted)' }}> /bln</span>
-                  </div>
-                  <Link
-                    to={`/kos/${kos.id}`}
-                    style={{
-                      display: 'block',
-                      textAlign: 'center',
-                      backgroundColor: 'var(--primary)',
-                      color: 'var(--text-inverse)',
-                      padding: '0.4rem',
-                      borderRadius: '6px',
-                      fontSize: 'var(--step--2)',
-                      fontWeight: 700,
-                      textDecoration: 'none',
-                      marginTop: '0.5rem',
-                    }}
+            return (
+              <Marker
+                key={kos.id}
+                position={[kos.coordinates.lat, kos.coordinates.lng]}
+                icon={priceIcon}
+                zIndexOffset={isActive ? ACTIVE_MARKER_Z_INDEX : 0}
+                eventHandlers={{
+                  mouseover: () => onHoverKos && onHoverKos(kos.id),
+                  mouseout: () => onHoverKos && onHoverKos(null),
+                }}
+              >
+                <Popup>
+                  <div
+                    style={{ width: '220px', fontFamily: 'var(--font-sans)', padding: '0.2rem' }}
                   >
-                    Lihat Kamar
-                  </Link>
-                </div>
-              </Popup>
-            </Marker>
-          );
-        })}
+                    <SafeImage
+                      src={kos.images[0]}
+                      alt={kos.name}
+                      style={{
+                        width: '100%',
+                        height: '110px',
+                        borderRadius: '6px',
+                        objectFit: 'cover',
+                        marginBottom: '0.45rem',
+                      }}
+                    />
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontSize: 'var(--step--2)',
+                          color: 'var(--text-muted)',
+                          textTransform: 'capitalize',
+                        }}
+                      >
+                        Kos {kos.gender}
+                      </span>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.2rem',
+                          fontSize: 'var(--step--2)',
+                          fontWeight: 700,
+                          color: 'var(--status-due-text)',
+                        }}
+                      >
+                        <Star size={12} fill="var(--accent)" />
+                        <span>{kos.rating}</span>
+                      </div>
+                    </div>
+                    <h4
+                      style={{
+                        fontSize: 'var(--step--1)',
+                        fontWeight: 700,
+                        margin: '0.2rem 0',
+                        color: 'var(--text-main)',
+                      }}
+                    >
+                      {kos.name}
+                    </h4>
+                    <div
+                      style={{
+                        fontSize: 'var(--step--1)',
+                        fontWeight: 800,
+                        color: 'var(--primary)',
+                        margin: '0.25rem 0',
+                      }}
+                    >
+                      {formatRupiah(kos.priceMonthlyStart)}
+                      <span
+                        style={{
+                          fontSize: 'var(--step--2)',
+                          fontWeight: 500,
+                          color: 'var(--text-muted)',
+                        }}
+                      >
+                        {' '}
+                        /bln
+                      </span>
+                    </div>
+                    <Link
+                      to={`/kos/${kos.id}`}
+                      style={{
+                        display: 'block',
+                        textAlign: 'center',
+                        backgroundColor: 'var(--primary)',
+                        color: 'var(--text-inverse)',
+                        padding: '0.4rem',
+                        borderRadius: '6px',
+                        fontSize: 'var(--step--2)',
+                        fontWeight: 700,
+                        textDecoration: 'none',
+                        marginTop: '0.5rem',
+                      }}
+                    >
+                      Lihat Kamar
+                    </Link>
+                  </div>
+                </Popup>
+              </Marker>
+            );
+          })}
         </ClusteredMarkers>
       </MapContainer>
 

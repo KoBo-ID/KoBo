@@ -1,67 +1,106 @@
 import React, { useEffect, useRef, useState } from 'react';
+
 import { BuildingPoster } from './BuildingPoster';
 
+const MIN_3D_VIEWPORT_WIDTH_PX = 768;
+const SCENE_OBSERVER_ROOT_MARGIN = '200px';
+
 function shouldLoad3D(): boolean {
-  if (typeof window === 'undefined') return false;
-  if (window.innerWidth < 768) return false;
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
-  if (!('IntersectionObserver' in window)) return false;
+  if (typeof window === 'undefined') {
+    return false;
+  }
+  if (window.innerWidth < MIN_3D_VIEWPORT_WIDTH_PX) {
+    return false;
+  }
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    return false;
+  }
+  if (!('IntersectionObserver' in window)) {
+    return false;
+  }
+
   try {
-    const c = document.createElement('canvas');
-    if (!c.getContext('webgl2')) return false;
+    const canvas = document.createElement('canvas');
+
+    if (!canvas.getContext('webgl2')) {
+      return false;
+    }
   } catch {
     return false;
   }
+
   return true;
 }
 
 export const HeroScene: React.FC = () => {
-  const host = useRef<HTMLDivElement>(null);
-  const [armed, setArmed] = useState(false);
-  const [live, setLive] = useState(false);
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [isArmed, setIsArmed] = useState(false);
+  const [isLive, setIsLive] = useState(false);
 
   useEffect(() => {
-    const el = host.current;
-    if (!el || !shouldLoad3D()) return;
-    const io = new IntersectionObserver(
+    const container = hostRef.current;
+
+    if (!container || !shouldLoad3D()) {
+      return;
+    }
+
+    const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setArmed(true);
-          io.disconnect();
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setIsArmed(true);
+          observer.disconnect();
         }
       },
-      { rootMargin: '200px' }
+      { rootMargin: SCENE_OBSERVER_ROOT_MARGIN },
     );
-    io.observe(el);
-    return () => io.disconnect();
+
+    observer.observe(container);
+
+    return () => observer.disconnect();
   }, []);
 
   useEffect(() => {
-    const el = host.current;
-    if (!armed || !el) return;
-    let cancelled = false;
-    let stop: (() => void) | undefined;
-    import('./scene/building')
-      .then((m) => {
-        if (cancelled) return;
-        stop = m.start(el, () => {
-          if (!cancelled) setLive(true);
+    const container = hostRef.current;
+
+    if (!isArmed || !container) {
+      return;
+    }
+
+    let isCancelled = false;
+    let stopScene: (() => void) | undefined;
+
+    const loadScene = async () => {
+      try {
+        const buildingModule = await import('./scene/building');
+
+        if (isCancelled) {
+          return;
+        }
+
+        stopScene = buildingModule.start(container, () => {
+          if (!isCancelled) {
+            setIsLive(true);
+          }
         });
-      })
-      .catch(() => {
-      });
-    return () => {
-      cancelled = true;
-      stop?.();
-      setLive(false);
+      } catch {
+        return;
+      }
     };
-  }, [armed]);
+
+    void loadScene();
+
+    return () => {
+      isCancelled = true;
+      stopScene?.();
+      setIsLive(false);
+    };
+  }, [isArmed]);
 
   return (
-    <div className="kobo-hero-canvas" ref={host}>
+    <div className="kobo-hero-canvas" ref={hostRef}>
       <BuildingPoster
-        className={`kobo-hero-canvas__poster${live ? ' is-hidden' : ''}`}
-        decorative={live}
+        className={`kobo-hero-canvas__poster${isLive ? ' is-hidden' : ''}`}
+        decorative={isLive}
       />
     </div>
   );

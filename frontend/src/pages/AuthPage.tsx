@@ -1,35 +1,65 @@
+import { useMutation } from '@tanstack/react-query';
+import { ArrowLeft, Check } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Check } from 'lucide-react';
-import { useMutation } from '@tanstack/react-query';
-import { AuthForm, clearPendingGoogleTerms, clearSignup, readPendingGoogleTerms, readSignup, writeSignup } from '../components/auth/AuthForm';
+
+import ownerPhoto from '../assets/room-living.webp';
+import seekerPhoto from '../assets/room-survey.webp';
+import {
+  AuthForm,
+  clearPendingGoogleTerms,
+  clearSignup,
+  readPendingGoogleTerms,
+  readSignup,
+  writeSignup,
+} from '../components/auth/AuthForm';
 import { OwnerDataStep } from '../components/auth/OwnerDataStep';
 import { OwnerDocsStep } from '../components/auth/OwnerDocsStep';
-import { clearKtmDraft, searchTarget, StudentPendingCard, StudentVerifyStep } from '../components/auth/StudentVerifyStep';
+import {
+  clearKtmDraft,
+  searchTarget,
+  StudentPendingCard,
+  StudentVerifyStep,
+} from '../components/auth/StudentVerifyStep';
 import { Button } from '../components/ui/Button';
 import { Notice } from '../components/ui/Notice';
 import { Stepper } from '../components/ui/Stepper';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { messageForError } from '../lib/errors';
 import { safeNext } from '../lib/safeNext';
-import { GOOGLE_RETURN_FLAG, clearGoogleRoundTrip, takeGoogleReturnError, useAuthActions, useSession } from '../lib/session';
+import {
+  clearGoogleRoundTrip,
+  GOOGLE_RETURN_FLAG,
+  takeGoogleReturnError,
+  useAuthActions,
+  useSession,
+} from '../lib/session';
 import { useTRPC } from '../lib/trpc';
-import seekerPhoto from '../assets/room-survey.webp';
-import ownerPhoto from '../assets/room-living.webp';
 import '../styles/auth-page.css';
 
 const OWNER_WORKSPACE = /^\/owner\/(dashboard|kos|reviews)(?:[/?#]|$)/;
+const OWNER_DATA_STEP = 3;
+const OWNER_DOCS_STEP = 4;
+const STUDENT_VERIFY_STEP = 3;
 
 type AuthRole = 'seeker' | 'owner';
 
 const ASIDE: Record<AuthRole, { title: string; points: string[] }> = {
   seeker: {
     title: 'Temukan kos yang cocok, dekat kampus Anda.',
-    points: ['Ajukan sewa, bayar setelah disetujui pemilik', 'Harga dan fasilitas yang jelas', 'Kuitansi digital untuk setiap pembayaran'],
+    points: [
+      'Ajukan sewa, bayar setelah disetujui pemilik',
+      'Harga dan fasilitas yang jelas',
+      'Kuitansi digital untuk setiap pembayaran',
+    ],
   },
   owner: {
     title: 'Kelola kos Anda dengan lebih tenang.',
-    points: ['Papan okupansi dengan 5 status kamar', 'Pengajuan sewa dan survey dari mahasiswa di satu tempat', 'Kuitansi digital sekali klik'],
+    points: [
+      'Papan okupansi dengan 5 status kamar',
+      'Pengajuan sewa dan survey dari mahasiswa di satu tempat',
+      'Kuitansi digital sekali klik',
+    ],
   },
 };
 
@@ -60,62 +90,102 @@ export const AuthPage: React.FC = () => {
   const [termsSaving, setTermsSaving] = useState(false);
 
   const urlStep = Math.max(0, Math.floor(Number(params.get('langkah'))) || 0);
-  const role: AuthRole = (params.get('peran') ?? (urlStep > 0 && stored.role === 'owner' ? 'pemilik' : '')) === 'pemilik' ? 'owner' : 'seeker';
-  const next = safeNext(params.get('next') ?? (urlStep > 0 ? stored.next : null), role === 'owner' ? '/owner/login' : '/');
+  const storedRoleParam = urlStep > 0 && stored.role === 'owner' ? 'pemilik' : '';
+  const roleParam = params.get('peran') ?? storedRoleParam;
+  const role: AuthRole = roleParam === 'pemilik' ? 'owner' : 'seeker';
+  const nextFallback = role === 'owner' ? '/owner/login' : '/';
+  const next = safeNext(params.get('next') ?? (urlStep > 0 ? stored.next : null), nextFallback);
   const backTo = OWNER_WORKSPACE.test(next) ? '/' : next;
   const baseSteps = role === 'owner' ? OWNER_STEPS : STUDENT_STEPS;
-  const svState = me?.studentVerification.state;
-  const steps: { id: string; label: string; status?: 'done' | 'current' | 'pending'; caption?: string }[] =
-    role === 'seeker' && me && !me.campusVerified && (svState === 'PENDING' || svState === 'REJECTED')
-      ? baseSteps.map((s) => (s.id === 'mahasiswa' ? { ...s, status: 'current' as const, caption: svState === 'PENDING' ? 'Menunggu pemeriksaan' : 'Perlu diperbaiki' } : s))
-      : baseSteps;
-  const toCheckout = next.startsWith('/checkout/');
-  const doneIdx = steps.length + 1;
+  const studentVerificationState = me?.studentVerification.state;
+  const isStudentVerifyOpen =
+    role === 'seeker' &&
+    !!me &&
+    !me.campusVerified &&
+    (studentVerificationState === 'PENDING' || studentVerificationState === 'REJECTED');
+  const studentStepCaption =
+    studentVerificationState === 'PENDING' ? 'Menunggu pemeriksaan' : 'Perlu diperbaiki';
+  const markStudentStep = (baseStep: (typeof baseSteps)[number]) =>
+    baseStep.id === 'mahasiswa'
+      ? { ...baseStep, status: 'current' as const, caption: studentStepCaption }
+      : baseStep;
+  const steps: {
+    id: string;
+    label: string;
+    status?: 'done' | 'current' | 'pending';
+    caption?: string;
+  }[] = isStudentVerifyOpen ? baseSteps.map(markStudentStep) : baseSteps;
+  const isToCheckout = next.startsWith('/checkout/');
+  const doneStepIndex = steps.length + 1;
 
   const [reached, setReached] = useState(stored.step ?? 0);
-  const serverReached = !me
-    ? 0
-    : role === 'owner'
-      ? !me.isOwner ? 3 : me.ownerStatus === 'BELUM_KIRIM' ? 4 : doneIdx
-      : me.campusVerified || me.studentVerification.state === 'PENDING' ? doneIdx : 3;
-  const furthest = Math.min(me ? Math.max(reached, serverReached) : Math.min(reached, 2), doneIdx);
+  function reachedFromSession(): number {
+    if (!me) {
+      return 0;
+    }
+
+    if (role === 'owner') {
+      if (!me.isOwner) {
+        return OWNER_DATA_STEP;
+      }
+      return me.ownerStatus === 'BELUM_KIRIM' ? OWNER_DOCS_STEP : doneStepIndex;
+    }
+
+    const isStudentSettled = me.campusVerified || me.studentVerification.state === 'PENDING';
+    return isStudentSettled ? doneStepIndex : STUDENT_VERIFY_STEP;
+  }
+  const serverReached = reachedFromSession();
+  const rawFurthest = me ? Math.max(reached, serverReached) : Math.min(reached, 2);
+  const furthest = Math.min(rawFurthest, doneStepIndex);
   const step = urlStep === 0 ? 0 : Math.min(urlStep, Math.max(furthest, 1));
 
-  const go = (n: number, how: 'push' | 'replace' = 'push') =>
+  const go = (stepNumber: number, historyMode: 'push' | 'replace' = 'push') =>
     setParams(
-      (prev) => {
-        const p = new URLSearchParams(prev);
-        if (n > 0) p.set('langkah', String(n));
-        else p.delete('langkah');
-        return p;
+      (previous) => {
+        const nextParams = new URLSearchParams(previous);
+        if (stepNumber > 0) {
+          nextParams.set('langkah', String(stepNumber));
+        } else {
+          nextParams.delete('langkah');
+        }
+        return nextParams;
       },
-      { replace: how === 'replace' },
+      { replace: historyMode === 'replace' },
     );
-  const reach = (n: number) => {
-    setReached((f) => Math.max(f, n));
-    writeSignup({ step: Math.max(readSignup().step ?? 0, n) });
+  const reach = (stepNumber: number) => {
+    setReached((current) => Math.max(current, stepNumber));
+    writeSignup({ step: Math.max(readSignup().step ?? 0, stepNumber) });
   };
-  const advance = (n: number) => {
-    reach(n);
-    go(n, 'push');
+  const advance = (stepNumber: number) => {
+    reach(stepNumber);
+    go(stepNumber, 'push');
   };
 
   useEffect(() => {
-    if (isLoading || urlStep === step) return;
+    if (isLoading || urlStep === step) {
+      return;
+    }
+
     go(step, 'replace');
-  }, [isLoading, urlStep, step]); // eslint-disable-line react-hooks/exhaustive-deps -- go() only reads setParams
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoading, urlStep, step]);
 
   useEffect(() => {
-    if (step > 0) writeSignup({ role, next });
+    if (step > 0) {
+      writeSignup({ role, next });
+    }
   }, [step, role, next]);
 
-  const setRole = (r: AuthRole) =>
+  const setRole = (nextRole: AuthRole) =>
     setParams(
-      (prev) => {
-        const p = new URLSearchParams(prev);
-        if (r === 'owner') p.set('peran', 'pemilik');
-        else p.delete('peran');
-        return p;
+      (previous) => {
+        const nextParams = new URLSearchParams(previous);
+        if (nextRole === 'owner') {
+          nextParams.set('peran', 'pemilik');
+        } else {
+          nextParams.delete('peran');
+        }
+        return nextParams;
       },
       { replace: true },
     );
@@ -127,54 +197,76 @@ export const AuthPage: React.FC = () => {
   );
   useEffect(() => {
     const url = new URL(window.location.href);
-    if (!url.searchParams.has(GOOGLE_RETURN_FLAG)) return;
-    for (const key of [GOOGLE_RETURN_FLAG, 'error', 'error_description']) url.searchParams.delete(key);
+    if (!url.searchParams.has(GOOGLE_RETURN_FLAG)) {
+      return;
+    }
+    for (const key of [GOOGLE_RETURN_FLAG, 'error', 'error_description']) {
+      url.searchParams.delete(key);
+    }
     window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
   }, []);
 
-  const ownerResume = (m: NonNullable<typeof me>): number | null => (m.user.isDemo ? null : !m.isOwner ? 3 : m.ownerStatus === 'BELUM_KIRIM' ? 4 : null);
+  const ownerResume = (session: NonNullable<typeof me>): number | null => {
+    if (session.user.isDemo) {
+      return null;
+    }
+    if (!session.isOwner) {
+      return OWNER_DATA_STEP;
+    }
+    return session.ownerStatus === 'BELUM_KIRIM' ? OWNER_DOCS_STEP : null;
+  };
 
-  const proceedSignedIn = (m: NonNullable<typeof me>) => {
-    const resume = role === 'owner' ? ownerResume(m) : null;
+  const proceedSignedIn = (session: NonNullable<typeof me>) => {
+    const resume = role === 'owner' ? ownerResume(session) : null;
+    const isOnSeekerVerifyStep = role === 'seeker' && urlStep >= STUDENT_VERIFY_STEP;
+    const shouldRedirect = !isOnSeekerVerifyStep && urlStep !== doneStepIndex;
+
     if (resume) {
       reach(resume);
       go(resume, 'replace');
-    } else if (!(role === 'seeker' && urlStep >= 3) && urlStep !== doneIdx) {
-      navigate(m.isOwner && !/^\/owner(\/|$)/.test(next) ? '/owner/dashboard' : next, { replace: true });
+    } else if (shouldRedirect) {
+      const isOutsideOwnerArea = !/^\/owner(\/|$)/.test(next);
+      const destination = session.isOwner && isOutsideOwnerArea ? '/owner/dashboard' : next;
+      navigate(destination, { replace: true });
     }
   };
 
   const arrivedSignedIn = useRef<boolean | null>(null);
   const arrivalHandled = useRef(false);
   useEffect(() => {
-    if (isLoading || arrivalHandled.current) return;
+    if (isLoading || arrivalHandled.current) {
+      return;
+    }
     arrivalHandled.current = true;
     if (arrivedSignedIn.current === null) {
       arrivedSignedIn.current = !!me;
-      if (!me && (stored.step ?? 0) >= 3) {
+      if (!me && (stored.step ?? 0) >= STUDENT_VERIFY_STEP) {
         clearSignup();
         clearKtmDraft();
         setReached(0);
       }
     }
-    if (!arrivedSignedIn.current || !me) return;
+    if (!arrivedSignedIn.current || !me) {
+      return;
+    }
     const pendingTerms = readPendingGoogleTerms();
     clearGoogleRoundTrip();
     if (!me.user.isDemo && !me.termsCurrent) {
       if (pendingTerms === me.termsVersion) {
         setTermsSaving(true);
-        void acceptTerms
-          .mutateAsync({ version: me.termsVersion })
-          .then(async () => {
+        const acceptPendingTerms = async () => {
+          try {
+            await acceptTerms.mutateAsync({ version: me.termsVersion });
             await refreshSession();
             setTermsSaving(false);
             proceedSignedIn(me);
-          })
-          .catch((err) => {
+          } catch (error) {
             setTermsSaving(false);
-            setTermsError(messageForError(err));
+            setTermsError(messageForError(error));
             setNeedsTerms(true);
-          });
+          }
+        };
+        void acceptPendingTerms();
         return;
       }
       if (urlStep === 0) {
@@ -183,12 +275,14 @@ export const AuthPage: React.FC = () => {
       }
     }
     proceedSignedIn(me);
-  }, [isLoading, me]); // eslint-disable-line react-hooks/exhaustive-deps -- decided once, on the first answer
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoading, me]);
 
   const wasSignedIn = useRef(false);
   useEffect(() => {
-    if (me) wasSignedIn.current = true;
-    else if (wasSignedIn.current) {
+    if (me) {
+      wasSignedIn.current = true;
+    } else if (wasSignedIn.current) {
       wasSignedIn.current = false;
       clearSignup();
       clearKtmDraft();
@@ -203,27 +297,30 @@ export const AuthPage: React.FC = () => {
       return;
     }
     const panel = document.querySelector<HTMLElement>('.auth-shell__panel');
-    const target = panel?.querySelector<HTMLElement>('[autofocus], [data-autofocus]') ?? panel?.querySelector<HTMLElement>('[data-step-heading]');
+    const autofocusTarget = panel?.querySelector<HTMLElement>('[autofocus], [data-autofocus]');
+    const target = autofocusTarget ?? panel?.querySelector<HTMLElement>('[data-step-heading]');
     target?.focus();
   }, [step]);
 
   useEffect(() => {
-    if (step === doneIdx) {
+    if (step === doneStepIndex) {
       clearSignup();
       clearKtmDraft();
     }
-  }, [step, doneIdx]);
+  }, [step, doneStepIndex]);
 
-  const afterSignIn = (m: typeof me | undefined): boolean => {
-    const resume = m && role === 'owner' ? ownerResume(m) : null;
-    if (!resume) return false;
+  const afterSignIn = (session: typeof me | undefined): boolean => {
+    const resume = session && role === 'owner' ? ownerResume(session) : null;
+    if (!resume) {
+      return false;
+    }
     advance(resume);
     return true;
   };
 
-  const finishOwnerStep = async (n: number) => {
+  const finishOwnerStep = async (stepNumber: number) => {
     await refreshSession();
-    advance(n);
+    advance(stepNumber);
   };
   const studentLater = () => {
     clearSignup();
@@ -231,106 +328,189 @@ export const AuthPage: React.FC = () => {
     navigate(searchTarget(next), { replace: true });
   };
 
-  const inSignup = step >= 1;
-  const heading = (text: string, sub?: string) => (
+  const isInSignup = step >= 1;
+  const heading = (text: string, subtitle?: string) => (
     <div>
-      <h1 id="auth-step-heading" className="auth-title" tabIndex={-1} data-step-heading>{text}</h1>
-      {sub && <p className="auth-step__muted" style={{ textAlign: 'center', marginTop: '0.35rem' }}>{sub}</p>}
+      <h1 id="auth-step-heading" className="auth-title" tabIndex={-1} data-step-heading>
+        {text}
+      </h1>
+      {subtitle && (
+        <p className="auth-step__muted" style={{ textAlign: 'center', marginTop: '0.35rem' }}>
+          {subtitle}
+        </p>
+      )}
     </div>
   );
-  const resumeStep = Math.min(Math.max(furthest, 3), steps.length);
+  const resumeStep = Math.min(Math.max(furthest, STUDENT_VERIFY_STEP), steps.length);
 
   let body: React.ReactNode;
-  if (termsSaving || (isLoading && urlStep >= 3)) {
+  if (termsSaving || (isLoading && urlStep >= STUDENT_VERIFY_STEP)) {
     body = <p role="status" className="auth-step__muted">Memuat…</p>;
   } else if (me && needsTerms) {
     body = (
       <form
         className="auth-step"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (!termsChecked || acceptTerms.isPending) return;
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (!termsChecked || acceptTerms.isPending) {
+            return;
+          }
           setTermsError(null);
           try {
             await acceptTerms.mutateAsync({ version: me.termsVersion });
             await refreshSession();
             setNeedsTerms(false);
             proceedSignedIn(me);
-          } catch (err) {
-            setTermsError(messageForError(err));
+          } catch (error) {
+            setTermsError(messageForError(error));
           }
         }}
       >
-        {heading('Setujui Syarat dan Ketentuan', 'Lengkapi persetujuan ini satu kali untuk melanjutkan dengan akun Google Anda.')}
+        {heading(
+          'Setujui Syarat dan Ketentuan',
+          'Lengkapi persetujuan ini satu kali untuk melanjutkan dengan akun Google Anda.',
+        )}
         <div className="auth-step__card">
           {termsError && <Notice tone="error">{termsError}</Notice>}
           <label className="auth-step__consent">
-            <input type="checkbox" checked={termsChecked} onChange={(e) => setTermsChecked(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={termsChecked}
+              onChange={(event) => setTermsChecked(event.target.checked)}
+            />
             <span>
               Saya menyetujui{' '}
-              <Link to="/syarat" target="_blank" rel="noreferrer" style={{ color: 'var(--primary)', fontWeight: 600 }}>Syarat dan Ketentuan</Link>
+              <Link
+                to="/syarat"
+                target="_blank"
+                rel="noreferrer"
+                style={{ color: 'var(--primary)', fontWeight: 600 }}
+              >
+                Syarat dan Ketentuan
+              </Link>
               {' '}dan{' '}
-              <Link to="/privasi" target="_blank" rel="noreferrer" style={{ color: 'var(--primary)', fontWeight: 600 }}>Kebijakan Privasi</Link>.
+              <Link
+                to="/privasi"
+                target="_blank"
+                rel="noreferrer"
+                style={{ color: 'var(--primary)', fontWeight: 600 }}
+              >
+                Kebijakan Privasi
+              </Link>
+              .
             </span>
           </label>
-          <Button type="submit" variant="primary" fullWidth isLoading={acceptTerms.isPending} disabled={!termsChecked || acceptTerms.isPending}>
+          <Button
+            type="submit"
+            variant="primary"
+            fullWidth
+            isLoading={acceptTerms.isPending}
+            disabled={!termsChecked || acceptTerms.isPending}
+          >
             Setuju & Lanjutkan
           </Button>
         </div>
       </form>
     );
-  } else if (me && step === doneIdx) {
+  } else if (me && step === doneStepIndex) {
     if (role === 'owner') {
-      const submitted = me.isOwner && me.ownerStatus !== 'BELUM_KIRIM';
+      const isSubmitted = me.isOwner && me.ownerStatus !== 'BELUM_KIRIM';
       body = (
         <div className="auth-step" data-testid="signup-done">
-          {heading(submitted ? 'Dokumen terkirim' : 'Akun pemilik siap')}
+          {heading(isSubmitted ? 'Dokumen terkirim' : 'Akun pemilik siap')}
           <p className="auth-step__muted" style={{ textAlign: 'center' }}>
-            {submitted
+            {isSubmitted
               ? 'Kami memeriksa dokumen Anda dan mengabari lewat email.'
               : 'Kirim dokumen kepemilikan dari dashboard sebelum kos Anda dapat dipublikasikan.'}
           </p>
-          <Button variant="primary" fullWidth onClick={() => navigate('/owner/dashboard', { replace: true })}>Ke dashboard</Button>
+          <Button
+            variant="primary"
+            fullWidth
+            onClick={() => navigate('/owner/dashboard', { replace: true })}
+          >
+            Ke dashboard
+          </Button>
         </div>
       );
     } else {
-      const sv = me.studentVerification;
+      const verification = me.studentVerification;
+      const searchButton = (
+        <Button
+          variant={me.campusVerified ? 'primary' : 'outline'}
+          fullWidth
+          onClick={() => navigate(searchTarget(next), { replace: true })}
+        >
+          {isToCheckout ? 'Lanjutkan pengajuan' : 'Cari kos'}
+        </Button>
+      );
+      let studentDoneContent: React.ReactNode;
+      if (me.campusVerified) {
+        studentDoneContent = searchButton;
+      } else if (verification.state === 'PENDING') {
+        studentDoneContent = <StudentPendingCard slaText={verification.slaText} next={next} />;
+      } else {
+        studentDoneContent = (
+          <>
+            <p className="auth-step__muted" style={{ textAlign: 'center' }}>
+              Anda bisa mencari kos sekarang. Mengajukan sewa butuh verifikasi mahasiswa.
+            </p>
+            <Button
+              variant="primary"
+              fullWidth
+              onClick={() =>
+                navigate(`/profile?next=${encodeURIComponent(next)}`, { replace: true })
+              }
+            >
+              Verifikasi nanti di Profil
+            </Button>
+            {searchButton}
+          </>
+        );
+      }
       body = (
         <div className="auth-step" data-testid="signup-done">
           {heading(me.campusVerified ? 'Status mahasiswa terverifikasi' : 'Akun Anda siap')}
-          {me.campusVerified ? (
-            <Button variant="primary" fullWidth onClick={() => navigate(searchTarget(next), { replace: true })}>{toCheckout ? 'Lanjutkan pengajuan' : 'Cari kos'}</Button>
-          ) : sv.state === 'PENDING' ? (
-            <StudentPendingCard slaText={sv.slaText} next={next} />
-          ) : (
-            <>
-              <p className="auth-step__muted" style={{ textAlign: 'center' }}>Anda bisa mencari kos sekarang. Mengajukan sewa butuh verifikasi mahasiswa.</p>
-              <Button variant="primary" fullWidth onClick={() => navigate(`/profile?next=${encodeURIComponent(next)}`, { replace: true })}>Verifikasi nanti di Profil</Button>
-              <Button variant="outline" fullWidth onClick={() => navigate(searchTarget(next), { replace: true })}>{toCheckout ? 'Lanjutkan pengajuan' : 'Cari kos'}</Button>
-            </>
-          )}
+          {studentDoneContent}
         </div>
       );
     }
-  } else if (me && step >= 3) {
+  } else if (me && step >= STUDENT_VERIFY_STEP) {
     const id = steps[step - 1]?.id;
-    body =
-      id === 'mahasiswa' ? (
+    if (id === 'mahasiswa') {
+      body = (
         <div className="auth-step">
-          {heading('Verifikasi status mahasiswa', 'Verifikasi diperlukan saat mengajukan sewa. Anda bisa melakukannya sekarang atau nanti di Profil.')}
-          <StudentVerifyStep next={next} onContinue={() => advance(doneIdx)} onLater={studentLater} />
-        </div>
-      ) : id === 'pemilik' ? (
-        <div className="auth-step">
-          {heading('Data pemilik kos')}
-          <OwnerDataStep onDone={() => void finishOwnerStep(4)} />
-        </div>
-      ) : (
-        <div className="auth-step">
-          {heading('Dokumen kepemilikan', 'Bisa dikirim nanti dari dashboard, tetapi kos baru dapat dibuat setelah dokumen diperiksa.')}
-          <OwnerDocsStep onDone={() => void finishOwnerStep(doneIdx)} onLater={() => void finishOwnerStep(doneIdx)} />
+          {heading(
+            'Verifikasi status mahasiswa',
+            'Verifikasi diperlukan saat mengajukan sewa. Anda bisa melakukannya sekarang atau nanti di Profil.',
+          )}
+          <StudentVerifyStep
+            next={next}
+            onContinue={() => advance(doneStepIndex)}
+            onLater={studentLater}
+          />
         </div>
       );
+    } else if (id === 'pemilik') {
+      body = (
+        <div className="auth-step">
+          {heading('Data pemilik kos')}
+          <OwnerDataStep onDone={() => void finishOwnerStep(OWNER_DOCS_STEP)} />
+        </div>
+      );
+    } else {
+      body = (
+        <div className="auth-step">
+          {heading(
+            'Dokumen kepemilikan',
+            'Bisa dikirim nanti dari dashboard, tetapi kos baru dapat dibuat setelah dokumen diperiksa.',
+          )}
+          <OwnerDocsStep
+            onDone={() => void finishOwnerStep(doneStepIndex)}
+            onLater={() => void finishOwnerStep(doneStepIndex)}
+          />
+        </div>
+      );
+    }
   } else if (me && step === 1) {
     body = (
       <div className="auth-step">
@@ -360,13 +540,17 @@ export const AuthPage: React.FC = () => {
         variant="page"
         role={role}
         signupStep={Math.min(step, 2) as 0 | 1 | 2}
-        onSignupStep={(n) => {
-          if (n > 0) reach(n);
-          go(n, n > step ? 'push' : 'replace');
+        onSignupStep={(stepNumber) => {
+          if (stepNumber > 0) {
+            reach(stepNumber);
+          }
+          go(stepNumber, stepNumber > step ? 'push' : 'replace');
         }}
-        onVerified={() => advance(3)}
-        onDone={(m) => {
-          if (afterSignIn(m)) return true;
+        onVerified={() => advance(STUDENT_VERIFY_STEP)}
+        onDone={(session) => {
+          if (afterSignIn(session)) {
+            return true;
+          }
           navigate(next, { replace: true });
           return undefined;
         }}
@@ -379,8 +563,24 @@ export const AuthPage: React.FC = () => {
     <div className="auth-page landing-backdrop">
       <main id="main" tabIndex={-1} className="auth-shell">
         <aside className="auth-shell__aside">
-          <img className={`auth-shell__photo${role === 'seeker' ? ' is-on' : ''}`} src={seekerPhoto} alt="" width={1400} height={1042} loading="lazy" decoding="async" />
-          <img className={`auth-shell__photo${role === 'owner' ? ' is-on' : ''}`} src={ownerPhoto} alt="" width={1200} height={800} loading="lazy" decoding="async" />
+          <img
+            className={`auth-shell__photo${role === 'seeker' ? ' is-on' : ''}`}
+            src={seekerPhoto}
+            alt=""
+            width={1400}
+            height={1042}
+            loading="lazy"
+            decoding="async"
+          />
+          <img
+            className={`auth-shell__photo${role === 'owner' ? ' is-on' : ''}`}
+            src={ownerPhoto}
+            alt=""
+            width={1200}
+            height={800}
+            loading="lazy"
+            decoding="async"
+          />
           <Link to={backTo} className="auth-page__back">
             <ArrowLeft size={16} aria-hidden="true" />
             Kembali
@@ -388,10 +588,10 @@ export const AuthPage: React.FC = () => {
           <div className="auth-shell__copy" key={role}>
             <h2 className="auth-shell__headline">{ASIDE[role].title}</h2>
             <ul className="auth-shell__points">
-              {ASIDE[role].points.map((p) => (
-                <li key={p}>
+              {ASIDE[role].points.map((point) => (
+                <li key={point}>
                   <Check size={16} aria-hidden="true" />
-                  {p}
+                  {point}
                 </li>
               ))}
             </ul>
@@ -419,10 +619,31 @@ export const AuthPage: React.FC = () => {
             role="group"
             aria-label="Masuk sebagai"
           >
-            <button type="button" aria-pressed={role === 'seeker'} disabled={step >= 2} onClick={() => setRole('seeker')}>Mahasiswa</button>
-            <button type="button" aria-pressed={role === 'owner'} disabled={step >= 2} onClick={() => setRole('owner')}>Pemilik kos</button>
+            <button
+              type="button"
+              aria-pressed={role === 'seeker'}
+              disabled={step >= 2}
+              onClick={() => setRole('seeker')}
+            >
+              Mahasiswa
+            </button>
+            <button
+              type="button"
+              aria-pressed={role === 'owner'}
+              disabled={step >= 2}
+              onClick={() => setRole('owner')}
+            >
+              Pemilik kos
+            </button>
           </div>
-          {inSignup && <Stepper steps={steps} current={step - 1} furthest={furthest - 1} onStepClick={(i) => go(i + 1)} />}
+          {isInSignup && (
+            <Stepper
+              steps={steps}
+              current={step - 1}
+              furthest={furthest - 1}
+              onStepClick={(stepIndex) => go(stepIndex + 1)}
+            />
+          )}
           {body}
         </section>
       </main>

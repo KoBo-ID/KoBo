@@ -1,14 +1,14 @@
 import React from 'react';
 import { Outlet } from 'react-router-dom';
-import { Navbar } from './Navbar';
+
+import { useAppStore } from '../../store/AppContext';
+import { VerifyBanner } from '../booking/VerifyBanner';
 import { Footer } from './Footer';
 import { MobileNav } from './MobileNav';
-import { VerifyBanner } from '../booking/VerifyBanner';
-import { useAppStore } from '../../store/AppContext';
+import { Navbar } from './Navbar';
 
 export const StudentLayout: React.FC = () => {
   const { openAuthModal } = useAppStore();
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
       <VerifyBanner />

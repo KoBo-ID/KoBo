@@ -8,8 +8,12 @@ export function useReveal<T extends HTMLElement>({ at = 'top' }: RevealOptions =
   const ref = useRef<T>(null);
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el || typeof IntersectionObserver === 'undefined' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    if (el.getBoundingClientRect().bottom < 0) return;
+    if (!el || typeof IntersectionObserver === 'undefined' || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return;
+    }
+    if (el.getBoundingClientRect().bottom < 0) {
+      return;
+    }
     el.dataset.reveal = 'armed';
 
     const bottomMargin = at === 'bottom' ? 0.05 : 0.15;
@@ -19,7 +23,9 @@ export function useReveal<T extends HTMLElement>({ at = 'top' }: RevealOptions =
 
     const io = new IntersectionObserver(([e]) => {
       const reached = at === 'bottom' ? e.intersectionRatio >= threshold : e.isIntersecting;
-      if (!reached && e.boundingClientRect.top >= 0) return;
+      if (!reached && e.boundingClientRect.top >= 0) {
+        return;
+      }
       el.dataset.reveal = 'in';
       io.disconnect();
     }, { rootMargin: `0px 0px -${bottomMargin * 100}% 0px`, threshold });

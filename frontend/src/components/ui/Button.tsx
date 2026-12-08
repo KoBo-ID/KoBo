@@ -1,6 +1,6 @@
+import { Loader2 } from 'lucide-react';
 import React from 'react';
 import { Link, type LinkProps } from 'react-router-dom';
-import { Loader2 } from 'lucide-react';
 
 export interface ButtonStyleProps {
   variant?: 'primary' | 'secondary' | 'accent' | 'outline' | 'ghost' | 'danger' | 'success';
@@ -10,9 +10,18 @@ export interface ButtonStyleProps {
   fullWidth?: boolean;
 }
 
-export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement>, ButtonStyleProps {
+export interface ButtonProps
+  extends React.ButtonHTMLAttributes<HTMLButtonElement>, ButtonStyleProps {
   isLoading?: boolean;
 }
+
+const BUTTON_TRANSITION = [
+  'background-color 160ms ease-out',
+  'border-color 160ms ease-out',
+  'color 160ms ease-out',
+  'box-shadow 160ms ease-out',
+  'transform 160ms ease-out',
+].join(', ');
 
 const SIZE_STYLES: Record<NonNullable<ButtonStyleProps['size']>, React.CSSProperties> = {
   sm: {
@@ -68,19 +77,21 @@ const VARIANT_STYLES: Record<NonNullable<ButtonStyleProps['variant']>, React.CSS
   },
 };
 
-function buttonStyle({
-  variant = 'primary',
-  size = 'md',
-  fullWidth = false,
-  disabled = false,
-  style,
-}: {
+interface ButtonStyleOptions {
   variant?: ButtonStyleProps['variant'];
   size?: ButtonStyleProps['size'];
   fullWidth?: boolean;
   disabled?: boolean;
   style?: React.CSSProperties;
-}): React.CSSProperties {
+}
+
+function getButtonStyle({
+  variant = 'primary',
+  size = 'md',
+  fullWidth = false,
+  disabled = false,
+  style,
+}: ButtonStyleOptions): React.CSSProperties {
   return {
     display: 'inline-flex',
     alignItems: 'center',
@@ -89,8 +100,7 @@ function buttonStyle({
     fontWeight: 600,
     fontFamily: 'var(--font-sans)',
     borderRadius: 'var(--radius-md)',
-    transition:
-      'background-color 160ms ease-out, border-color 160ms ease-out, color 160ms ease-out, box-shadow 160ms ease-out, transform 160ms ease-out',
+    transition: BUTTON_TRANSITION,
     cursor: disabled ? 'not-allowed' : 'pointer',
     opacity: disabled ? 0.6 : 1,
     border: '1px solid transparent',
@@ -116,22 +126,29 @@ export const Button: React.FC<ButtonProps> = ({
   disabled,
   style,
   ...props
-}) => (
-  <button
-    className={`interactive-tap kobo-btn ${className}`.trim()}
-    disabled={disabled || isLoading}
-    style={buttonStyle({ variant, size, fullWidth, disabled: disabled || isLoading, style })}
-    {...props}
-  >
-    {isLoading ? (
-      <Loader2 size={size === 'sm' ? 14 : 18} className="animate-spin" style={{ animation: 'spin 1s linear infinite' }} />
-    ) : (
-      icon && iconPosition === 'left' && <span>{icon}</span>
-    )}
-    <span>{children}</span>
-    {!isLoading && icon && iconPosition === 'right' && <span>{icon}</span>}
-  </button>
-);
+}) => {
+  const isDisabled = disabled || isLoading;
+  return (
+    <button
+      className={`interactive-tap kobo-btn ${className}`.trim()}
+      disabled={isDisabled}
+      style={getButtonStyle({ variant, size, fullWidth, disabled: isDisabled, style })}
+      {...props}
+    >
+      {isLoading ? (
+        <Loader2
+          size={size === 'sm' ? 14 : 18}
+          className="animate-spin"
+          style={{ animation: 'spin 1s linear infinite' }}
+        />
+      ) : (
+        icon && iconPosition === 'left' && <span>{icon}</span>
+      )}
+      <span>{children}</span>
+      {!isLoading && icon && iconPosition === 'right' && <span>{icon}</span>}
+    </button>
+  );
+};
 
 export interface ButtonLinkProps extends Omit<LinkProps, 'className' | 'style'>, ButtonStyleProps {
   className?: string;
@@ -151,7 +168,7 @@ export const ButtonLink: React.FC<ButtonLinkProps> = ({
 }) => (
   <Link
     className={`interactive-tap kobo-btn ${className}`.trim()}
-    style={buttonStyle({ variant, size, fullWidth, style })}
+    style={getButtonStyle({ variant, size, fullWidth, style })}
     {...props}
   >
     {icon && iconPosition === 'left' && <span>{icon}</span>}
@@ -160,7 +177,8 @@ export const ButtonLink: React.FC<ButtonLinkProps> = ({
   </Link>
 );
 
-export interface ButtonAnchorProps extends React.AnchorHTMLAttributes<HTMLAnchorElement>, ButtonStyleProps {}
+export interface ButtonAnchorProps
+  extends React.AnchorHTMLAttributes<HTMLAnchorElement>, ButtonStyleProps {}
 
 export const ButtonAnchor: React.FC<ButtonAnchorProps> = ({
   children,
@@ -175,7 +193,7 @@ export const ButtonAnchor: React.FC<ButtonAnchorProps> = ({
 }) => (
   <a
     className={`interactive-tap kobo-btn ${className}`.trim()}
-    style={buttonStyle({ variant, size, fullWidth, style })}
+    style={getButtonStyle({ variant, size, fullWidth, style })}
     {...props}
   >
     {icon && iconPosition === 'left' && <span>{icon}</span>}

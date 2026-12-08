@@ -1,13 +1,18 @@
 import { useQuery } from '@tanstack/react-query';
+
 import { useSession } from './session';
 import { useTRPC } from './trpc';
 
 export function useScheduledVisitCount(): number {
   const trpc = useTRPC();
   const { me } = useSession();
-  const q = useQuery({ ...trpc.visit.mine.queryOptions(), enabled: !!me });
-  if (!me) return 0;
-  return (q.data ?? []).filter((v) => v.status === 'SCHEDULED').length;
+  const visitsQuery = useQuery({ ...trpc.visit.mine.queryOptions(), enabled: !!me });
+
+  if (!me) {
+    return 0;
+  }
+
+  return (visitsQuery.data ?? []).filter((visit) => visit.status === 'SCHEDULED').length;
 }
 
 export function useOwnerVisits(kosId: string | undefined) {
@@ -20,8 +25,8 @@ export const VISIT_SLOT_LABEL: Record<'PAGI' | 'SIANG', string> = {
   SIANG: 'Siang/Sore (13.00 - 17.00)',
 };
 
-export function formatVisitDate(d: string): string {
-  return new Date(`${d}T00:00:00+07:00`).toLocaleDateString('id-ID', {
+export function formatVisitDate(dateIso: string): string {
+  return new Date(`${dateIso}T00:00:00+07:00`).toLocaleDateString('id-ID', {
     weekday: 'long',
     day: 'numeric',
     month: 'long',

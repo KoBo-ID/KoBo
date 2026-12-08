@@ -1,96 +1,103 @@
-import React, { Suspense } from 'react';
-import { BrowserRouter, Routes, Route, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { lazyWithReload } from './lib/lazyWithReload';
-import { TRPCProvider, queryClient, trpcClient } from './lib/trpc';
-import { AppProvider, useAppStore } from './store/AppContext';
-import { StudentLayout } from './components/layout/StudentLayout';
-import { OwnerLayout } from './components/layout/OwnerLayout';
-import { OwnerGuard } from './components/layout/OwnerGuard';
-import { AppErrorBoundary } from './components/ui/ErrorBoundary';
-import { ToastContainer } from './components/ui/Toast';
-import { Skeleton } from './components/ui/Skeleton';
+import React, { Suspense } from 'react';
+import {
+  BrowserRouter,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useNavigationType,
+} from 'react-router-dom';
 
+import { OwnerGuard } from './components/layout/OwnerGuard';
+import { OwnerLayout } from './components/layout/OwnerLayout';
+import { StudentLayout } from './components/layout/StudentLayout';
+import { AppErrorBoundary } from './components/ui/ErrorBoundary';
+import { Skeleton } from './components/ui/Skeleton';
+import { ToastContainer } from './components/ui/Toast';
+import { lazyWithReload } from './lib/lazyWithReload';
+import { queryClient, TRPCProvider, trpcClient } from './lib/trpc';
 import { Home } from './pages/Home';
+import { AppProvider, useAppStore } from './store/AppContext';
 
 const Search = lazyWithReload(() =>
-  import('./pages/Search').then((m) => ({ default: m.Search }))
+  import('./pages/Search').then((loadedModule) => ({ default: loadedModule.Search }))
 );
 const Detail = lazyWithReload(() =>
-  import('./pages/Detail').then((m) => ({ default: m.Detail }))
+  import('./pages/Detail').then((loadedModule) => ({ default: loadedModule.Detail }))
 );
 const Checkout = lazyWithReload(() =>
-  import('./pages/Checkout').then((m) => ({ default: m.Checkout }))
+  import('./pages/Checkout').then((loadedModule) => ({ default: loadedModule.Checkout }))
 );
 const MyKos = lazyWithReload(() =>
-  import('./pages/MyKos').then((m) => ({ default: m.MyKos }))
+  import('./pages/MyKos').then((loadedModule) => ({ default: loadedModule.MyKos }))
 );
 const Profile = lazyWithReload(() =>
-  import('./pages/Profile').then((m) => ({ default: m.Profile }))
+  import('./pages/Profile').then((loadedModule) => ({ default: loadedModule.Profile }))
 );
 const OwnerProfile = lazyWithReload(() =>
-  import('./pages/OwnerProfile').then((m) => ({ default: m.OwnerProfile }))
+  import('./pages/OwnerProfile').then((loadedModule) => ({ default: loadedModule.OwnerProfile }))
 );
 const OwnerLogin = lazyWithReload(() =>
-  import('./pages/owner/OwnerLogin').then((m) => ({ default: m.OwnerLogin }))
+  import('./pages/owner/OwnerLogin').then((loadedModule) => ({ default: loadedModule.OwnerLogin }))
 );
 
 const ResetPassword = lazyWithReload(() =>
-  import('./pages/ResetPassword').then((m) => ({ default: m.ResetPassword }))
+  import('./pages/ResetPassword').then((loadedModule) => ({ default: loadedModule.ResetPassword }))
 );
 const VerifyEmail = lazyWithReload(() =>
-  import('./pages/VerifyEmail').then((m) => ({ default: m.VerifyEmail }))
+  import('./pages/VerifyEmail').then((loadedModule) => ({ default: loadedModule.VerifyEmail }))
 );
 const Kuitansi = lazyWithReload(() =>
-  import('./pages/Kuitansi').then((m) => ({ default: m.Kuitansi }))
+  import('./pages/Kuitansi').then((loadedModule) => ({ default: loadedModule.Kuitansi }))
 );
 const NotFound = lazyWithReload(() =>
-  import('./pages/NotFound').then((m) => ({ default: m.NotFound }))
+  import('./pages/NotFound').then((loadedModule) => ({ default: loadedModule.NotFound }))
 );
 const Contact = lazyWithReload(() =>
-  import('./pages/Contact').then((m) => ({ default: m.Contact }))
+  import('./pages/Contact').then((loadedModule) => ({ default: loadedModule.Contact }))
 );
 const Terms = lazyWithReload(() =>
-  import('./pages/Terms').then((m) => ({ default: m.Terms }))
+  import('./pages/Terms').then((loadedModule) => ({ default: loadedModule.Terms }))
 );
 const Privacy = lazyWithReload(() =>
-  import('./pages/Privacy').then((m) => ({ default: m.Privacy }))
+  import('./pages/Privacy').then((loadedModule) => ({ default: loadedModule.Privacy }))
 );
 
 const MatchDiscover = lazyWithReload(() =>
-  import('./pages/matching/Discover').then((m) => ({ default: m.Discover }))
+  import('./pages/matching/Discover').then((loadedModule) => ({ default: loadedModule.Discover }))
 );
 const MatchDetail = lazyWithReload(() =>
-  import('./pages/matching/Detail').then((m) => ({ default: m.Detail }))
+  import('./pages/matching/Detail').then((loadedModule) => ({ default: loadedModule.Detail }))
 );
 const MatchProfileForm = lazyWithReload(() =>
-  import('./pages/matching/ProfileForm').then((m) => ({ default: m.ProfileForm }))
+  import('./pages/matching/ProfileForm').then((loadedModule) => ({ default: loadedModule.ProfileForm }))
 );
 const MatchRequests = lazyWithReload(() =>
-  import('./pages/matching/Requests').then((m) => ({ default: m.Requests }))
+  import('./pages/matching/Requests').then((loadedModule) => ({ default: loadedModule.Requests }))
 );
 const MatchMessages = lazyWithReload(() =>
-  import('./pages/matching/Messages').then((m) => ({ default: m.Messages }))
+  import('./pages/matching/Messages').then((loadedModule) => ({ default: loadedModule.Messages }))
 );
 const MatchKosTogether = lazyWithReload(() =>
-  import('./pages/matching/KosTogether').then((m) => ({ default: m.KosTogether }))
+  import('./pages/matching/KosTogether').then((loadedModule) => ({ default: loadedModule.KosTogether }))
 );
 const MatchSettings = lazyWithReload(() =>
-  import('./pages/matching/Settings').then((m) => ({ default: m.Settings }))
+  import('./pages/matching/Settings').then((loadedModule) => ({ default: loadedModule.Settings }))
 );
 
 const AuthPage = lazyWithReload(() =>
-  import('./pages/AuthPage').then((m) => ({ default: m.AuthPage }))
+  import('./pages/AuthPage').then((loadedModule) => ({ default: loadedModule.AuthPage }))
 );
 
 const OwnerDashboard = lazyWithReload(() =>
-  import('./pages/owner/Dashboard').then((m) => ({ default: m.OwnerDashboard }))
+  import('./pages/owner/Dashboard').then((loadedModule) => ({ default: loadedModule.OwnerDashboard }))
 );
 const KosManager = lazyWithReload(() =>
-  import('./pages/owner/KosManager').then((m) => ({ default: m.KosManager }))
+  import('./pages/owner/KosManager').then((loadedModule) => ({ default: loadedModule.KosManager }))
 );
 const ReviewsManager = lazyWithReload(() =>
-  import('./pages/owner/ReviewsManager').then((m) => ({ default: m.ReviewsManager }))
+  import('./pages/owner/ReviewsManager').then((loadedModule) => ({ default: loadedModule.ReviewsManager }))
 );
 
 const RouteFallback: React.FC = () => (
@@ -101,12 +108,25 @@ const RouteFallback: React.FC = () => (
     aria-live="polite"
   >
     <span
-      style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}
+      style={{
+        position: 'absolute',
+        width: 1,
+        height: 1,
+        overflow: 'hidden',
+        clip: 'rect(0 0 0 0)',
+        whiteSpace: 'nowrap',
+      }}
     >
       Memuat halaman
     </span>
     <Skeleton width="40%" height="2rem" style={{ marginBottom: '1.5rem' }} />
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 16rem), 1fr))', gap: '1rem' }}>
+    <div
+      style={{
+        display: 'grid',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 16rem), 1fr))',
+        gap: '1rem',
+      }}
+    >
       <Skeleton height="10rem" borderRadius="var(--radius-md)" />
       <Skeleton height="10rem" borderRadius="var(--radius-md)" />
       <Skeleton height="10rem" borderRadius="var(--radius-md)" />
@@ -119,25 +139,39 @@ const ScrollToTop: React.FC = () => {
   const navigationType = useNavigationType();
   const previousPath = React.useRef<string | null>(null);
   React.useLayoutEffect(() => {
-    if (navigationType === 'POP' || hash) return;
+    if (navigationType === 'POP' || hash) {
+      return;
+    }
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   }, [pathname, search, hash, navigationType]);
 
   React.useEffect(() => {
     const previous = previousPath.current;
     previousPath.current = pathname;
-    if (previous === null || previous === pathname || navigationType === 'POP' || hash) return;
+    if (previous === null || previous === pathname || navigationType === 'POP' || hash) {
+      return;
+    }
     let frames = 0;
     let raf = 0;
     const move = () => {
       const active = document.activeElement;
-      if (active instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) && active.closest('main')) return;
-      const target = document.getElementById('main') ?? document.querySelector<HTMLElement>('h1');
-      if (!target) {
-        if (++frames < 90) raf = requestAnimationFrame(move);
+      const isMainField =
+        active instanceof HTMLElement &&
+        /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) &&
+        Boolean(active.closest('main'));
+      if (isMainField) {
         return;
       }
-      if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+      const target = document.getElementById('main') ?? document.querySelector<HTMLElement>('h1');
+      if (!target) {
+        if (++frames < 90) {
+          raf = requestAnimationFrame(move);
+        }
+        return;
+      }
+      if (!target.hasAttribute('tabindex')) {
+        target.setAttribute('tabindex', '-1');
+      }
       target.focus({ preventScroll: true });
     };
     raf = requestAnimationFrame(move);
@@ -151,9 +185,13 @@ const AuthRedirect: React.FC = () => {
   const { pathname, search, hash } = useLocation();
   const navigate = useNavigate();
   React.useEffect(() => {
-    if (!authModalOpen) return;
+    if (!authModalOpen) {
+      return;
+    }
     closeAuthModal();
-    if (pathname === '/masuk') return;
+    if (pathname === '/masuk') {
+      return;
+    }
     navigate(`/masuk?next=${encodeURIComponent(pathname + search + hash)}`);
   }, [authModalOpen, closeAuthModal, pathname, search, hash, navigate]);
   return null;
@@ -173,9 +211,12 @@ export function App() {
         <a
           href="#main"
           className="skip-link"
-          onClick={(e) => {
+          onClick={(event) => {
             const main = document.getElementById('main');
-            if (main) { e.preventDefault(); main.focus(); }
+            if (main) {
+              event.preventDefault();
+              main.focus();
+            }
           }}
         >
           Lewati ke konten utama

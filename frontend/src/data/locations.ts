@@ -89,7 +89,15 @@ export const PRESET_LOCATIONS: LocationPin[] = [
     city: 'Bekasi',
     coordinates: { lat: -6.2861, lng: 107.1705 },
     source: 'preset',
-    aliases: ['jababeka', 'cikarang', 'bekasi', 'president university', 'presuniv', 'simpangan', 'mekarmukti'],
+    aliases: [
+      'jababeka',
+      'cikarang',
+      'bekasi',
+      'president university',
+      'presuniv',
+      'simpangan',
+      'mekarmukti',
+    ],
   },
   {
     id: 'loc-tembalang',
@@ -107,7 +115,17 @@ export const PRESET_LOCATIONS: LocationPin[] = [
     city: 'Yogyakarta',
     coordinates: { lat: -7.769, lng: 110.38 },
     source: 'preset',
-    aliases: ['pogung', 'ugm', 'jogja', 'yogya', 'yogyakarta', 'karangmalang', 'sagan', 'bulaksumur', 'sleman'],
+    aliases: [
+      'pogung',
+      'ugm',
+      'jogja',
+      'yogya',
+      'yogyakarta',
+      'karangmalang',
+      'sagan',
+      'bulaksumur',
+      'sleman',
+    ],
   },
   {
     id: 'loc-kentingan',
@@ -183,26 +201,43 @@ export const PRESET_LOCATIONS: LocationPin[] = [
   },
 ];
 
+function matchesLocationExact(location: LocationPin, normalizedQuery: string): boolean {
+  const isLabelMatch = location.label.toLowerCase() === normalizedQuery;
+  const isCityMatch = location.city.toLowerCase() === normalizedQuery;
+  const isFullMatch = `${location.label}, ${location.city}`.toLowerCase() === normalizedQuery;
+  const hasAliasMatch =
+    location.aliases?.some(
+      (alias) => alias === normalizedQuery || normalizedQuery.includes(alias),
+    ) ?? false;
+
+  return isLabelMatch || isCityMatch || isFullMatch || hasAliasMatch;
+}
+
+function matchesLocationPartial(location: LocationPin, normalizedQuery: string): boolean {
+  const hasLabelMatch = location.label.toLowerCase().includes(normalizedQuery);
+  const hasCityMatch = location.city.toLowerCase().includes(normalizedQuery);
+  const hasAliasMatch =
+    location.aliases?.some((alias) => alias.includes(normalizedQuery)) ?? false;
+
+  return hasLabelMatch || hasCityMatch || hasAliasMatch;
+}
+
 export const findPresetLocation = (query: string): LocationPin | undefined => {
-  const q = query.trim().toLowerCase();
-  if (!q) return undefined;
-  return PRESET_LOCATIONS.find(
-    (loc) =>
-      loc.label.toLowerCase() === q ||
-      loc.city.toLowerCase() === q ||
-      loc.aliases?.some((alias) => alias === q) ||
-      loc.aliases?.some((alias) => q.includes(alias)) ||
-      `${loc.label}, ${loc.city}`.toLowerCase() === q
-  );
+  const normalizedQuery = query.trim().toLowerCase();
+
+  if (!normalizedQuery) {
+    return undefined;
+  }
+
+  return PRESET_LOCATIONS.find((location) => matchesLocationExact(location, normalizedQuery));
 };
 
 export const matchPresetLocations = (query: string): LocationPin[] => {
-  const q = query.trim().toLowerCase();
-  if (!q) return PRESET_LOCATIONS;
-  return PRESET_LOCATIONS.filter(
-    (loc) =>
-      loc.label.toLowerCase().includes(q) ||
-      loc.city.toLowerCase().includes(q) ||
-      loc.aliases?.some((alias) => alias.includes(q))
-  );
+  const normalizedQuery = query.trim().toLowerCase();
+
+  if (!normalizedQuery) {
+    return PRESET_LOCATIONS;
+  }
+
+  return PRESET_LOCATIONS.filter((location) => matchesLocationPartial(location, normalizedQuery));
 };

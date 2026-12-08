@@ -1,22 +1,35 @@
-import React, { useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Star, MessageSquare, ShieldCheck, CornerDownRight } from 'lucide-react';
+import { CornerDownRight, MessageSquare, ShieldCheck, Star } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+
+import { useSession } from '../../lib/session';
+import { useTRPC } from '../../lib/trpc';
 import { Review } from '../../types';
 import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { ReviewFormModal } from './ReviewFormModal';
-import { useSession } from '../../lib/session';
-import { useTRPC } from '../../lib/trpc';
 
 interface ReviewsSectionProps {
   kosId: string;
   ratingOverall: number | null;
   reviewCount: number;
-  subRatings: { cleanliness: number | null; wifi: number | null; owner: number | null; quietness: number | null };
+  subRatings: {
+    cleanliness: number | null;
+    wifi: number | null;
+    owner: number | null;
+    quietness: number | null;
+  };
   reviews: Review[];
 }
 
-const ratingFormat = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const INITIAL_VISIBLE_REVIEWS = 5;
+const STAR_INDICES = [0, 1, 2, 3, 4] as const;
+const STAR_FILL_SCALE = 10;
+
+const RATING_FORMAT = new Intl.NumberFormat('id-ID', {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
 
 const SUB_RATING_ROWS = [
   { key: 'cleanliness', label: 'Kebersihan Kamar & Gedung' },
@@ -34,7 +47,10 @@ const ReviewItem: React.FC<{ review: Review }> = ({ review }) => (
           <div className="kos-reviews__author-name">
             <h3>{review.authorName}</h3>
             {review.verifiedStudent && (
-              <span className="kos-reviews__verified" title="Status mahasiswa telah diverifikasi saat ulasan ditulis.">
+              <span
+                className="kos-reviews__verified"
+                title="Status mahasiswa telah diverifikasi saat ulasan ditulis."
+              >
                 <ShieldCheck size={12} aria-hidden="true" />
                 Mahasiswa terverifikasi
               </span>
@@ -73,39 +89,71 @@ export const ReviewsSection: React.FC<ReviewsSectionProps> = ({
 }) => {
   const trpc = useTRPC();
   const { me } = useSession();
-  const kosReviews = useMemo(() => [...serverReviews].sort((a, b) => b.ratingOverall - a.ratingOverall), [serverReviews]);
-  const mine = useQuery({ ...trpc.booking.mine.queryOptions(), enabled: !!me });
-  const tenancies = (mine.data ?? []).filter((t) => t.kos.id === kosId);
-  const writable = tenancies.find((t) => t.canReview);
-  const editable = tenancies.find((t) => t.review?.editable);
-  const [formFor, setFormFor] = useState<'create' | 'edit' | null>(null);
-  const [showAllReviews, setShowAllReviews] = useState(false);
-  const moreReviewsButton = useRef<HTMLButtonElement>(null);
+  const kosReviews = useMemo(
+    () => [...serverReviews].sort((first, second) => second.ratingOverall - first.ratingOverall),
+    [serverReviews],
+  );
+  const initialReviews = kosReviews.slice(0, INITIAL_VISIBLE_REVIEWS);
+  const extraReviews = kosReviews.slice(INITIAL_VISIBLE_REVIEWS);
+  const myBookingsQuery = useQuery({ ...trpc.booking.mine.queryOptions(), enabled: Boolean(me) });
+  const tenancies = (myBookingsQuery.data ?? []).filter((tenancy) => tenancy.kos.id === kosId);
+  const writableTenancy = tenancies.find((tenancy) => tenancy.canReview);
+  const editableTenancy = tenancies.find((tenancy) => tenancy.review?.editable);
+  const [activeFormMode, setActiveFormMode] = useState<'create' | 'edit' | null>(null);
+  const [isShowingAllReviews, setIsShowingAllReviews] = useState(false);
+  const moreReviewsButtonRef = useRef<HTMLButtonElement>(null);
   const extraReviewsId = `kos-extra-reviews-${kosId}`;
 
-  const toggleReviews = () => {
-    const collapsing = showAllReviews;
-    setShowAllReviews(!showAllReviews);
-    if (collapsing) requestAnimationFrame(() => {
-      const button = moreReviewsButton.current;
-      if (!button) return;
+  const resolveFormTenancy = () => {
+    if (activeFormMode === 'create') {
+      return writableTenancy;
+    }
+
+    if (activeFormMode === 'edit') {
+      return editableTenancy;
+    }
+
+    return undefined;
+  };
+
+  const activeFormTenancy = resolveFormTenancy();
+
+  const handleToggleReviews = () => {
+    const isCollapsing = isShowingAllReviews;
+
+    setIsShowingAllReviews(!isShowingAllReviews);
+
+    if (!isCollapsing) {
+      return;
+    }
+
+    requestAnimationFrame(() => {
+      const button = moreReviewsButtonRef.current;
+
+      if (!button) {
+        return;
+      }
+
       const rect = button.getBoundingClientRect();
-      if (rect.top < 0 || rect.bottom > window.innerHeight) button.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+
+      if (rect.top < 0 || rect.bottom > window.innerHeight) {
+        button.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+      }
     });
   };
 
   return (
     <section className="kos-reviews detail-card">
       <h2 className="sr-only">Ulasan</h2>
-      {(writable || editable) && (
+      {(writableTenancy || editableTenancy) && (
         <div className="section-head" style={{ justifyContent: 'flex-end' }}>
           <Button
             variant="outline"
             size="sm"
             icon={<MessageSquare size={15} />}
-            onClick={() => setFormFor(writable ? 'create' : 'edit')}
+            onClick={() => setActiveFormMode(writableTenancy ? 'create' : 'edit')}
           >
-            {writable ? 'Tulis ulasan kos' : 'Ubah ulasan saya'}
+            {writableTenancy ? 'Tulis ulasan kos' : 'Ubah ulasan saya'}
           </Button>
         </div>
       )}
@@ -113,7 +161,7 @@ export const ReviewsSection: React.FC<ReviewsSectionProps> = ({
       <div className="kos-reviews__summary">
         <div className="kos-reviews__score">
           <div>
-            <strong>{ratingOverall === null ? '-' : ratingFormat.format(ratingOverall)}</strong>
+            <strong>{ratingOverall === null ? '-' : RATING_FORMAT.format(ratingOverall)}</strong>
             <span>/ 5,0</span>
           </div>
           <p>{reviewCount > 0 ? `Berdasarkan ${reviewCount} ulasan` : 'Belum ada ulasan'}</p>
@@ -122,6 +170,7 @@ export const ReviewsSection: React.FC<ReviewsSectionProps> = ({
         <div className="kos-reviews__aspects">
           {SUB_RATING_ROWS.map(({ key, label }) => {
             const value = subRatings[key];
+
             return (
               <div key={key} className="kos-reviews__aspect">
                 <span className="kos-reviews__aspect-label">{label}</span>
@@ -131,22 +180,31 @@ export const ReviewsSection: React.FC<ReviewsSectionProps> = ({
                   <div
                     className="kos-reviews__star-meter"
                     role="img"
-                    aria-label={`${label}: ${ratingFormat.format(value)} dari 5 bintang`}
+                    aria-label={`${label}: ${RATING_FORMAT.format(value)} dari 5 bintang`}
                   >
                     <span className="kos-reviews__stars" aria-hidden="true">
-                      {[0, 1, 2, 3, 4].map((index) => {
-                        const fill = Math.max(0, Math.min(10, Math.round(value * 10) - index * 10)) * 10;
+                      {STAR_INDICES.map((starIndex) => {
+                        const scaledFill =
+                          Math.round(value * STAR_FILL_SCALE) - starIndex * STAR_FILL_SCALE;
+                        const clampedFill = Math.max(0, Math.min(STAR_FILL_SCALE, scaledFill));
+                        const fillPercent = clampedFill * STAR_FILL_SCALE;
+
                         return (
-                          <span className="kos-reviews__star" key={index}>
+                          <span className="kos-reviews__star" key={starIndex}>
                             <Star size={16} className="kos-reviews__star-outline" />
-                            <span className="kos-reviews__star-fill" style={{ width: `${fill}%` }}>
+                            <span
+                              className="kos-reviews__star-fill"
+                              style={{ width: `${fillPercent}%` }}
+                            >
                               <Star size={16} fill="currentColor" />
                             </span>
                           </span>
                         );
                       })}
                     </span>
-                    <span className="kos-reviews__aspect-score" aria-hidden="true">{ratingFormat.format(value)} / 5</span>
+                    <span className="kos-reviews__aspect-score" aria-hidden="true">
+                      {RATING_FORMAT.format(value)} / 5
+                    </span>
                   </div>
                 )}
               </div>
@@ -155,22 +213,39 @@ export const ReviewsSection: React.FC<ReviewsSectionProps> = ({
         </div>
       </div>
 
-      {formFor && (writable || editable) && (
+      {activeFormMode && activeFormTenancy && (
         <ReviewFormModal
-          onClose={() => setFormFor(null)}
-          tenancyId={(formFor === 'create' ? writable : editable)!.id}
-          kosName={(formFor === 'create' ? writable : editable)!.kos.name}
-          existing={formFor === 'edit' ? editable!.review : null}
+          onClose={() => setActiveFormMode(null)}
+          tenancyId={activeFormTenancy.id}
+          kosName={activeFormTenancy.kos.name}
+          existing={activeFormMode === 'edit' ? activeFormTenancy.review : null}
         />
       )}
 
       <div className="kos-reviews__list">
-        {kosReviews.slice(0, 5).map((review) => <ReviewItem key={review.id} review={review} />)}
-        <div id={extraReviewsId} hidden={!showAllReviews} className="kos-reviews__extra">
-          {kosReviews.slice(5).map((review) => <ReviewItem key={review.id} review={review} />)}
+        {initialReviews.map((review) => (
+          <ReviewItem key={review.id} review={review} />
+        ))}
+        <div id={extraReviewsId} hidden={!isShowingAllReviews} className="kos-reviews__extra">
+          {extraReviews.map((review) => (
+            <ReviewItem key={review.id} review={review} />
+          ))}
         </div>
       </div>
-      {kosReviews.length > 5 && <button ref={moreReviewsButton} type="button" className="kos-reviews__more" aria-expanded={showAllReviews} aria-controls={extraReviewsId} onClick={toggleReviews}>{showAllReviews ? 'Lihat lebih sedikit ulasan' : `Lihat ulasan lainnya (${kosReviews.length - 5})`}</button>}
+      {kosReviews.length > INITIAL_VISIBLE_REVIEWS && (
+        <button
+          ref={moreReviewsButtonRef}
+          type="button"
+          className="kos-reviews__more"
+          aria-expanded={isShowingAllReviews}
+          aria-controls={extraReviewsId}
+          onClick={handleToggleReviews}
+        >
+          {isShowingAllReviews
+            ? 'Lihat lebih sedikit ulasan'
+            : `Lihat ulasan lainnya (${kosReviews.length - INITIAL_VISIBLE_REVIEWS})`}
+        </button>
+      )}
     </section>
   );
 };

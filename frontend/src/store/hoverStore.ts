@@ -11,7 +11,9 @@ const subscribe = (listener: () => void) => {
 };
 
 export const setHoveredKosId = (id: string | null) => {
-  if (hoveredId === id) return;
+  if (hoveredId === id) {
+    return;
+  }
   hoveredId = id;
   listeners.forEach((listener) => listener());
 };

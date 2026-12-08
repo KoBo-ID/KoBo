@@ -1,31 +1,57 @@
+import type { OwnerVerificationStatusName } from '@kobo/shared/types';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useMutation, useQuery } from '@tanstack/react-query';
-import type { OwnerVerificationStatusName } from '@kobo/shared/types';
-import { useTRPC } from './trpc';
-import { useAuthActions, useSession } from './session';
+
 import { messageForError } from './errors';
+import { useAuthActions, useSession } from './session';
+import { useTRPC } from './trpc';
 
 export type OwnershipType = 'PEMILIK' | 'PENGELOLA_KUASA' | 'LAINNYA';
 
 export const OWNER_UNVERIFIED_PREFIX = 'Akun pemilik belum terverifikasi';
-export const isOwnerUnverifiedError = (message: string | null | undefined): boolean => !!message && message.startsWith(OWNER_UNVERIFIED_PREFIX);
+export const isOwnerUnverifiedError = (message: string | null | undefined): boolean =>
+  !!message && message.startsWith(OWNER_UNVERIFIED_PREFIX);
 
 export const DOCS_PARAM = 'dokumen';
 
 const TYPE_KEY = 'kobo.ownerType';
-export function rememberOwnershipType(t: OwnershipType | undefined): void {
+
+function getGateReason(status: OwnerVerificationStatusName | null): string {
+  if (status === 'MENUNGGU') {
+    return 'Dokumen Anda sedang diperiksa. Kos baru bisa dibuat setelah disetujui.';
+  }
+
+  if (status === 'DITOLAK') {
+    return 'Dokumen Anda ditolak. Unggah ulang dokumen untuk mendaftarkan kos.';
+  }
+
+  return 'Lengkapi dokumen dulu untuk mendaftarkan kos.';
+}
+
+export function rememberOwnershipType(ownershipType: OwnershipType | undefined): void {
   try {
-    if (t) localStorage.setItem(TYPE_KEY, t);
+    if (ownershipType) {
+      localStorage.setItem(TYPE_KEY, ownershipType);
+    }
   } catch {
   }
 }
+
 export function recalledOwnershipType(): OwnershipType {
   try {
-    const v = localStorage.getItem(TYPE_KEY);
-    if (v === 'PEMILIK' || v === 'PENGELOLA_KUASA' || v === 'LAINNYA') return v;
+    const storedValue = localStorage.getItem(TYPE_KEY);
+
+    if (
+      storedValue === 'PEMILIK' ||
+      storedValue === 'PENGELOLA_KUASA' ||
+      storedValue === 'LAINNYA'
+    ) {
+      return storedValue;
+    }
   } catch {
   }
+
   return 'PEMILIK';
 }
 
@@ -37,13 +63,14 @@ export function useBecomeOwner() {
 
   const becomeOwner = async (phone: string, ownershipType?: OwnershipType): Promise<boolean> => {
     setError(null);
+
     try {
       await mutation.mutateAsync({ phone, ...(ownershipType ? { ownershipType } : {}) });
       rememberOwnershipType(ownershipType);
       await refreshSession();
       return true;
-    } catch (err) {
-      setError(messageForError(err));
+    } catch (caughtError) {
+      setError(messageForError(caughtError));
       return false;
     }
   };
@@ -56,27 +83,36 @@ export function useOwnerGate() {
   const [params, setParams] = useSearchParams();
   const status: OwnerVerificationStatusName | null = me?.ownerStatus ?? null;
   const approved = status === 'DISETUJUI';
-  const reason =
-    status === 'MENUNGGU'
-      ? 'Dokumen Anda sedang diperiksa. Kos baru bisa dibuat setelah disetujui.'
-      : status === 'DITOLAK'
-        ? 'Dokumen Anda ditolak. Unggah ulang dokumen untuk mendaftarkan kos.'
-        : 'Lengkapi dokumen dulu untuk mendaftarkan kos.';
+  const reason = getGateReason(status);
+
   const openDocs = useCallback(() => {
     const next = new URLSearchParams(params);
     next.set(DOCS_PARAM, '1');
     setParams(next, { replace: true });
   }, [params, setParams]);
+
   const closeDocs = useCallback(() => {
     const next = new URLSearchParams(params);
     next.delete(DOCS_PARAM);
     setParams(next, { replace: true });
   }, [params, setParams]);
-  return { status, approved, reason: approved ? null : reason, openDocs, closeDocs, docsOpen: params.get(DOCS_PARAM) === '1' };
+
+  return {
+    status,
+    approved,
+    reason: approved ? null : reason,
+    openDocs,
+    closeDocs,
+    docsOpen: params.get(DOCS_PARAM) === '1',
+  };
 }
 
 export function useOwnerVerification() {
   const trpc = useTRPC();
   const { me } = useSession();
-  return useQuery({ ...trpc.ownerVerification.status.queryOptions(), enabled: !!me?.isOwner && me.ownerStatus !== 'DISETUJUI' });
+
+  return useQuery({
+    ...trpc.ownerVerification.status.queryOptions(),
+    enabled: !!me?.isOwner && me.ownerStatus !== 'DISETUJUI',
+  });
 }

@@ -1,3 +1,5 @@
+import type { FacilityItem } from '@kobo/shared/facilities';
+
 export type KosGender = 'campur' | 'putra' | 'putri';
 
 export type RoomStatus = 'paid' | 'due' | 'overdue' | 'vacant' | 'booking';
@@ -111,8 +113,13 @@ export interface Kos {
   images: string[];
   privateAmenities: string[];
   sharedAmenities: string[];
-  facilities?: import('@kobo/shared/facilities').FacilityItem[];
-  building?: { floors: number | null; yearBuilt: number | null; areaM2: number | null; roomCount: number };
+  facilities?: FacilityItem[];
+  building?: {
+    floors: number | null;
+    yearBuilt: number | null;
+    areaM2: number | null;
+    roomCount: number;
+  };
   electricityType: 'included' | 'token';
   totalRooms: number;
   availableRooms: number;

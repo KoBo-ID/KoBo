@@ -1,14 +1,15 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { BellRing, PhoneCall } from 'lucide-react';
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BellRing, PhoneCall } from 'lucide-react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+
+import { messageForError } from '../../lib/errors';
+import { useSession } from '../../lib/session';
+import { useTRPC } from '../../lib/trpc';
+import { useAppStore } from '../../store/AppContext';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { Notice } from '../ui/Notice';
-import { useAppStore } from '../../store/AppContext';
-import { useSession } from '../../lib/session';
-import { useTRPC } from '../../lib/trpc';
-import { messageForError } from '../../lib/errors';
 
 const card: React.CSSProperties = {
   backgroundColor: 'var(--bg-surface)',
@@ -52,18 +53,22 @@ export const EmergencyContactCard: React.FC = () => {
     setError(null);
     setEditing(true);
   };
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!PHONE.test(phone.trim())) return setError('Isi nomor telepon dengan angka, misalnya 0812 3456 7890.');
-    if (!consent) return setError('Centang persetujuan agar kontak darurat dapat dihubungi.');
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!PHONE.test(phone.trim())) {
+      return setError('Isi nomor telepon dengan angka, misalnya 0812 3456 7890.');
+    }
+    if (!consent) {
+      return setError('Centang persetujuan agar kontak darurat dapat dihubungi.');
+    }
     setError(null);
     try {
       await save.mutateAsync({ name, relation, phone: phone.trim(), consent: true });
       await refresh();
       addToast('Kontak darurat disimpan.', 'success');
       setEditing(false);
-    } catch (err) {
-      setError(messageForError(err));
+    } catch (caughtError) {
+      setError(messageForError(caughtError));
     }
   };
 
@@ -89,11 +94,11 @@ export const EmergencyContactCard: React.FC = () => {
       )}
       {editing && (
         <form onSubmit={submit} noValidate style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-          <Input label="Nama" value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" required />
-          <Input label="Hubungan" value={relation} onChange={(e) => setRelation(e.target.value)} placeholder="Ibu, Ayah, Kakak" autoComplete="off" required />
-          <Input label="Nomor WhatsApp" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0812 3456 7890" autoComplete="off" required />
+          <Input label="Nama" value={name} onChange={(event) => setName(event.target.value)} autoComplete="off" required />
+          <Input label="Hubungan" value={relation} onChange={(event) => setRelation(event.target.value)} placeholder="Ibu, Ayah, Kakak" autoComplete="off" required />
+          <Input label="Nomor WhatsApp" type="tel" inputMode="tel" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="0812 3456 7890" autoComplete="off" required />
           <label style={{ display: 'flex', gap: '0.6rem', alignItems: 'flex-start', fontSize: 'var(--step--1)', lineHeight: 1.5, color: 'var(--text-main)' }}>
-            <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} style={{ marginTop: '0.2rem' }} />
+            <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} style={{ marginTop: '0.2rem' }} />
             <span>
               Saya sudah memberi tahu orang ini dan setuju KoBo menghubunginya lewat WhatsApp bila pembayaran sewa saya terlambat lebih dari 7 hari. Pesannya memuat nama saya dan permintaan menghubungi pemilik kos, tanpa jumlah tagihan. Saya dapat mencabut izin kapan saja. Lihat <Link to="/privasi" style={{ color: 'var(--primary)', fontWeight: 600 }}>Kebijakan Privasi</Link>.
             </span>
@@ -115,7 +120,9 @@ export const RemindersCard: React.FC = () => {
   const trpc = useTRPC();
   const qc = useQueryClient();
   const pref = useMutation(trpc.auth.setNotifyOptOut.mutationOptions());
-  if (!me) return null;
+  if (!me) {
+    return null;
+  }
   const refresh = () => qc.invalidateQueries({ queryKey: trpc.auth.me.queryKey() });
 
   return (
@@ -126,8 +133,8 @@ export const RemindersCard: React.FC = () => {
           type="checkbox"
           checked={!me.notifyOptOut}
           disabled={pref.isPending}
-          onChange={async (e) => {
-            const on = e.target.checked;
+          onChange={async (event) => {
+            const on = event.target.checked;
             await pref.mutateAsync({ optOut: !on });
             await refresh();
             addToast(on ? 'Pengingat dinyalakan.' : 'Pengingat dimatikan.', 'info');

@@ -1,14 +1,23 @@
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Footprints,
+  GraduationCap,
+  MapPin,
+  Star,
+} from 'lucide-react';
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Star, MapPin, Footprints, ChevronLeft, ChevronRight, Calendar, GraduationCap } from 'lucide-react';
-import { Kos } from '../../types';
-import { GenderBadge, Badge } from '../ui/Badge';
-import { useQueryClient } from '@tanstack/react-query';
-import { setHoveredKosId, useIsKosHovered } from '../../store/hoverStore';
-import { useTRPC } from '../../lib/trpc';
-import { formatDistance } from '../../utils/geo';
-import { SafeImage, widthSrcSet } from '../ui/SafeImage';
+
 import { formatRupiah } from '../../lib/format';
+import { useTRPC } from '../../lib/trpc';
+import { setHoveredKosId, useIsKosHovered } from '../../store/hoverStore';
+import { Kos } from '../../types';
+import { formatDistance } from '../../utils/geo';
+import { Badge, GenderBadge } from '../ui/Badge';
+import { SafeImage, widthSrcSet } from '../ui/SafeImage';
 
 interface ListingCardProps {
   kos: Kos;
@@ -18,31 +27,60 @@ interface ListingCardProps {
 }
 
 const EAGER_CARDS = 3;
+const LOW_AVAILABILITY_THRESHOLD = 3;
 
-const ListingCardBase: React.FC<ListingCardProps> = ({ kos, onOpenSurvey, distance, index = EAGER_CARDS }) => {
+const formatDistanceLabel = (kos: Kos, distance?: number): string => {
+  if (distance !== undefined) {
+    return `${formatDistance(distance)} dari titik lokasi`;
+  }
+
+  if (kos.campusProximity.campusName) {
+    return `${kos.campusProximity.distanceMeters} m ke ${kos.campusProximity.campusName}`;
+  }
+
+  return 'Jarak ke kampus belum tersedia';
+};
+
+const ListingCardBase: React.FC<ListingCardProps> = ({
+  kos,
+  onOpenSurvey,
+  distance,
+  index = EAGER_CARDS,
+}) => {
   const navigate = useNavigate();
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const [activeImageIndex, setActiveImageIndex] = useState(0);
-
   const isHovered = useIsKosHovered(kos.id);
-  const prefetchDetail = () => void queryClient.prefetchQuery(trpc.kos.detail.queryOptions({ id: kos.id }));
+  const distanceLabel = formatDistanceLabel(kos, distance);
 
-  const handlePrevImage = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    setActiveImageIndex((prev) => (prev > 0 ? prev - 1 : kos.images.length - 1));
+  const prefetchDetail = () => {
+    void queryClient.prefetchQuery(trpc.kos.detail.queryOptions({ id: kos.id }));
   };
 
-  const handleNextImage = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    setActiveImageIndex((prev) => (prev < kos.images.length - 1 ? prev + 1 : 0));
+  const handlePrevImage = (event: React.MouseEvent) => {
+    event.stopPropagation();
+    setActiveImageIndex((previousIndex) =>
+      previousIndex > 0 ? previousIndex - 1 : kos.images.length - 1,
+    );
   };
-  const distanceLabel =
-    distance !== undefined
-      ? `${formatDistance(distance)} dari titik lokasi`
-      : kos.campusProximity.campusName
-        ? `${kos.campusProximity.distanceMeters} m ke ${kos.campusProximity.campusName}`
-        : 'Jarak ke kampus belum tersedia';
+
+  const handleNextImage = (event: React.MouseEvent) => {
+    event.stopPropagation();
+    setActiveImageIndex((previousIndex) =>
+      previousIndex < kos.images.length - 1 ? previousIndex + 1 : 0,
+    );
+  };
+
+  const handleSurveyClick = (event: React.MouseEvent) => {
+    event.stopPropagation();
+
+    if (onOpenSurvey) {
+      onOpenSurvey(kos);
+    } else {
+      navigate(`/kos/${kos.id}`);
+    }
+  };
 
   return (
     <div
@@ -59,7 +97,8 @@ const ListingCardBase: React.FC<ListingCardProps> = ({ kos, onOpenSurvey, distan
         flexDirection: 'column',
         position: 'relative',
         height: '100%',
-        transition: 'background-color var(--duration-normal) var(--ease-out-spring), border-color var(--duration-normal) var(--ease-out-spring), color var(--duration-normal) var(--ease-out-spring), box-shadow var(--duration-normal) var(--ease-out-spring), transform var(--duration-normal) var(--ease-out-spring), opacity var(--duration-normal) var(--ease-out-spring)',
+        transition:
+          'background-color var(--duration-normal) var(--ease-out-spring), border-color var(--duration-normal) var(--ease-out-spring), color var(--duration-normal) var(--ease-out-spring), box-shadow var(--duration-normal) var(--ease-out-spring), transform var(--duration-normal) var(--ease-out-spring), opacity var(--duration-normal) var(--ease-out-spring)',
       }}
     >
       <div
@@ -154,15 +193,17 @@ const ListingCardBase: React.FC<ListingCardProps> = ({ kos, onOpenSurvey, distan
             pointerEvents: 'none',
           }}
         >
-          {kos.images.map((_, i) => (
+          {kos.images.map((_, imageIndex) => (
             <span
-              key={i}
+              key={imageIndex}
               style={{
-                width: i === activeImageIndex ? '12px' : '5px',
+                width: imageIndex === activeImageIndex ? '12px' : '5px',
                 height: '5px',
                 borderRadius: 'var(--radius-pill)',
-                backgroundColor: i === activeImageIndex ? 'white' : 'rgba(255, 255, 255, 0.55)',
-                transition: 'background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease, opacity 0.2s ease',
+                backgroundColor:
+                  imageIndex === activeImageIndex ? 'white' : 'rgba(255, 255, 255, 0.55)',
+                transition:
+                  'background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease, opacity 0.2s ease',
               }}
             />
           ))}
@@ -183,7 +224,11 @@ const ListingCardBase: React.FC<ListingCardProps> = ({ kos, onOpenSurvey, distan
           }}
         >
           <GenderBadge gender={kos.gender} size="sm" />
-          {kos.isDemoListing === true && <Badge variant="subtle" size="sm">Kos contoh</Badge>}
+          {kos.isDemoListing === true && (
+            <Badge variant="subtle" size="sm">
+              Kos contoh
+            </Badge>
+          )}
           {kos.studentDiscountAmount > 0 && (
             <Badge variant="discount" size="sm" icon={<GraduationCap size={11} />}>
               {kos.studentDiscountLabel}
@@ -191,7 +236,7 @@ const ListingCardBase: React.FC<ListingCardProps> = ({ kos, onOpenSurvey, distan
           )}
         </div>
 
-        {kos.totalRooms > 0 && kos.availableRooms <= 3 && (
+        {kos.totalRooms > 0 && kos.availableRooms <= LOW_AVAILABILITY_THRESHOLD && (
           <div
             style={{
               position: 'absolute',
@@ -210,14 +255,39 @@ const ListingCardBase: React.FC<ListingCardProps> = ({ kos, onOpenSurvey, distan
         )}
       </div>
 
-      <div style={{ padding: '0.8rem', display: 'flex', flexDirection: 'column', gap: '0.45rem', flex: 1 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: 'var(--step--2)', fontWeight: 700 }}>
+      <div
+        style={{
+          padding: '0.8rem',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '0.45rem',
+          flex: 1,
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '0.5rem',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.25rem',
+              fontSize: 'var(--step--2)',
+              fontWeight: 700,
+            }}
+          >
             {kos.reviewCount > 0 ? (
               <>
                 <Star size={13} fill="var(--accent)" color="var(--accent)" />
                 <span>{kos.rating}</span>
-                <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>({kos.reviewCount})</span>
+                <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>
+                  ({kos.reviewCount})
+                </span>
               </>
             ) : (
               <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>Belum ada ulasan</span>
@@ -247,7 +317,14 @@ const ListingCardBase: React.FC<ListingCardProps> = ({ kos, onOpenSurvey, distan
             lineHeight: 1.3,
           }}
         >
-          <Link to={`/kos/${kos.id}`} className="listing-card__link" onPointerEnter={prefetchDetail} onFocus={prefetchDetail}>{kos.name}</Link>
+          <Link
+            to={`/kos/${kos.id}`}
+            className="listing-card__link"
+            onPointerEnter={prefetchDetail}
+            onFocus={prefetchDetail}
+          >
+            {kos.name}
+          </Link>
         </h3>
 
         <div
@@ -276,21 +353,21 @@ const ListingCardBase: React.FC<ListingCardProps> = ({ kos, onOpenSurvey, distan
           }}
         >
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.2rem', minWidth: 0 }}>
-            <span style={{ fontSize: 'var(--step-0)', fontWeight: 800, color: 'var(--text-main)', whiteSpace: 'nowrap' }}>
+            <span
+              style={{
+                fontSize: 'var(--step-0)',
+                fontWeight: 800,
+                color: 'var(--text-main)',
+                whiteSpace: 'nowrap',
+              }}
+            >
               {formatRupiah(kos.priceMonthlyStart)}
             </span>
             <span style={{ fontSize: 'var(--step--2)', color: 'var(--text-muted)' }}>/bln</span>
           </div>
 
           <button
-            onClick={(e) => {
-              e.stopPropagation();
-              if (onOpenSurvey) {
-                onOpenSurvey(kos);
-              } else {
-                navigate(`/kos/${kos.id}`);
-              }
-            }}
+            onClick={handleSurveyClick}
             className="interactive-tap listing-card__survey"
             style={{
               position: 'relative',

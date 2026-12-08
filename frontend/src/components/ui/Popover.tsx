@@ -39,17 +39,24 @@ export const Popover: React.FC<PopoverProps> = ({
 
   useLayoutEffect(() => {
     const panel = panelRef.current;
-    if (!open || !panel) return;
+    if (!open || !panel) {
+      return;
+    }
     let active = true;
     const nudge = () => {
-      if (!active) return;
+      if (!active) {
+        return;
+      }
       panel.style.translate = '';
       const margin = 8;
       const rect = panel.getBoundingClientRect();
       const viewport = document.documentElement.clientWidth;
       let shift = 0;
-      if (rect.left < margin) shift = margin - rect.left;
-      else if (rect.right > viewport - margin) shift = viewport - margin - rect.right;
+      if (rect.left < margin) {
+        shift = margin - rect.left;
+      } else if (rect.right > viewport - margin) {
+        shift = viewport - margin - rect.right;
+      }
       panel.style.translate = shift ? `${shift}px 0` : '';
     };
     nudge();
@@ -62,7 +69,9 @@ export const Popover: React.FC<PopoverProps> = ({
   }, [open]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      return;
+    }
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -73,7 +82,9 @@ export const Popover: React.FC<PopoverProps> = ({
 
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node;
-      if (panelRef.current?.contains(target) || triggerRef.current?.contains(target)) return;
+      if (panelRef.current?.contains(target) || triggerRef.current?.contains(target)) {
+        return;
+      }
       setOpen(false);
     };
 

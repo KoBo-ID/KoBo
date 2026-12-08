@@ -8,30 +8,57 @@ export interface KosSection {
 export const KosSectionNav: React.FC<{ sections: KosSection[] }> = ({ sections }) => {
   const [active, setActive] = useState(() => {
     const hash = window.location.hash.slice(1);
-    return sections.some((s) => s.id === hash) ? hash : (sections[0]?.id ?? '');
+    return sections.some((section) => section.id === hash) ? hash : (sections[0]?.id ?? '');
   });
 
   const lockedUntil = useRef(0);
   const evaluate = useRef<() => void>(() => {});
 
   useEffect(() => {
-    const els = sections.map((s) => document.getElementById(s.id)).filter((el): el is HTMLElement => !!el);
-    if (els.length === 0 || typeof IntersectionObserver === 'undefined') return;
+    const sectionElements = sections.map((section) => document.getElementById(section.id));
+    const elements = sectionElements.filter(
+      (element): element is HTMLElement => element !== null,
+    );
+
+    if (elements.length === 0 || typeof IntersectionObserver === 'undefined') {
+      return;
+    }
+
     const visible = new Set<string>();
+
     evaluate.current = () => {
-      if (Date.now() < lockedUntil.current) return;
-      const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
-      const current = atBottom ? sections.at(-1) : [...sections].reverse().find((s) => visible.has(s.id));
-      if (current) setActive(current.id);
+      if (Date.now() < lockedUntil.current) {
+        return;
+      }
+
+      const atBottom =
+        window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
+      const reversedSections = [...sections].reverse();
+      const current = atBottom
+        ? sections.at(-1)
+        : reversedSections.find((section) => visible.has(section.id));
+
+      if (current) {
+        setActive(current.id);
+      }
     };
+
     const observer = new IntersectionObserver(
       (entries) => {
-        for (const e of entries) (e.isIntersecting ? visible.add(e.target.id) : visible.delete(e.target.id));
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            visible.add(entry.target.id);
+          } else {
+            visible.delete(entry.target.id);
+          }
+        }
+
         evaluate.current();
       },
       { rootMargin: '-160px 0px -55% 0px' },
     );
-    els.forEach((el) => observer.observe(el));
+
+    elements.forEach((element) => observer.observe(element));
     return () => observer.disconnect();
   }, [sections]);
 
@@ -43,18 +70,18 @@ export const KosSectionNav: React.FC<{ sections: KosSection[] }> = ({ sections }
 
   return (
     <nav className="kos-sections" aria-label="Bagian halaman">
-      {sections.map((s) => (
+      {sections.map((section) => (
         <a
-          key={s.id}
-          href={`#${s.id}`}
-          aria-current={active === s.id ? 'true' : undefined}
+          key={section.id}
+          href={`#${section.id}`}
+          aria-current={active === section.id ? 'true' : undefined}
           onClick={() => {
             lockedUntil.current = Date.now() + 900;
             window.setTimeout(() => evaluate.current(), 950);
-            setActive(s.id);
+            setActive(section.id);
           }}
         >
-          {s.label}
+          {section.label}
         </a>
       ))}
     </nav>

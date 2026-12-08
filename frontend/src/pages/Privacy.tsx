@@ -1,18 +1,28 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { InfoPage, InfoSection, InfoList } from '../components/ui/InfoPage';
+
+import { InfoList, InfoPage, InfoSection } from '../components/ui/InfoPage';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { LegalMeta } from './Terms';
 
-const link = { color: 'var(--primary)', fontWeight: 600 } as const;
+const linkStyle: React.CSSProperties = { color: 'var(--primary)', fontWeight: 600 };
 
 export const Privacy: React.FC = () => {
   useDocumentTitle('Kebijakan privasi');
   return (
-    <InfoPage title="Kebijakan privasi" intro="Halaman ini menjelaskan data pribadi apa yang KoBo simpan, untuk apa, dan pilihan Anda, sesuai UU Pelindungan Data Pribadi (UU 27/2022).">
+    <InfoPage
+      title="Kebijakan privasi"
+      intro="Halaman ini menjelaskan data pribadi apa yang KoBo simpan, untuk apa, dan pilihan Anda, sesuai UU Pelindungan Data Pribadi (UU 27/2022)."
+    >
       <LegalMeta />
       <InfoSection heading="1. Siapa kami">
-        <p>KoBo adalah pengendali data pribadi untuk data yang Anda isi di KoBo. Kontak pengaduan data ada di halaman <Link to="/kontak" style={link}>Hubungi kami</Link>.</p>
+        <p>
+          KoBo adalah pengendali data pribadi untuk data yang Anda isi di KoBo. Kontak pengaduan
+          data ada di halaman{' '}
+          <Link to="/kontak" style={linkStyle}>
+            Hubungi kami
+          </Link>.
+        </p>
       </InfoSection>
       <InfoSection heading="2. Data yang kami simpan">
         <InfoList
@@ -30,7 +40,13 @@ export const Privacy: React.FC = () => {
             'Untuk pemilik kos: jenis kepemilikan yang Anda nyatakan, KTP, serta dokumen bukti kepemilikan atau kewenangan pengelolaan (SHM, SHGB, AJB, Girik/Letter C, SPPT PBB, atau surat kuasa/perjanjian pengelolaan)',
           ]}
         />
-        <p>KoBo tidak meminta KTP dari mahasiswa; mahasiswa cukup memakai email kampus, akun kampus, atau foto kartu mahasiswa (KTM) yang hanya dipakai untuk verifikasi status mahasiswa, lihat bagian 11. Untuk pemilik kos, foto KTP dan dokumen kepemilikan atau kewenangan dikumpulkan semata-mata untuk verifikasi pemilik, disimpan di penyimpanan privat, dan dihapus otomatis 90 hari setelah keputusan peninjauan.</p>
+        <p>
+          KoBo tidak meminta KTP dari mahasiswa; mahasiswa cukup memakai email kampus, akun kampus,
+          atau foto kartu mahasiswa (KTM) yang hanya dipakai untuk verifikasi status mahasiswa,
+          lihat bagian 11. Untuk pemilik kos, foto KTP dan dokumen kepemilikan atau kewenangan
+          dikumpulkan semata-mata untuk verifikasi pemilik, disimpan di penyimpanan privat, dan
+          dihapus otomatis 90 hari setelah keputusan peninjauan.
+        </p>
       </InfoSection>
       <InfoSection heading="3. Tujuan dan dasar pemrosesan">
         <InfoList
@@ -64,19 +80,44 @@ export const Privacy: React.FC = () => {
         />
       </InfoSection>
       <InfoSection heading="6. Penyimpanan dan penghapusan">
-        <p>Data akun disimpan selama akun aktif. Catatan pembayaran disimpan sesuai kewajiban pembukuan. Jangka waktu rinci akan ditetapkan setelah ditinjau pengacara. Anda dapat meminta penghapusan akun lewat halaman Kontak.</p>
+        <p>
+          Data akun disimpan selama akun aktif. Catatan pembayaran disimpan sesuai kewajiban
+          pembukuan. Jangka waktu rinci akan ditetapkan setelah ditinjau pengacara. Anda dapat
+          meminta penghapusan akun lewat halaman Kontak.
+        </p>
       </InfoSection>
       <InfoSection heading="7. Keamanan">
-        <p>Kata sandi tidak disimpan dalam bentuk aslinya. Akses ke data pemilik dibatasi pada kos miliknya sendiri. Bila terjadi kegagalan pelindungan data yang berdampak pada Anda, kami memberi tahu Anda secepatnya dan paling lambat 3 x 24 jam setelah kami mengetahuinya.</p>
+        <p>
+          Kata sandi tidak disimpan dalam bentuk aslinya. Akses ke data pemilik dibatasi pada kos
+          miliknya sendiri. Bila terjadi kegagalan pelindungan data yang berdampak pada Anda, kami
+          memberi tahu Anda secepatnya dan paling lambat 3 x 24 jam setelah kami mengetahuinya.
+        </p>
       </InfoSection>
       <InfoSection heading="8. Hak Anda">
-        <p>Anda berhak mengakses, memperbaiki, menghapus data, menarik persetujuan, dan menolak pemrosesan tertentu. Ubah nama, nomor telepon, kampus, kontak darurat, dan pengingat di halaman <Link to="/profile" style={link}>Profil</Link>. Permintaan lain lewat halaman <Link to="/kontak" style={link}>Hubungi kami</Link>.</p>
+        <p>
+          Anda berhak mengakses, memperbaiki, menghapus data, menarik persetujuan, dan menolak
+          pemrosesan tertentu. Ubah nama, nomor telepon, kampus, kontak darurat, dan pengingat di
+          halaman{' '}
+          <Link to="/profile" style={linkStyle}>
+            Profil
+          </Link>
+          . Permintaan lain lewat halaman{' '}
+          <Link to="/kontak" style={linkStyle}>
+            Hubungi kami
+          </Link>.
+        </p>
       </InfoSection>
       <InfoSection heading="9. Pengguna di bawah 18 tahun">
-        <p>Pengguna di bawah 18 tahun memakai KoBo dengan persetujuan orang tua atau wali. Kami tidak memakai data anak untuk tujuan lain.</p>
+        <p>
+          Pengguna di bawah 18 tahun memakai KoBo dengan persetujuan orang tua atau wali. Kami
+          tidak memakai data anak untuk tujuan lain.
+        </p>
       </InfoSection>
       <InfoSection heading="10. Perubahan">
-        <p>Bila kebijakan berubah secara berarti, versi baru ditampilkan dan persetujuan Anda diminta lagi.</p>
+        <p>
+          Bila kebijakan berubah secara berarti, versi baru ditampilkan dan persetujuan Anda
+          diminta lagi.
+        </p>
       </InfoSection>
       <InfoSection heading="11. Verifikasi status mahasiswa">
         <InfoList

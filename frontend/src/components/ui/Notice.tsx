@@ -1,16 +1,21 @@
 import React from 'react';
 
-export const Notice: React.FC<{ tone: 'error' | 'success'; children: React.ReactNode }> = ({ tone, children }) => {
-  const error = tone === 'error';
+interface NoticeProps {
+  tone: 'error' | 'success';
+  children: React.ReactNode;
+}
+
+export const Notice: React.FC<NoticeProps> = ({ tone, children }) => {
+  const isError = tone === 'error';
   return (
     <div
-      role={error ? 'alert' : 'status'}
+      role={isError ? 'alert' : 'status'}
       style={{
         padding: '0.7rem 0.9rem',
         borderRadius: 'var(--radius-sm)',
-        backgroundColor: error ? 'var(--status-overdue-bg)' : 'var(--primary-light)',
-        border: `1px solid ${error ? 'var(--status-overdue-border)' : 'var(--primary)'}`,
-        color: error ? 'var(--status-overdue-text)' : 'var(--primary)',
+        backgroundColor: isError ? 'var(--status-overdue-bg)' : 'var(--primary-light)',
+        border: isError ? '1px solid var(--status-overdue-border)' : '1px solid var(--primary)',
+        color: isError ? 'var(--status-overdue-text)' : 'var(--primary)',
         fontSize: 'var(--step--1)',
         fontWeight: 500,
         lineHeight: 1.5,

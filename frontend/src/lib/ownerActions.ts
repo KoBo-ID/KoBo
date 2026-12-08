@@ -1,9 +1,10 @@
-import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useTRPC } from './trpc';
-import { messageForError } from './errors';
-import { useAppStore } from '../store/AppContext';
+import { useState } from 'react';
+
 import type { TenancyEndPreview } from '../../../backend/src/trpc/router';
+import { useAppStore } from '../store/AppContext';
+import { messageForError } from './errors';
+import { useTRPC } from './trpc';
 
 export function useRoomActions(kosId: string | undefined) {
   const trpc = useTRPC();
@@ -25,8 +26,8 @@ export function useRoomActions(kosId: string | undefined) {
     try {
       await job();
       addToast(okMessage, 'success');
-    } catch (err) {
-      addToast(messageForError(err), 'error');
+    } catch (error) {
+      addToast(messageForError(error), 'error');
     } finally {
       setBusyRoomId(null);
       refresh();
@@ -37,20 +38,46 @@ export function useRoomActions(kosId: string | undefined) {
     busyRoomId,
     markPaid: async (
       roomId: string,
-      input: { invoiceId: string; method: 'CASH' | 'BANK_TRANSFER'; confirmedAmount: number; reference?: string; note?: string },
+      input: {
+        invoiceId: string;
+        method: 'CASH' | 'BANK_TRANSFER';
+        confirmedAmount: number;
+        reference?: string;
+        note?: string;
+      },
     ): Promise<boolean> => {
-      if (!kosId) return false;
+      if (!kosId) {
+        return false;
+      }
       let ok = false;
-      await run(roomId, async () => { await recordManual.mutateAsync({ kosId, ...input }); ok = true; }, 'Pembayaran dicatat lunas. Kuitansi sudah terbit.');
+      await run(
+        roomId,
+        async () => {
+          await recordManual.mutateAsync({ kosId, ...input });
+          ok = true;
+        },
+        'Pembayaran dicatat lunas. Kuitansi sudah terbit.',
+      );
       return ok;
     },
-    previewEnd: async (roomId: string, tenancyId: string, opts: { quiet?: boolean } = {}): Promise<TenancyEndPreview | null> => {
-      if (!kosId) return null;
+    previewEnd: async (
+      roomId: string,
+      tenancyId: string,
+      opts: { quiet?: boolean } = {},
+    ): Promise<TenancyEndPreview | null> => {
+      if (!kosId) {
+        return null;
+      }
       setBusyRoomId(roomId);
       try {
-        return await qc.fetchQuery({ ...trpc.owner.tenancy.endPreview.queryOptions({ kosId, tenancyId }), staleTime: 0 });
+        return await qc.fetchQuery({
+          ...trpc.owner.tenancy.endPreview.queryOptions({ kosId, tenancyId }),
+          staleTime: 0,
+        });
       } catch {
-        if (!opts.quiet) addToast('Gagal memeriksa tagihan penyewa. Coba lagi.', 'error');
+        if (!opts.quiet) {
+          addToast('Gagal memeriksa tagihan penyewa. Coba lagi.', 'error');
+        }
         return null;
       } finally {
         setBusyRoomId(null);
@@ -61,10 +88,17 @@ export function useRoomActions(kosId: string | undefined) {
       tenancyId: string,
       opts: { okMessage: string; arrears?: 'KEEP' | 'WAIVE'; waiverReason?: string },
     ): Promise<{ ok: true } | { ok: false; error: unknown }> => {
-      if (!kosId) return { ok: false, error: new Error('Kos belum dipilih.') };
+      if (!kosId) {
+        return { ok: false, error: new Error('Kos belum dipilih.') };
+      }
       setBusyRoomId(roomId);
       try {
-        await endTenancy.mutateAsync({ kosId, tenancyId, arrears: opts.arrears, waiverReason: opts.waiverReason });
+        await endTenancy.mutateAsync({
+          kosId,
+          tenancyId,
+          arrears: opts.arrears,
+          waiverReason: opts.waiverReason,
+        });
         addToast(opts.okMessage, 'success');
         return { ok: true };
       } catch (error) {

@@ -1,44 +1,47 @@
 import { DISCOUNT_LABEL } from '@kobo/shared/domain';
+
 import type { KosCard } from '../../../backend/src/trpc/router';
 import { CAMPUSES } from '../data/campuses';
 import type { Kos } from '../types';
 
-const rb = (n: number) => `Rp ${Math.round(n / 1000)}rb`;
+const formatThousands = (amount: number) => `Rp ${Math.round(amount / 1000)}rb`;
 
-export const studentDiscountLabel = (amount: number) => (amount > 0 ? `${DISCOUNT_LABEL} ${rb(amount)}` : '');
+export const studentDiscountLabel = (amount: number) =>
+  amount > 0 ? `${DISCOUNT_LABEL} ${formatThousands(amount)}` : '';
 
 export const walkMinutes = (meters: number | null) => Math.max(1, Math.round((meters ?? 0) / 80));
 
-export function kosCardToKos(c: KosCard): Kos {
-  const campus = CAMPUSES.find((x) => x.id === c.nearestCampusId);
+export function kosCardToKos(card: KosCard): Kos {
+  const campus = CAMPUSES.find((item) => item.id === card.nearestCampusId);
+
   return {
-    id: c.id,
-    name: c.name,
-    slug: c.slug,
-    gender: c.gender.toLowerCase() as Kos['gender'],
+    id: card.id,
+    name: card.name,
+    slug: card.slug,
+    gender: card.gender.toLowerCase() as Kos['gender'],
     address: '',
-    district: c.district,
-    city: c.city,
-    coordinates: { lat: c.lat, lng: c.lng },
+    district: card.district,
+    city: card.city,
+    coordinates: { lat: card.lat, lng: card.lng },
     campusProximity: {
-      campusId: c.nearestCampusId ?? '',
+      campusId: card.nearestCampusId ?? '',
       campusName: campus?.shortName ?? '',
-      distanceMeters: c.nearestCampusMeters ?? 0,
-      walkMinutes: walkMinutes(c.nearestCampusMeters),
+      distanceMeters: card.nearestCampusMeters ?? 0,
+      walkMinutes: walkMinutes(card.nearestCampusMeters),
     },
-    rating: c.rating ?? 0,
-    reviewCount: c.reviewCount,
-    priceMonthlyStart: c.priceMonthlyStart ?? 0,
-    studentDiscountAmount: c.studentDiscountAmount,
-    studentDiscountLabel: studentDiscountLabel(c.studentDiscountAmount),
-    isDemoListing: c.isDemoListing,
+    rating: card.rating ?? 0,
+    reviewCount: card.reviewCount,
+    priceMonthlyStart: card.priceMonthlyStart ?? 0,
+    studentDiscountAmount: card.studentDiscountAmount,
+    studentDiscountLabel: studentDiscountLabel(card.studentDiscountAmount),
+    isDemoListing: card.isDemoListing,
     applicationFee: 0,
-    images: c.images,
+    images: card.images,
     privateAmenities: [],
     sharedAmenities: [],
-    electricityType: c.electricityType === 'INCLUDED' ? 'included' : 'token',
-    totalRooms: c.totalRooms,
-    availableRooms: c.availableRooms,
+    electricityType: card.electricityType === 'INCLUDED' ? 'included' : 'token',
+    totalRooms: card.totalRooms,
+    availableRooms: card.availableRooms,
     owner: undefined as unknown as Kos['owner'],
     rules: [],
     pois: [],

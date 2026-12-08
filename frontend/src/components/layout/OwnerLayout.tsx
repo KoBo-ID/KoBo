@@ -1,26 +1,21 @@
+import { useQuery } from '@tanstack/react-query';
+import { ChevronDown, Home, LayoutDashboard, LogOut, Star } from 'lucide-react';
 import React from 'react';
 import { Link, NavLink, Outlet, useNavigate, useSearchParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import {
-  LayoutDashboard,
-  Home,
-  Star,
-  LogOut,
-  ChevronDown,
-} from 'lucide-react';
-import { useAppStore } from '../../store/AppContext';
+
+import { useOwnerGate, useOwnerVerification } from '../../lib/owner';
+import { useOwnerBadges } from '../../lib/ownerBadges';
+import { pickKos, type OwnerWorkspace } from '../../lib/ownerWorkspace';
 import { useAuthActions, useSession } from '../../lib/session';
 import { useTRPC } from '../../lib/trpc';
-import { pickKos } from '../../lib/ownerWorkspace';
-import { useOwnerBadges } from '../../lib/ownerBadges';
-import type { OwnerWorkspace } from '../../lib/ownerWorkspace';
+import { useAppStore } from '../../store/AppContext';
+import { OwnerDocsStep } from '../auth/OwnerDocsStep';
+import { Modal } from '../ui/Modal';
+import { Popover } from '../ui/Popover';
 import { ErrorState } from '../ui/QueryState';
 import { Skeleton } from '../ui/Skeleton';
-import { Modal } from '../ui/Modal';
-import { OwnerDocsStep } from '../auth/OwnerDocsStep';
-import { useOwnerGate, useOwnerVerification } from '../../lib/owner';
 import { MobileNav } from './MobileNav';
-import { Popover } from '../ui/Popover';
+
 import '../../styles/owner-shell.css';
 
 export const OwnerLayout: React.FC = () => {
@@ -59,11 +54,20 @@ export const OwnerLayout: React.FC = () => {
     }
   };
 
-  const avatar = (size: number) =>
+  const renderAvatar = (size: number) =>
     userImage ? (
-      <img src={userImage} alt={userName} className="os-avatar" style={{ width: size, height: size }} />
+      <img
+        src={userImage}
+        alt={userName}
+        className="os-avatar"
+        style={{ width: size, height: size }}
+      />
     ) : (
-      <span aria-hidden="true" className="os-avatar os-avatar--initial" style={{ width: size, height: size }}>
+      <span
+        aria-hidden="true"
+        className="os-avatar os-avatar--initial"
+        style={{ width: size, height: size }}
+      >
         {initial}
       </span>
     );
@@ -82,6 +86,16 @@ export const OwnerLayout: React.FC = () => {
     </Link>
   );
 
+  const activeKosLabel = kosQuery.isPending ? (
+    <Skeleton
+      width="9rem"
+      height="1rem"
+      style={{ display: 'inline-block', verticalAlign: 'middle' }}
+    />
+  ) : (
+    (selectedKos?.name ?? 'Belum ada kos')
+  );
+
   const renderKosPicker = (minWidth = '0', anchorClassName?: string) => (
     <Popover
       anchorClassName={anchorClassName}
@@ -89,9 +103,16 @@ export const OwnerLayout: React.FC = () => {
       role="menu"
       label="Pilih properti aktif"
       panelClassName="kobo-menu os-picker-menu"
-      trigger={(p) => (
-        <button {...p} type="button" className="kobo-control os-picker" style={{ minWidth }}>
-          <span className="os-picker__name" title={selectedKos?.name}>{kosQuery.isPending ? <Skeleton width="9rem" height="1rem" style={{ display: 'inline-block', verticalAlign: 'middle' }} /> : (selectedKos?.name ?? 'Belum ada kos')}</span>
+      trigger={(triggerProps) => (
+        <button
+          {...triggerProps}
+          type="button"
+          className="kobo-control os-picker"
+          style={{ minWidth }}
+        >
+          <span className="os-picker__name" title={selectedKos?.name}>
+            {activeKosLabel}
+          </span>
           <ChevronDown size={14} />
         </button>
       )}
@@ -120,10 +141,79 @@ export const OwnerLayout: React.FC = () => {
   );
 
   const navItems = [
-    { to: '/owner/dashboard', label: 'Papan okupansi', icon: <LayoutDashboard size={18} />, count: badges.dashboard, hint: 'perlu tindakan' },
+    {
+      to: '/owner/dashboard',
+      label: 'Papan okupansi',
+      icon: <LayoutDashboard size={18} />,
+      count: badges.dashboard,
+      hint: 'perlu tindakan',
+    },
     { to: '/owner/kos', label: 'Kelola properti', icon: <Home size={18} />, count: 0, hint: '' },
-    { to: '/owner/reviews', label: 'Ulasan', icon: <Star size={18} />, count: badges.reviews, hint: 'belum dibalas' },
+    {
+      to: '/owner/reviews',
+      label: 'Ulasan',
+      icon: <Star size={18} />,
+      count: badges.reviews,
+      hint: 'belum dibalas',
+    },
   ];
+
+  const formatPendingSlaSuffix = (): string => {
+    if (verification.data) {
+      return ` · ${verification.data.slaText}`;
+    }
+
+    if (verification.isError) {
+      return '';
+    }
+
+    return ' · memuat…';
+  };
+
+  const getRejectionReason = (): string => {
+    if (verification.data?.reason) {
+      return verification.data.reason;
+    }
+
+    if (verification.isPending) {
+      return 'Memuat alasan…';
+    }
+
+    return 'Unggah ulang dokumen yang diminta.';
+  };
+
+  const renderMainContent = (): React.ReactNode => {
+    if (kosQuery.isPending) {
+      return (
+        <div
+          role="status"
+          aria-busy="true"
+          aria-label="Memuat properti Anda"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 'var(--space-s)',
+            paddingBlock: 'var(--space-s)',
+          }}
+        >
+          <Skeleton width="16rem" height="2rem" />
+          <Skeleton width="100%" height="7rem" borderRadius="var(--radius-card)" />
+          <Skeleton width="100%" height="12rem" borderRadius="var(--radius-card)" />
+        </div>
+      );
+    }
+
+    if (kosQuery.isError) {
+      return (
+        <ErrorState
+          message="Gagal memuat properti Anda."
+          onRetry={() => void kosQuery.refetch()}
+        />
+      );
+    }
+
+    return <Outlet context={workspace} />;
+  };
 
   return (
     <div className="os-root">
@@ -140,7 +230,13 @@ export const OwnerLayout: React.FC = () => {
               {item.icon}
               <span>{item.label}</span>
               {item.count > 0 && (
-                <span className={`os-nav__count${item.to === '/owner/dashboard' ? ' os-nav__count--danger' : ''}`}>
+                <span
+                  className={
+                    item.to === '/owner/dashboard'
+                      ? 'os-nav__count os-nav__count--danger'
+                      : 'os-nav__count'
+                  }
+                >
                   {item.count}
                   <span className="os-sr"> {item.hint}</span>
                 </span>
@@ -150,12 +246,18 @@ export const OwnerLayout: React.FC = () => {
         </nav>
 
         <div className="os-user">
-          {avatar(32)}
+          {renderAvatar(32)}
           <div className="os-user__text">
             <div className="os-user__name truncate-1">{userName}</div>
             <div className="os-user__email truncate-1">{userEmail}</div>
           </div>
-          <button type="button" title="Keluar" aria-label="Keluar" onClick={handleLogout} className="os-logout">
+          <button
+            type="button"
+            title="Keluar"
+            aria-label="Keluar"
+            onClick={handleLogout}
+            className="os-logout"
+          >
             <LogOut size={17} />
           </button>
         </div>
@@ -165,7 +267,7 @@ export const OwnerLayout: React.FC = () => {
         <header className="os-mobile-header">
           {brand}
           <div className="os-mobile-user">
-            {avatar(30)}
+            {renderAvatar(30)}
             <span title={userName} className="os-mobile-user__name">{userName}</span>
             <button
               type="button"
@@ -182,9 +284,11 @@ export const OwnerLayout: React.FC = () => {
         <div className="os-topbar">
           <div className="os-topbar__left">
             {kosList.length > 1 ? (
-              <div className="os-topbar__picker">{renderKosPicker('0', 'kobo-popover-anchor--block')}</div>
+              <div className="os-topbar__picker">
+                {renderKosPicker('0', 'kobo-popover-anchor--block')}
+              </div>
             ) : (
-              <span className="os-topbar__name">{kosQuery.isPending ? <Skeleton width="9rem" height="1rem" style={{ display: 'inline-block', verticalAlign: 'middle' }} /> : (selectedKos?.name ?? 'Belum ada kos')}</span>
+              <span className="os-topbar__name">{activeKosLabel}</span>
             )}
             {selectedKos && (
               <span className="os-badge">
@@ -195,44 +299,61 @@ export const OwnerLayout: React.FC = () => {
         </div>
 
         {ownerStatus && ownerStatus !== 'DISETUJUI' && (
-          <div className={`os-banner os-banner--action${ownerStatus === 'DITOLAK' ? ' os-banner--warn' : ''}`} role="status" data-testid="owner-status-banner">
+          <div
+            className={
+              ownerStatus === 'DITOLAK'
+                ? 'os-banner os-banner--action os-banner--warn'
+                : 'os-banner os-banner--action'
+            }
+            role="status"
+            data-testid="owner-status-banner"
+          >
             <div className="os-banner__text">
-              {ownerStatus === 'BELUM_KIRIM' && <strong>Lengkapi dokumen untuk mulai mendaftarkan kos</strong>}
+              {ownerStatus === 'BELUM_KIRIM' && (
+                <strong>Lengkapi dokumen untuk mulai mendaftarkan kos</strong>
+              )}
               {ownerStatus === 'MENUNGGU' && (
-                <strong>
-                  Dokumen sedang diperiksa{verification.data ? ` · ${verification.data.slaText}` : verification.isError ? '' : ' · memuat…'}
-                </strong>
+                <strong>Dokumen sedang diperiksa{formatPendingSlaSuffix()}</strong>
               )}
               {ownerStatus === 'DITOLAK' && (
                 <>
                   <strong>Dokumen ditolak</strong>
-                  <span>{verification.data?.reason ?? (verification.isPending ? 'Memuat alasan…' : 'Unggah ulang dokumen yang diminta.')}</span>
+                  <span>{getRejectionReason()}</span>
                 </>
               )}
-              {kosList.length > 0 && <span>Kos yang sudah Anda buat tetap tersimpan; kos baru bisa dibuat setelah dokumen disetujui.</span>}
+              {kosList.length > 0 && (
+                <span>
+                  Kos yang sudah Anda buat tetap tersimpan; kos baru bisa dibuat setelah dokumen
+                  disetujui.
+                </span>
+              )}
             </div>
-            {ownerStatus === 'BELUM_KIRIM' && <button type="button" className="os-banner__btn" onClick={gate.openDocs}>Lengkapi dokumen</button>}
-            {ownerStatus === 'DITOLAK' && <button type="button" className="os-banner__btn" onClick={gate.openDocs}>Unggah ulang</button>}
+            {ownerStatus === 'BELUM_KIRIM' && (
+              <button type="button" className="os-banner__btn" onClick={gate.openDocs}>
+                Lengkapi dokumen
+              </button>
+            )}
+            {ownerStatus === 'DITOLAK' && (
+              <button type="button" className="os-banner__btn" onClick={gate.openDocs}>
+                Unggah ulang
+              </button>
+            )}
           </div>
         )}
 
         <main id="main" tabIndex={-1} className="os-main-content">
-          {kosQuery.isPending ? (
-            <div role="status" aria-busy="true" aria-label="Memuat properti Anda" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-s)', paddingBlock: 'var(--space-s)' }}>
-              <Skeleton width="16rem" height="2rem" />
-              <Skeleton width="100%" height="7rem" borderRadius="var(--radius-card)" />
-              <Skeleton width="100%" height="12rem" borderRadius="var(--radius-card)" />
-            </div>
-          ) : kosQuery.isError ? (
-            <ErrorState message="Gagal memuat properti Anda." onRetry={() => void kosQuery.refetch()} />
-          ) : (
-            <Outlet context={workspace} />
-          )}
+          {renderMainContent()}
         </main>
       </div>
 
       {gate.docsOpen && !gate.approved && (
-        <Modal isOpen onClose={gate.closeDocs} title="Dokumen (bisa nanti)" subtitle="Verifikasi pemilik" maxWidth="md">
+        <Modal
+          isOpen
+          onClose={gate.closeDocs}
+          title="Dokumen (bisa nanti)"
+          subtitle="Verifikasi pemilik"
+          maxWidth="md"
+        >
           <OwnerDocsStep onDone={gate.closeDocs} onLater={gate.closeDocs} />
         </Modal>
       )}

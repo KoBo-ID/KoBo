@@ -5,31 +5,55 @@ export interface DetailNavItem {
   label: string;
 }
 
+const OBSERVER_ROOT_MARGIN = '-20% 0px -65% 0px';
+
 export const DetailSectionNav: React.FC<{ items: DetailNavItem[] }> = ({ items }) => {
-  const [active, setActive] = useState(items[0]?.id ?? '');
-  const key = items.map((item) => item.id).join(',');
+  const [activeSectionId, setActiveSectionId] = useState(items[0]?.id ?? '');
+  const sectionIdsKey = items.map((item) => item.id).join(',');
 
   useEffect(() => {
-    if (typeof IntersectionObserver === 'undefined') return;
-    const targets = key.split(',').map((id) => document.getElementById(id)).filter((el): el is HTMLElement => !!el);
+    if (typeof IntersectionObserver === 'undefined') {
+      return;
+    }
+
+    const sectionIds = sectionIdsKey.split(',');
+    const elements = sectionIds.map((sectionId) => document.getElementById(sectionId));
+    const targets = elements.filter((element): element is HTMLElement => element !== null);
+
     const observer = new IntersectionObserver(
       (entries) => {
-        const current = entries.filter((entry) => entry.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
-        if (current) setActive(current.target.id);
-      },
-      { rootMargin: '-20% 0px -65% 0px' },
-    );
-    targets.forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
-  }, [key]);
+        const visibleEntries = entries.filter((entry) => entry.isIntersecting);
+        const sortedEntries = visibleEntries.sort(
+          (first, second) => first.boundingClientRect.top - second.boundingClientRect.top,
+        );
+        const topEntry = sortedEntries[0];
 
-  const go = (event: React.MouseEvent<HTMLAnchorElement>, id: string) => {
-    const el = document.getElementById(id);
-    if (!el) return;
+        if (topEntry) {
+          setActiveSectionId(topEntry.target.id);
+        }
+      },
+      { rootMargin: OBSERVER_ROOT_MARGIN },
+    );
+
+    targets.forEach((target) => observer.observe(target));
+
+    return () => observer.disconnect();
+  }, [sectionIdsKey]);
+
+  const handleNavigate = (event: React.MouseEvent<HTMLAnchorElement>, sectionId: string) => {
+    const targetElement = document.getElementById(sectionId);
+
+    if (!targetElement) {
+      return;
+    }
+
     event.preventDefault();
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
-    setActive(id);
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    targetElement.scrollIntoView({
+      behavior: prefersReducedMotion ? 'auto' : 'smooth',
+      block: 'start',
+    });
+    setActiveSectionId(sectionId);
   };
 
   return (
@@ -37,7 +61,11 @@ export const DetailSectionNav: React.FC<{ items: DetailNavItem[] }> = ({ items }
       <ul>
         {items.map((item) => (
           <li key={item.id}>
-            <a href={`#${item.id}`} onClick={(event) => go(event, item.id)} aria-current={active === item.id ? 'true' : undefined}>
+            <a
+              href={`#${item.id}`}
+              onClick={(event) => handleNavigate(event, item.id)}
+              aria-current={activeSectionId === item.id ? 'true' : undefined}
+            >
               {item.label}
             </a>
           </li>

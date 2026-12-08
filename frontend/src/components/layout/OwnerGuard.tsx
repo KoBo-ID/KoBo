@@ -1,5 +1,6 @@
 import React from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
+
 import { justSignedOut, useSession } from '../../lib/session';
 
 export const OwnerGuard: React.FC = () => {
@@ -13,8 +14,14 @@ export const OwnerGuard: React.FC = () => {
       </div>
     );
   }
-  if (me?.isOwner) return <Outlet />;
-  if (me) return <Navigate to="/masuk?peran=pemilik&langkah=3" replace />;
-  if (justSignedOut()) return <Navigate to="/" replace />;
+  if (me?.isOwner) {
+    return <Outlet />;
+  }
+  if (me) {
+    return <Navigate to="/masuk?peran=pemilik&langkah=3" replace />;
+  }
+  if (justSignedOut()) {
+    return <Navigate to="/" replace />;
+  }
   return <Navigate to={`/masuk?peran=pemilik&next=${encodeURIComponent(pathname + search)}`} replace />;
 };

@@ -1,25 +1,32 @@
-import React from 'react';
-import { useDocumentTitle } from '../hooks/useDocumentTitle';
-import { useParams } from 'react-router-dom';
-import { BadgeCheck, MessageSquare } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import { ListingCard } from '../components/kos/ListingCard';
+import { BadgeCheck, MessageSquare } from 'lucide-react';
+import React from 'react';
+import { useParams } from 'react-router-dom';
+
 import { KosCardSkeleton } from '../components/kos/KosCardSkeleton';
+import { ListingCard } from '../components/kos/ListingCard';
 import { Avatar } from '../components/ui/Avatar';
 import { ButtonAnchor } from '../components/ui/Button';
 import { ErrorState, NotFoundState } from '../components/ui/QueryState';
-import { useTRPC } from '../lib/trpc';
-import { useSession } from '../lib/session';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { isNotFound } from '../lib/queryErrors';
+import { useSession } from '../lib/session';
+import { useTRPC } from '../lib/trpc';
 import { kosCardToKos } from '../utils/kosCard';
 import { formatMonthYear } from '../utils/kosDetail';
+
+const MIN_PHONE_DIGITS = 8;
+const PLACEHOLDER_CARD_COUNT = 3;
 
 export const OwnerProfile: React.FC = () => {
   const { id = '' } = useParams<{ id: string }>();
   const { me } = useSession();
   const trpc = useTRPC();
   const { data, isPending, error, refetch } = useQuery(trpc.owner.publicProfile.queryOptions({ id }));
-  const ownerKosList = React.useMemo(() => (data?.kos ?? []).map(kosCardToKos), [data]);
+  const ownerKosList = React.useMemo(() => {
+    const cards = data?.kos ?? [];
+    return cards.map(kosCardToKos);
+  }, [data]);
   useDocumentTitle(data ? data.owner.name : null);
 
   if (isPending) {
@@ -33,8 +40,8 @@ export const OwnerProfile: React.FC = () => {
       >
         <div style={{ height: '17rem', backgroundColor: 'var(--bg-muted)', borderRadius: 'var(--radius-card)', marginBottom: '3rem' }} />
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1.5rem' }}>
-          {[0, 1, 2].map((i) => (
-            <KosCardSkeleton key={i} />
+          {Array.from({ length: PLACEHOLDER_CARD_COUNT }, (_, index) => (
+            <KosCardSkeleton key={index} />
           ))}
         </div>
       </div>
@@ -57,7 +64,7 @@ export const OwnerProfile: React.FC = () => {
   const owner = data.owner;
   const ownPending = me?.ownerProfileId === owner.id && me.ownerStatus !== 'DISETUJUI';
   const digits = (owner.phone ?? '').replace(/\D/g, '');
-  const waNumber = digits.length >= 8 ? digits.replace(/^0/, '62') : '';
+  const waNumber = digits.length >= MIN_PHONE_DIGITS ? digits.replace(/^0/, '62') : '';
 
   return (
     <div className="app-container" style={{ maxWidth: '1080px', paddingTop: '2.5rem', paddingBottom: '4rem' }}>

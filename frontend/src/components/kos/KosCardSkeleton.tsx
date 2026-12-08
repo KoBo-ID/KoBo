@@ -1,4 +1,5 @@
 import React from 'react';
+
 import { Skeleton } from '../ui/Skeleton';
 
 export const KosCardSkeleton: React.FC = () => (
@@ -17,7 +18,15 @@ export const KosCardSkeleton: React.FC = () => (
     }}
   >
     <div className="skeleton" style={{ width: '100%', aspectRatio: '16 / 10' }} />
-    <div style={{ minHeight: '8.5rem', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+    <div
+      style={{
+        minHeight: '8.5rem',
+        padding: '1rem',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '0.65rem',
+      }}
+    >
       <Skeleton width="70%" height="1.1rem" />
       <Skeleton width="48%" height="0.8rem" />
       <Skeleton width="86%" height="0.8rem" />

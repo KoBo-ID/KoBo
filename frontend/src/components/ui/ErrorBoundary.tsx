@@ -20,7 +20,9 @@ export class AppErrorBoundary extends React.Component<AppErrorBoundaryProps, App
   }
 
   render(): React.ReactNode {
-    if (!this.state.hasError) return this.props.children;
+    if (!this.state.hasError) {
+      return this.props.children;
+    }
 
     return (
       <div
