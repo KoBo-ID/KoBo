@@ -1,27 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { MIN_XENDIT_CHECKOUT_WINDOW_MS, XenditError, XenditPaymentProvider } from '../../src/payment/xendit.ts'
 
-const secretApiKey = 'xnd_development_test-secret'
-const businessId = 'business-master'
-const apiBaseUrl = 'https://api.xendit.test'
-const now = new Date('2026-10-13T11:30:00.000Z')
+import {
+  MIN_XENDIT_CHECKOUT_WINDOW_MS,
+  XenditError,
+  XenditPaymentProvider,
+} from '../../src/payment/xendit.ts'
 
-const session = (overrides: Record<string, unknown> = {}) => ({
-  payment_session_id: 'ps-661f87c614802d6c402cd82d',
-  reference_id: 'payment-123',
-  status: 'ACTIVE',
-  amount: 1_250_000,
-  currency: 'IDR',
-  expires_at: '2026-10-13T12:00:00.000Z',
-  payment_link_url: 'https://checkout-staging.xendit.co/sessions/ps-661f87c614802d6c402cd82d',
-  payment_request_id: null,
-  payment_id: null,
-  business_id: businessId,
-  updated: '2026-10-13T11:30:00.000Z',
-  ...overrides,
-})
+const SECRET_API_KEY = 'xnd_development_test-secret'
+const BUSINESS_ID = 'business-master'
+const API_BASE_URL = 'https://api.xendit.test'
+const FIXED_NOW = new Date('2026-10-13T11:30:00.000Z')
 
-const createInput = {
+const CREATE_CHECKOUT_INPUT = {
   paymentId: 'payment-123',
   amount: 1_250_000,
   currency: 'IDR' as const,
@@ -32,46 +22,97 @@ const createInput = {
   splitRuleId: 'split-rule-123',
 }
 
-const makeProvider = (fetch: typeof globalThis.fetch) =>
-  new XenditPaymentProvider({ secretApiKey, businessId, apiBaseUrl, fetch, now: () => now })
+function buildSessionPayload(overrides: Record<string, unknown> = {}) {
+  return {
+    payment_session_id: 'ps-661f87c614802d6c402cd82d',
+    reference_id: 'payment-123',
+    status: 'ACTIVE',
+    amount: 1_250_000,
+    currency: 'IDR',
+    expires_at: '2026-10-13T12:00:00.000Z',
+    payment_link_url: 'https://checkout-staging.xendit.co/sessions/ps-661f87c614802d6c402cd82d',
+    payment_request_id: null,
+    payment_id: null,
+    business_id: BUSINESS_ID,
+    updated: '2026-10-13T11:30:00.000Z',
+    ...overrides,
+  }
+}
+
+function buildDirectCheckoutInput() {
+  return {
+    paymentId: CREATE_CHECKOUT_INPUT.paymentId,
+    amount: CREATE_CHECKOUT_INPUT.amount,
+    currency: CREATE_CHECKOUT_INPUT.currency,
+    expiresAt: CREATE_CHECKOUT_INPUT.expiresAt,
+    successReturnUrl: CREATE_CHECKOUT_INPUT.successReturnUrl,
+    failureReturnUrl: CREATE_CHECKOUT_INPUT.failureReturnUrl,
+  }
+}
+
+function createProvider(fetch: typeof globalThis.fetch) {
+  return new XenditPaymentProvider(
+    {
+      secretApiKey: SECRET_API_KEY,
+      businessId: BUSINESS_ID,
+      apiBaseUrl: API_BASE_URL,
+      fetch,
+      now: () => FIXED_NOW,
+    },
+  )
+}
+
+async function catchError(promise: Promise<unknown>): Promise<unknown> {
+  try {
+    await promise
+    return null
+  } catch (error: unknown) {
+    return error
+  }
+}
 
 afterEach(() => vi.useRealTimers())
 
 describe('XenditPaymentProvider', () => {
   it('creates an Indonesian hosted checkout using Basic auth and XenPlatform headers', async () => {
     const fetchMock = vi.fn(async () =>
-      Response.json(session({ business_id: createInput.providerBusinessId }), { status: 201 }),
+      Response.json(
+        buildSessionPayload({ business_id: CREATE_CHECKOUT_INPUT.providerBusinessId }),
+        { status: 201 },
+      ),
     )
-    const provider = makeProvider(fetchMock as unknown as typeof fetch)
+    const provider = createProvider(fetchMock as unknown as typeof fetch)
 
-    await expect(provider.createCheckout(createInput)).resolves.toEqual({
+    await expect(provider.createCheckout(CREATE_CHECKOUT_INPUT)).resolves.toEqual({
       providerSessionId: 'ps-661f87c614802d6c402cd82d',
       providerPaymentRequestId: null,
-      providerBusinessId: createInput.providerBusinessId,
+      providerBusinessId: CREATE_CHECKOUT_INPUT.providerBusinessId,
       checkoutUrl: 'https://checkout-staging.xendit.co/sessions/ps-661f87c614802d6c402cd82d',
-      expiresAt: createInput.expiresAt,
+      expiresAt: CREATE_CHECKOUT_INPUT.expiresAt,
     })
 
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     const headers = new Headers(init.headers)
     const body = JSON.parse(init.body as string) as Record<string, unknown>
-    expect(url).toBe(`${apiBaseUrl}/sessions`)
+    expect(url).toBe(`${API_BASE_URL}/sessions`)
     expect(init.method).toBe('POST')
-    expect(headers.get('authorization')).toBe(`Basic ${Buffer.from(`${secretApiKey}:`).toString('base64')}`)
-    expect(headers.get('for-user-id')).toBe(createInput.providerBusinessId)
-    expect(headers.get('with-split-rule')).toBe(createInput.splitRuleId)
+    expect(headers.get('authorization')).toBe(
+      `Basic ${Buffer.from(`${SECRET_API_KEY}:`).toString('base64')}`,
+    )
+    expect(headers.get('for-user-id')).toBe(CREATE_CHECKOUT_INPUT.providerBusinessId)
+    expect(headers.get('with-split-rule')).toBe(CREATE_CHECKOUT_INPUT.splitRuleId)
     expect(body).toMatchObject({
-      reference_id: createInput.paymentId,
+      reference_id: CREATE_CHECKOUT_INPUT.paymentId,
       session_type: 'PAY',
       mode: 'PAYMENT_LINK',
       capture_method: 'AUTOMATIC',
       allow_save_payment_method: 'DISABLED',
-      amount: createInput.amount,
+      amount: CREATE_CHECKOUT_INPUT.amount,
       currency: 'IDR',
       country: 'ID',
-      expires_at: createInput.expiresAt.toISOString(),
-      success_return_url: createInput.successReturnUrl,
-      cancel_return_url: createInput.failureReturnUrl,
+      expires_at: CREATE_CHECKOUT_INPUT.expiresAt.toISOString(),
+      success_return_url: CREATE_CHECKOUT_INPUT.successReturnUrl,
+      cancel_return_url: CREATE_CHECKOUT_INPUT.failureReturnUrl,
     })
     expect(body).not.toHaveProperty('customer')
     expect(body).not.toHaveProperty('customer_id')
@@ -79,12 +120,14 @@ describe('XenditPaymentProvider', () => {
   })
 
   it('omits XenPlatform headers when no subaccount or split rule is requested', async () => {
-    const fetchMock = vi.fn(async () => Response.json(session(), { status: 201 }))
-    const { providerBusinessId: _providerBusinessId, splitRuleId: _splitRuleId, ...input } = createInput
+    const fetchMock = vi.fn(async () => Response.json(buildSessionPayload(), { status: 201 }))
+    const input = buildDirectCheckoutInput()
 
-    await makeProvider(fetchMock as unknown as typeof fetch).createCheckout(input)
+    await createProvider(fetchMock as unknown as typeof fetch).createCheckout(input)
 
-    const headers = new Headers((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].headers)
+    const headers = new Headers(
+      (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].headers,
+    )
     expect(headers.has('for-user-id')).toBe(false)
     expect(headers.has('with-split-rule')).toBe(false)
   })
@@ -92,40 +135,73 @@ describe('XenditPaymentProvider', () => {
   it('omits customer identity for separate attempts and subaccounts', async () => {
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce(Response.json(session({ business_id: 'business-owner-a' }), { status: 201 }))
+      .mockResolvedValueOnce(
+        Response.json(buildSessionPayload({ business_id: 'business-owner-a' }), { status: 201 }),
+      )
       .mockResolvedValueOnce(
         Response.json(
-          session({ payment_session_id: 'ps-761f87c614802d6c402cd82e', reference_id: 'payment-456', business_id: 'business-owner-b' }),
+          buildSessionPayload(
+            {
+              payment_session_id: 'ps-761f87c614802d6c402cd82e',
+              reference_id: 'payment-456',
+              business_id: 'business-owner-b',
+            },
+          ),
           { status: 201 },
         ),
       )
-    const provider = makeProvider(fetchMock as unknown as typeof fetch)
+    const provider = createProvider(fetchMock as unknown as typeof fetch)
 
-    await provider.createCheckout({ ...createInput, providerBusinessId: 'business-owner-a' })
-    await provider.createCheckout({ ...createInput, paymentId: 'payment-456', providerBusinessId: 'business-owner-b' })
+    await provider.createCheckout(
+      { ...CREATE_CHECKOUT_INPUT, providerBusinessId: 'business-owner-a' },
+    )
+    await provider.createCheckout(
+      {
+        ...CREATE_CHECKOUT_INPUT,
+        paymentId: 'payment-456',
+        providerBusinessId: 'business-owner-b',
+      },
+    )
 
-    const bodies = fetchMock.mock.calls.map((call) => JSON.parse((call[1] as RequestInit).body as string) as Record<string, unknown>)
+    const bodies = fetchMock.mock.calls.map((call) => JSON.parse(
+      (call[1] as RequestInit).body as string,
+    ) as Record<string, unknown>)
     expect(bodies.map((body) => body.reference_id)).toEqual(['payment-123', 'payment-456'])
     expect(bodies.every((body) => !('customer' in body) && !('customer_id' in body))).toBe(true)
   })
 
   it('rejects checkout windows shorter than 11 minutes before making a request', async () => {
     const fetchMock = vi.fn()
-    const provider = makeProvider(fetchMock as unknown as typeof fetch)
+    const provider = createProvider(fetchMock as unknown as typeof fetch)
+    const expiresAt = new Date(FIXED_NOW.getTime() + MIN_XENDIT_CHECKOUT_WINDOW_MS - 1)
 
     await expect(
-      provider.createCheckout({ ...createInput, expiresAt: new Date(now.getTime() + MIN_XENDIT_CHECKOUT_WINDOW_MS - 1) }),
-    ).rejects.toMatchObject({ operation: 'CREATE_SESSION', code: 'INVALID_REQUEST', outcomeUnknown: false })
+      provider.createCheckout({ ...CREATE_CHECKOUT_INPUT, expiresAt }),
+    ).rejects.toMatchObject(
+      { operation: 'CREATE_SESSION', code: 'INVALID_REQUEST', outcomeUnknown: false },
+    )
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('accepts exactly the 11-minute checkout boundary', async () => {
-    const expiresAt = new Date(now.getTime() + MIN_XENDIT_CHECKOUT_WINDOW_MS)
+    const expiresAt = new Date(FIXED_NOW.getTime() + MIN_XENDIT_CHECKOUT_WINDOW_MS)
     const fetchMock = vi.fn(async () =>
-      Response.json(session({ business_id: createInput.providerBusinessId, expires_at: expiresAt.toISOString() }), { status: 201 }),
+      Response.json(
+        buildSessionPayload(
+          {
+            business_id: CREATE_CHECKOUT_INPUT.providerBusinessId,
+            expires_at: expiresAt.toISOString(),
+          },
+        ),
+        { status: 201 },
+      ),
     )
 
-    await expect(makeProvider(fetchMock as unknown as typeof fetch).createCheckout({ ...createInput, expiresAt })).resolves.toMatchObject({ expiresAt })
+    await expect(
+      createProvider(
+        fetchMock as unknown as typeof fetch,
+      ).createCheckout({ ...CREATE_CHECKOUT_INPUT, expiresAt }),
+    ).resolves.toMatchObject({ expiresAt })
   })
 
   it.each([
@@ -136,7 +212,7 @@ describe('XenditPaymentProvider', () => {
   ] as const)('normalizes a %s session as %s', async (providerStatus, state) => {
     const fetchMock = vi.fn(async () =>
       Response.json(
-        session({
+        buildSessionPayload({
           status: providerStatus,
           payment_request_id: 'pr-0800fe40-bb79-47ae-9d1e-e69394d3949c',
           payment_id: 'py-ac1fcd3e-21c5-4c70-bb06-fa3c34e19e0c',
@@ -145,37 +221,54 @@ describe('XenditPaymentProvider', () => {
     )
 
     await expect(
-      makeProvider(fetchMock as unknown as typeof fetch).getSession({ providerSessionId: 'ps-661f87c614802d6c402cd82d' }),
+      createProvider(fetchMock as unknown as typeof fetch).getSession(
+        { providerSessionId: 'ps-661f87c614802d6c402cd82d' },
+      ),
     ).resolves.toEqual({
       state,
       referenceId: 'payment-123',
       providerSessionId: 'ps-661f87c614802d6c402cd82d',
       providerPaymentRequestId: 'pr-0800fe40-bb79-47ae-9d1e-e69394d3949c',
       providerPaymentId: 'py-ac1fcd3e-21c5-4c70-bb06-fa3c34e19e0c',
-      providerBusinessId: businessId,
+      providerBusinessId: BUSINESS_ID,
       amount: 1_250_000,
       currency: 'IDR',
       updatedAt: new Date('2026-10-13T11:30:00.000Z'),
     })
+
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
-    expect(url).toBe(`${apiBaseUrl}/sessions/ps-661f87c614802d6c402cd82d`)
+    expect(url).toBe(`${API_BASE_URL}/sessions/ps-661f87c614802d6c402cd82d`)
     expect(init.method).toBe('GET')
   })
 
   it("clamps small positive provider expiry skew (<= 60s) to KoBo's tenancy hold", async () => {
-    const fetchMock = vi.fn(async () => Response.json(session({ expires_at: '2026-10-13T12:00:01.000Z' }), { status: 201 }))
-    const { providerBusinessId: _providerBusinessId, splitRuleId: _splitRuleId, ...input } = createInput
+    const fetchMock = vi.fn(
+      async () => Response.json(
+        buildSessionPayload({ expires_at: '2026-10-13T12:00:01.000Z' }),
+        { status: 201 },
+      ),
+    )
+    const input = buildDirectCheckoutInput()
 
-    await expect(makeProvider(fetchMock as unknown as typeof fetch).createCheckout(input)).resolves.toMatchObject({
+    await expect(
+      createProvider(fetchMock as unknown as typeof fetch).createCheckout(input),
+    ).resolves.toMatchObject({
       expiresAt: input.expiresAt,
     })
   })
 
   it("rejects a provider expiry more than 60s later than KoBo's tenancy hold, or already expired", async () => {
-    const { providerBusinessId: _providerBusinessId, splitRuleId: _splitRuleId, ...input } = createInput
-    for (const expires_at of ['2026-10-13T12:01:01.000Z', now.toISOString()]) {
-      const fetchMock = vi.fn(async () => Response.json(session({ expires_at }), { status: 201 }))
-      await expect(makeProvider(fetchMock as unknown as typeof fetch).createCheckout(input)).rejects.toMatchObject({
+    const input = buildDirectCheckoutInput()
+    for (const expiresAt of ['2026-10-13T12:01:01.000Z', FIXED_NOW.toISOString()]) {
+      const fetchMock = vi.fn(
+        async () => Response.json(
+          buildSessionPayload({ expires_at: expiresAt }),
+          { status: 201 },
+        ),
+      )
+      await expect(
+        createProvider(fetchMock as unknown as typeof fetch).createCheckout(input),
+      ).rejects.toMatchObject({
         code: 'INVALID_RESPONSE',
         retryable: false,
         outcomeUnknown: true,
@@ -185,11 +278,16 @@ describe('XenditPaymentProvider', () => {
 
   it('rejects checkout links outside documented Xendit hosts', async () => {
     const fetchMock = vi.fn(async () =>
-      Response.json(session({ payment_link_url: 'https://attacker.example/collect' }), { status: 201 }),
+      Response.json(
+        buildSessionPayload({ payment_link_url: 'https://attacker.example/collect' }),
+        { status: 201 },
+      ),
     )
-    const { providerBusinessId: _providerBusinessId, splitRuleId: _splitRuleId, ...input } = createInput
+    const input = buildDirectCheckoutInput()
 
-    await expect(makeProvider(fetchMock as unknown as typeof fetch).createCheckout(input)).rejects.toMatchObject({
+    await expect(
+      createProvider(fetchMock as unknown as typeof fetch).createCheckout(input),
+    ).rejects.toMatchObject({
       operation: 'CREATE_SESSION',
       code: 'INVALID_RESPONSE',
       retryable: false,
@@ -209,7 +307,7 @@ describe('XenditPaymentProvider', () => {
         updated: '2026-10-13T11:45:00.000Z',
       }),
     )
-    const provider = makeProvider(fetchMock as unknown as typeof fetch)
+    const provider = createProvider(fetchMock as unknown as typeof fetch)
 
     await expect(
       provider.createRefund({
@@ -225,8 +323,9 @@ describe('XenditPaymentProvider', () => {
       state: 'PENDING',
       updatedAt: new Date('2026-10-13T11:45:00.000Z'),
     })
+
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
-    expect(url).toBe(`${apiBaseUrl}/refunds`)
+    expect(url).toBe(`${API_BASE_URL}/refunds`)
     expect(new Headers(init.headers).get('for-user-id')).toBe('business-owner')
     expect(JSON.parse(init.body as string)).toEqual({
       reference_id: 'refund-payment-123',
@@ -246,10 +345,16 @@ describe('XenditPaymentProvider', () => {
     ['amount', { amount: 1 }],
     ['currency', { currency: 'USD' }],
     ['status', { status: 'COMPLETED' }],
-  ])('fails closed when a successful create Session response mismatches %s', async (_field, override) => {
-    const fetchMock = vi.fn(async () => Response.json(session(override), { status: 201 }))
-    const { providerBusinessId: _providerBusinessId, splitRuleId: _splitRuleId, ...input } = createInput
-    await expect(makeProvider(fetchMock as unknown as typeof fetch).createCheckout(input)).rejects.toMatchObject({
+  ])(
+    'fails closed when a successful create Session response mismatches %s',
+    async (_, override) => {
+    const fetchMock = vi.fn(
+      async () => Response.json(buildSessionPayload(override), { status: 201 }),
+    )
+    const input = buildDirectCheckoutInput()
+    await expect(
+      createProvider(fetchMock as unknown as typeof fetch).createCheckout(input),
+    ).rejects.toMatchObject({
       operation: 'CREATE_SESSION',
       code: 'INVALID_RESPONSE',
       retryable: false,
@@ -258,11 +363,19 @@ describe('XenditPaymentProvider', () => {
   })
 
   it('rejects a GET Session response for a different session ID', async () => {
-    const fetchMock = vi.fn(async () => Response.json(session({ payment_session_id: 'ps-761f87c614802d6c402cd82e' })))
+    const fetchMock = vi.fn(
+      async () => Response.json(
+        buildSessionPayload({ payment_session_id: 'ps-761f87c614802d6c402cd82e' }),
+      ),
+    )
 
     await expect(
-      makeProvider(fetchMock as unknown as typeof fetch).getSession({ providerSessionId: 'ps-661f87c614802d6c402cd82d' }),
-    ).rejects.toMatchObject({ operation: 'GET_SESSION', code: 'INVALID_RESPONSE', outcomeUnknown: false })
+      createProvider(fetchMock as unknown as typeof fetch).getSession(
+        { providerSessionId: 'ps-661f87c614802d6c402cd82d' },
+      ),
+    ).rejects.toMatchObject(
+      { operation: 'GET_SESSION', code: 'INVALID_RESPONSE', outcomeUnknown: false },
+    )
   })
 
   it.each([
@@ -270,7 +383,7 @@ describe('XenditPaymentProvider', () => {
     ['payment_request_id', { payment_request_id: 'pr-wrong' }],
     ['currency', { currency: 'USD' }],
     ['amount', { amount: 1 }],
-  ])('rejects a successful refund response that mismatches %s', async (_field, override) => {
+  ])('rejects a successful refund response that mismatches %s', async (_, override) => {
     const fetchMock = vi.fn(async () =>
       Response.json({
         id: 'rfd-69e77490-d2cc-4bf3-8319-e064e121db93',
@@ -285,14 +398,16 @@ describe('XenditPaymentProvider', () => {
     )
 
     await expect(
-      makeProvider(fetchMock as unknown as typeof fetch).createRefund({
+      createProvider(fetchMock as unknown as typeof fetch).createRefund({
         referenceId: 'refund-payment-123',
         providerPaymentRequestId: 'pr-0800fe40-bb79-47ae-9d1e-e69394d3949c',
         amount: 1_250_000,
         currency: 'IDR',
         reason: 'CANCELLATION',
       }),
-    ).rejects.toMatchObject({ operation: 'CREATE_REFUND', code: 'INVALID_RESPONSE', outcomeUnknown: true })
+    ).rejects.toMatchObject(
+      { operation: 'CREATE_REFUND', code: 'INVALID_RESPONSE', outcomeUnknown: true },
+    )
   })
 
   it.each([
@@ -302,31 +417,48 @@ describe('XenditPaymentProvider', () => {
     [429, true],
     [500, true],
     [503, true],
-  ])('classifies HTTP %i retryability and exposes no raw provider message', async (status, retryable) => {
-    const providerMessage = `${secretApiKey} customer@example.com ${'x'.repeat(500)}`
+  ])(
+    'classifies HTTP %i retryability and exposes no raw provider message',
+    async (status, isRetryable) => {
+    const providerMessage = `${SECRET_API_KEY} customer@example.com ${'x'.repeat(500)}`
     const fetchMock = vi.fn(async () =>
       Response.json({ error_code: 'PROVIDER_CODE', message: providerMessage }, { status }),
     )
-    const error = await makeProvider(fetchMock as unknown as typeof fetch)
-      .getSession({ providerSessionId: 'ps-661f87c614802d6c402cd82d' })
-      .then(() => null, (caught: unknown) => caught)
+
+    const error = await catchError(
+      createProvider(fetchMock as unknown as typeof fetch).getSession(
+        { providerSessionId: 'ps-661f87c614802d6c402cd82d' },
+      ),
+    )
 
     expect(error).toBeInstanceOf(XenditError)
-    expect(error).toMatchObject({ operation: 'GET_SESSION', status, code: 'PROVIDER_CODE', retryable, outcomeUnknown: false })
+    expect(error).toMatchObject(
+      {
+        operation: 'GET_SESSION',
+        status,
+        code: 'PROVIDER_CODE',
+        retryable: isRetryable,
+        outcomeUnknown: false,
+      },
+    )
     expect((error as Error).message.length).toBeLessThanOrEqual(200)
-    expect((error as Error).message).not.toContain(secretApiKey)
+    expect((error as Error).message).not.toContain(SECRET_API_KEY)
     expect((error as Error).message).not.toContain('customer@example.com')
   })
 
   it('aborts requests after 15 seconds and marks the timeout retryable', async () => {
     vi.useFakeTimers()
     const fetchMock = vi.fn(
-      async (_url: string | URL | Request, init?: RequestInit) =>
-        await new Promise<Response>((_resolve, reject) => {
-          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true })
+      async (_: string | URL | Request, init?: RequestInit) =>
+        await new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener(
+            'abort',
+            () => reject(init.signal?.reason),
+            { once: true },
+          )
         }),
     )
-    const pending = makeProvider(fetchMock as unknown as typeof fetch).getSession({
+    const pending = createProvider(fetchMock as unknown as typeof fetch).getSession({
       providerSessionId: 'ps-661f87c614802d6c402cd82d',
     })
     const rejection = expect(pending).rejects.toMatchObject({
@@ -344,11 +476,18 @@ describe('XenditPaymentProvider', () => {
   })
 
   it.each([
-    ['CREATE_SESSION', () => makeProvider((async () => Promise.reject(new Error('socket reset'))) as typeof fetch).createCheckout(createInput)],
+    [
+      'CREATE_SESSION',
+      () => createProvider(
+        (async () => Promise.reject(new Error('socket reset'))) as typeof fetch,
+      ).createCheckout(CREATE_CHECKOUT_INPUT),
+    ],
     [
       'CREATE_REFUND',
       () =>
-        makeProvider((async () => Promise.reject(new Error('socket reset'))) as typeof fetch).createRefund({
+        createProvider(
+          (async () => Promise.reject(new Error('socket reset'))) as typeof fetch,
+        ).createRefund({
           referenceId: 'refund-payment-123',
           providerPaymentRequestId: 'pr-0800fe40-bb79-47ae-9d1e-e69394d3949c',
           amount: 1_250_000,
@@ -369,13 +508,15 @@ describe('XenditPaymentProvider', () => {
   it.each([
     [500, 'SERVER_ERROR'],
     [503, 'TEMPORARY_SERVER_ERROR'],
-  ])('marks a create Session HTTP %i as outcome unknown', async (status, code) => {
-    const fetchMock = vi.fn(async () => Response.json({ error_code: code }, { status }))
+  ])('marks a create Session HTTP %i as outcome unknown', async (status, errorCode) => {
+    const fetchMock = vi.fn(async () => Response.json({ error_code: errorCode }, { status }))
 
-    await expect(makeProvider(fetchMock as unknown as typeof fetch).createCheckout(createInput)).rejects.toMatchObject({
+    await expect(
+      createProvider(fetchMock as unknown as typeof fetch).createCheckout(CREATE_CHECKOUT_INPUT),
+    ).rejects.toMatchObject({
       operation: 'CREATE_SESSION',
       status,
-      code,
+      code: errorCode,
       retryable: false,
       outcomeUnknown: true,
     })
@@ -385,29 +526,58 @@ describe('XenditPaymentProvider', () => {
     ['TEMPORARILY_UNAVAILABLE', true, false],
     ['REFUND_IN_PROGRESS', false, true],
     ['INSUFFICIENT_BALANCE', false, false],
-  ])('classifies refund error %s safely', async (code, retryable, outcomeUnknown) => {
-    const fetchMock = vi.fn(async () => Response.json({ error_code: code }, { status: 400 }))
+  ])('classifies refund error %s safely', async (errorCode, isRetryable, isOutcomeUnknown) => {
+    const fetchMock = vi.fn(async () => Response.json({ error_code: errorCode }, { status: 400 }))
 
     await expect(
-      makeProvider(fetchMock as unknown as typeof fetch).createRefund({
+      createProvider(fetchMock as unknown as typeof fetch).createRefund({
         referenceId: 'refund-payment-123',
         providerPaymentRequestId: 'pr-0800fe40-bb79-47ae-9d1e-e69394d3949c',
         amount: 1_250_000,
         currency: 'IDR',
         reason: 'CANCELLATION',
       }),
-    ).rejects.toMatchObject({ operation: 'CREATE_REFUND', status: 400, code, retryable, outcomeUnknown })
+    ).rejects.toMatchObject(
+      {
+        operation: 'CREATE_REFUND',
+        status: 400,
+        code: errorCode,
+        retryable: isRetryable,
+        outcomeUnknown: isOutcomeUnknown,
+      },
+    )
   })
 
   it('validates the API base URL independently of environment parsing', () => {
     expect(
-      () => new XenditPaymentProvider({ secretApiKey, businessId, apiBaseUrl: 'http://api.xendit.test', fetch: vi.fn() as unknown as typeof fetch }),
+      () => new XenditPaymentProvider(
+        {
+          secretApiKey: SECRET_API_KEY,
+          businessId: BUSINESS_ID,
+          apiBaseUrl: 'http://api.xendit.test',
+          fetch: vi.fn() as unknown as typeof fetch,
+        },
+      ),
     ).toThrow(/HTTPS origin/)
     expect(
-      () => new XenditPaymentProvider({ secretApiKey, businessId, apiBaseUrl: 'https://api.xendit.test/v1', fetch: vi.fn() as unknown as typeof fetch }),
+      () => new XenditPaymentProvider(
+        {
+          secretApiKey: SECRET_API_KEY,
+          businessId: BUSINESS_ID,
+          apiBaseUrl: 'https://api.xendit.test/v1',
+          fetch: vi.fn() as unknown as typeof fetch,
+        },
+      ),
     ).toThrow(/HTTPS origin/)
     expect(
-      new XenditPaymentProvider({ secretApiKey, businessId, apiBaseUrl: 'http://127.0.0.1:9999', fetch: vi.fn() as unknown as typeof fetch }).kind,
+      new XenditPaymentProvider(
+        {
+          secretApiKey: SECRET_API_KEY,
+          businessId: BUSINESS_ID,
+          apiBaseUrl: 'http://127.0.0.1:9999',
+          fetch: vi.fn() as unknown as typeof fetch,
+        },
+      ).kind,
     ).toBe('XENDIT')
   })
 })

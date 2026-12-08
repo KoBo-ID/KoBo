@@ -1,10 +1,21 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+
 import { afterAll, describe, expect, it } from 'vitest'
+
 import { resetDb } from '../../src/db/seed.ts'
 import { prisma } from '../helpers.ts'
 
-const FILE = join(import.meta.dirname, '..', '..', '..', 'notes', 'data-gathering', 'seed', 'seedData.proposed.json')
+const FILE = join(
+  import.meta.dirname,
+  '..',
+  '..',
+  '..',
+  'notes',
+  'data-gathering',
+  'seed',
+  'seedData.proposed.json',
+)
 
 afterAll(async () => {
   delete process.env.KOBO_SEED_FILE

@@ -1,6 +1,7 @@
-import type { TRPCError } from '@trpc/server'
 import { addDays, todayWIB } from '@kobo/shared/domain'
+import type { TRPCError } from '@trpc/server'
 import { beforeEach, describe, expect, it } from 'vitest'
+
 import { resetDb } from '../../src/db/seed.ts'
 import { renderEmail } from '../../src/emailTemplates.ts'
 import { FakeWhatsApp, scanNotifications } from '../../src/notifications.ts'
@@ -13,81 +14,156 @@ beforeEach(async () => {
   await prisma.emailOutbox.deleteMany()
 })
 
-const err = async (p: Promise<unknown>) => (await p.then(() => null, (e: unknown) => e)) as TRPCError | null
-
-async function makeRealKosWithRooms(count = 1) {
-  const rooms = Array.from({ length: count }, (_, i) => ({ n: `20${i + 1}`, type: 'Standar', price: 1_800_000 }))
-  const k = await makeKos(rooms, { applicationFee: 25_000, studentDiscountAmount: 0 })
-  const ownerUser = await prisma.user.findUniqueOrThrow({ where: { id: k.ownerUserId } })
-  return { ...k, ownerCaller: callerFor(k.ownerUserId), ownerUser }
+async function captureTrpcError(promise: Promise<unknown>): Promise<TRPCError | null> {
+  try {
+    await promise
+    return null
+  } catch (error) {
+    return error as TRPCError
+  }
 }
 
-describe('[SIM-006] application.decide reason, note, contact filter, and sibling auto-reject', () => {
+function requireValue<T>(value: T | null | undefined, label: string): T {
+  if (value === null || value === undefined) {
+    throw new Error(`Expected ${label} to be present`)
+  }
+  return value
+}
+
+async function makeRealKosWithRooms(count = 1) {
+  const rooms = Array.from({ length: count }, (_, index) => ({
+    n: `20${index + 1}`,
+    type: 'Standar',
+    price: 1_800_000,
+  }))
+  const kosFixture = await makeKos(rooms, { applicationFee: 25_000, studentDiscountAmount: 0 })
+  const ownerUser = await prisma.user.findUniqueOrThrow({ where: { id: kosFixture.ownerUserId } })
+
+  return { ...kosFixture, ownerCaller: callerFor(kosFixture.ownerUserId), ownerUser }
+}
+
+describe('application.decide reason, note, contact filter, and sibling auto-reject', () => {
   it('rejects reason or note on APPROVE with BAD_REQUEST', async () => {
-    const k = await makeRealKosWithRooms(1)
+    const kosFixture = await makeRealKosWithRooms(1)
     const student = await newStudent()
-    const app = await callerFor(student.id).application.create({
-      roomId: k.room('201').id,
+    const application = await callerFor(student.id).application.create({
+      roomId: kosFixture.room('201').id,
       startDate: addDays(todayWIB(new Date()), 5),
       durationMonths: 6,
     })
 
-    const withReason = await err(k.ownerCaller.application.decide({ kosId: k.kos.id, applicationId: app.id, decision: 'APPROVE', reason: 'LAINNYA' }))
+    const withReason = await captureTrpcError(
+      kosFixture.ownerCaller.application.decide({
+        kosId: kosFixture.kos.id,
+        applicationId: application.id,
+        decision: 'APPROVE',
+        reason: 'LAINNYA',
+      }),
+    )
+    const withNote = await captureTrpcError(
+      kosFixture.ownerCaller.application.decide({
+        kosId: kosFixture.kos.id,
+        applicationId: application.id,
+        decision: 'APPROVE',
+        note: 'Selamat datang',
+      }),
+    )
+    const storedApplication = await prisma.rentalApplication.findUniqueOrThrow({
+      where: { id: application.id },
+    })
+
     expect(withReason?.code).toBe('BAD_REQUEST')
-    const withNote = await err(k.ownerCaller.application.decide({ kosId: k.kos.id, applicationId: app.id, decision: 'APPROVE', note: 'Selamat datang' }))
     expect(withNote?.code).toBe('BAD_REQUEST')
-    expect((await prisma.rentalApplication.findUniqueOrThrow({ where: { id: app.id } })).status).toBe('PENDING')
+    expect(storedApplication.status).toBe('PENDING')
   })
 
   it('rejects contact details (phone, email, wa.me) and over-long notes with BAD_REQUEST', async () => {
-    const k = await makeRealKosWithRooms(1)
+    const kosFixture = await makeRealKosWithRooms(1)
     const student = await newStudent()
-    const app = await callerFor(student.id).application.create({
-      roomId: k.room('201').id,
+    const application = await callerFor(student.id).application.create({
+      roomId: kosFixture.room('201').id,
       startDate: addDays(todayWIB(new Date()), 5),
       durationMonths: 6,
     })
-
-    for (const badNote of [
+    const invalidNotes = [
       'Hubungi saya di 081234567890 ya',
       'Email ke pemilik@example.com saja',
       'Chat lewat wa.me/628123456789',
       'a'.repeat(201),
-    ]) {
-      const e = await err(k.ownerCaller.application.decide({ kosId: k.kos.id, applicationId: app.id, decision: 'REJECT', reason: 'LAINNYA', note: badNote }))
-      expect(e?.code, badNote).toBe('BAD_REQUEST')
+    ]
+
+    for (const badNote of invalidNotes) {
+      const decisionError = await captureTrpcError(
+        kosFixture.ownerCaller.application.decide({
+          kosId: kosFixture.kos.id,
+          applicationId: application.id,
+          decision: 'REJECT',
+          reason: 'LAINNYA',
+          note: badNote,
+        }),
+      )
+      expect(decisionError?.code, badNote).toBe('BAD_REQUEST')
     }
-    expect((await prisma.rentalApplication.findUniqueOrThrow({ where: { id: app.id } })).status).toBe('PENDING')
+
+    const storedApplication = await prisma.rentalApplication.findUniqueOrThrow({
+      where: { id: application.id },
+    })
+    expect(storedApplication.status).toBe('PENDING')
   })
 
   it('persists manual rejection reason and note, exposes them in application.mine, and sets MEMILIH_PENGAJU_LAIN on auto-rejected siblings', async () => {
-    const k = await makeRealKosWithRooms(2)
-    const s1 = await newStudent()
-    const s2 = await newStudent()
-    const s3 = await newStudent()
-    const start = addDays(todayWIB(new Date()), 5)
+    const kosFixture = await makeRealKosWithRooms(2)
+    const firstStudent = await newStudent()
+    const secondStudent = await newStudent()
+    const thirdStudent = await newStudent()
+    const startDate = addDays(todayWIB(new Date()), 5)
 
-    const a1 = await callerFor(s1.id).application.create({ roomId: k.room('201').id, startDate: start, durationMonths: 6 })
-    await k.ownerCaller.application.decide({
-      kosId: k.kos.id,
-      applicationId: a1.id,
+    const firstApplication = await callerFor(firstStudent.id).application.create({
+      roomId: kosFixture.room('201').id,
+      startDate,
+      durationMonths: 6,
+    })
+    await kosFixture.ownerCaller.application.decide({
+      kosId: kosFixture.kos.id,
+      applicationId: firstApplication.id,
       decision: 'REJECT',
       reason: 'TANGGAL_TIDAK_COCOK',
       note: 'Kamar baru kosong mulai bulan depan.',
     })
-    const mine1 = (await callerFor(s1.id).application.mine()).find((x) => x.id === a1.id)!
-    expect(mine1).toMatchObject({
+    const firstStudentApps = await callerFor(firstStudent.id).application.mine()
+    const firstMine = requireValue(
+      firstStudentApps.find((item) => item.id === firstApplication.id),
+      'first rejected application',
+    )
+
+    expect(firstMine).toMatchObject({
       status: 'REJECTED',
       decisionReason: 'TANGGAL_TIDAK_COCOK',
       decisionNote: 'Kamar baru kosong mulai bulan depan.',
     })
 
-    const a2 = await callerFor(s2.id).application.create({ roomId: k.room('202').id, startDate: start, durationMonths: 6 })
-    const a3 = await callerFor(s3.id).application.create({ roomId: k.room('202').id, startDate: start, durationMonths: 6 })
-    await k.ownerCaller.application.decide({ kosId: k.kos.id, applicationId: a2.id, decision: 'APPROVE' })
+    const secondApplication = await callerFor(secondStudent.id).application.create({
+      roomId: kosFixture.room('202').id,
+      startDate,
+      durationMonths: 6,
+    })
+    const thirdApplication = await callerFor(thirdStudent.id).application.create({
+      roomId: kosFixture.room('202').id,
+      startDate,
+      durationMonths: 6,
+    })
+    await kosFixture.ownerCaller.application.decide({
+      kosId: kosFixture.kos.id,
+      applicationId: secondApplication.id,
+      decision: 'APPROVE',
+    })
+    const thirdStudentApps = await callerFor(thirdStudent.id).application.mine()
+    const thirdMine = requireValue(
+      thirdStudentApps.find((item) => item.id === thirdApplication.id),
+      'auto-rejected sibling application',
+    )
 
-    const mine3 = (await callerFor(s3.id).application.mine()).find((x) => x.id === a3.id)!
-    expect(mine3).toMatchObject({
+    expect(thirdMine).toMatchObject({
       status: 'REJECTED',
       decisionReason: 'MEMILIH_PENGAJU_LAIN',
       decisionNote: null,
@@ -95,92 +171,144 @@ describe('[SIM-006] application.decide reason, note, contact filter, and sibling
   })
 })
 
-describe('[SIM-002] N1-N3 application outbox notifications and demo exclusion', () => {
-  it('enqueues N1 (owner), N2 (approved student), and N3 (rejected + auto-rejected sibling) exactly once with typed payloads that render cleanly', async () => {
-    const k = await makeRealKosWithRooms(2)
-    const start = addDays(todayWIB(new Date()), 7)
+describe('application outbox notifications and demo exclusion', () => {
+  it('enqueues owner, approved student, and rejected student notifications exactly once with typed payloads that render cleanly', async () => {
+    const kosFixture = await makeRealKosWithRooms(2)
+    const startDate = addDays(todayWIB(new Date()), 7)
     const winner = await newStudent()
     const sibling = await newStudent()
     const manualRejectee = await newStudent()
 
-    const appWin = await callerFor(winner.id).application.create({ roomId: k.room('201').id, startDate: start, durationMonths: 6 })
-    const n1Rows = await prisma.emailOutbox.findMany({ where: { template: 'application-new' } })
-    expect(n1Rows).toHaveLength(1)
-    expect(n1Rows[0]!.to).toBe(k.ownerUser.email)
-    expect(n1Rows[0]!.payload).toMatchObject({
-      ownerName: k.ownerUser.name,
-      studentName: winner.name,
-      kosName: k.kos.name,
-      roomNumber: '201',
-      startDate: start,
+    const winningApplication = await callerFor(winner.id).application.create({
+      roomId: kosFixture.room('201').id,
+      startDate,
       durationMonths: 6,
     })
-    expect(String((n1Rows[0]!.payload as Record<string, unknown>).dashboardUrl)).toContain(`/owner/dashboard?kos=${k.kos.id}`)
+    const ownerRows = await prisma.emailOutbox.findMany({ where: { template: 'application-new' } })
+    const firstOwnerRow = requireValue(ownerRows[0], 'owner outbox row')
 
-    await callerFor(sibling.id).application.create({ roomId: k.room('201').id, startDate: start, durationMonths: 6 })
-    const appRej = await callerFor(manualRejectee.id).application.create({ roomId: k.room('202').id, startDate: start, durationMonths: 3 })
+    expect(ownerRows).toHaveLength(1)
+    expect(firstOwnerRow.to).toBe(kosFixture.ownerUser.email)
+    expect(firstOwnerRow.payload).toMatchObject({
+      ownerName: kosFixture.ownerUser.name,
+      studentName: winner.name,
+      kosName: kosFixture.kos.name,
+      roomNumber: '201',
+      startDate,
+      durationMonths: 6,
+    })
+    expect(String((firstOwnerRow.payload as Record<string, unknown>).dashboardUrl)).toContain(
+      `/owner/dashboard?kos=${kosFixture.kos.id}`,
+    )
+
+    await callerFor(sibling.id).application.create({
+      roomId: kosFixture.room('201').id,
+      startDate,
+      durationMonths: 6,
+    })
+    const rejectedApplication = await callerFor(manualRejectee.id).application.create({
+      roomId: kosFixture.room('202').id,
+      startDate,
+      durationMonths: 3,
+    })
     expect(await prisma.emailOutbox.count({ where: { template: 'application-new' } })).toBe(3)
 
-    await k.ownerCaller.application.decide({ kosId: k.kos.id, applicationId: appWin.id, decision: 'APPROVE' })
-    const n2Rows = await prisma.emailOutbox.findMany({ where: { template: 'application-approved' } })
-    expect(n2Rows).toHaveLength(1)
-    expect(n2Rows[0]!.to).toBe(winner.email)
-    expect(n2Rows[0]!.payload).toMatchObject({
+    await kosFixture.ownerCaller.application.decide({
+      kosId: kosFixture.kos.id,
+      applicationId: winningApplication.id,
+      decision: 'APPROVE',
+    })
+    const approvedRows = await prisma.emailOutbox.findMany({
+      where: { template: 'application-approved' },
+    })
+    const approvedRow = requireValue(approvedRows[0], 'approved outbox row')
+
+    expect(approvedRows).toHaveLength(1)
+    expect(approvedRow.to).toBe(winner.email)
+    expect(approvedRow.payload).toMatchObject({
       studentName: winner.name,
-      kosName: k.kos.name,
+      kosName: kosFixture.kos.name,
       roomNumber: '201',
       amount: 1_825_000,
     })
-    expect(String((n2Rows[0]!.payload as Record<string, unknown>).myKosUrl)).toMatch(/\/my-kos$/)
-    expect(typeof (n2Rows[0]!.payload as Record<string, unknown>).holdExpiresAt).toBe('string')
+    expect(String((approvedRow.payload as Record<string, unknown>).myKosUrl)).toMatch(/\/my-kos$/)
+    expect(typeof (approvedRow.payload as Record<string, unknown>).holdExpiresAt).toBe('string')
 
-    await k.ownerCaller.application.decide({
-      kosId: k.kos.id,
-      applicationId: appRej.id,
+    await kosFixture.ownerCaller.application.decide({
+      kosId: kosFixture.kos.id,
+      applicationId: rejectedApplication.id,
       decision: 'REJECT',
       reason: 'KAMAR_TIDAK_TERSEDIA',
       note: 'Sedang renovasi minggu ini.',
     })
-    const n3Rows = await prisma.emailOutbox.findMany({ where: { template: 'application-rejected' }, orderBy: { createdAt: 'asc' } })
-    expect(n3Rows).toHaveLength(2)
-    const sibMail = n3Rows.find((r) => r.to === sibling.email)!
-    expect(sibMail.payload).toMatchObject({
+    const rejectedRows = await prisma.emailOutbox.findMany({
+      where: { template: 'application-rejected' },
+      orderBy: { createdAt: 'asc' },
+    })
+
+    expect(rejectedRows).toHaveLength(2)
+    const siblingMail = requireValue(
+      rejectedRows.find((row) => row.to === sibling.email),
+      'sibling rejection email',
+    )
+    expect(siblingMail.payload).toMatchObject({
       studentName: sibling.name,
-      kosName: k.kos.name,
+      kosName: kosFixture.kos.name,
       roomNumber: '201',
       reasonText: 'Pemilik menerima pengajuan lain untuk kamar ini.',
     })
-    expect((sibMail.payload as Record<string, unknown>).note).toBeUndefined()
+    expect((siblingMail.payload as Record<string, unknown>).note).toBeUndefined()
 
-    const rejMail = n3Rows.find((r) => r.to === manualRejectee.email)!
-    expect(rejMail.payload).toMatchObject({
+    const rejectedMail = requireValue(
+      rejectedRows.find((row) => row.to === manualRejectee.email),
+      'manual rejection email',
+    )
+    expect(rejectedMail.payload).toMatchObject({
       studentName: manualRejectee.name,
-      kosName: k.kos.name,
+      kosName: kosFixture.kos.name,
       roomNumber: '202',
       reasonText: 'Kamar ini tidak tersedia untuk tanggal yang Anda ajukan.',
       note: 'Sedang renovasi minggu ini.',
     })
 
     const sent: EmailMessage[] = []
-    const drained = await drainOutbox(prisma, { send: async (m) => void sent.push(m) }, { batchSize: 20 })
+    const drained = await drainOutbox(
+      prisma,
+      { send: async (message) => void sent.push(message) },
+      { batchSize: 20 },
+    )
+    const winnerEmail = requireValue(
+      sent.find((message) => message.to === winner.email),
+      'sent winner email',
+    )
+    const manualRejectEmail = requireValue(
+      sent.find((message) => message.to === manualRejectee.email),
+      'sent rejection email',
+    )
+
     expect(drained).toEqual({ claimed: 6, sent: 6, failed: 0 })
-    expect(sent.find((m) => m.to === winner.email)!.text).toContain('Rp 1.825.000')
-    expect(sent.find((m) => m.to === manualRejectee.email)!.text).toContain('Sedang renovasi minggu ini.')
-    const rejText = sent.find((m) => m.to === manualRejectee.email)!.text
-    expect(rejText).toContain('Tidak ada biaya yang ditagihkan')
-    expect(rejText).not.toContain('..')
+    expect(winnerEmail.text).toContain('Rp 1.825.000')
+    expect(manualRejectEmail.text).toContain('Sedang renovasi minggu ini.')
+    expect(manualRejectEmail.text).toContain('Tidak ada biaya yang ditagihkan')
+    expect(manualRejectEmail.text).not.toContain('..')
   })
 
   it('sends no emails for demo students or demo-owned kos', async () => {
-    const k = await makeRealKosWithRooms(1)
-    const start = addDays(todayWIB(new Date()), 5)
+    const kosFixture = await makeRealKosWithRooms(1)
+    const startDate = addDays(todayWIB(new Date()), 5)
 
-    const appDemoStudent = await callerFor(DEMO_STUDENT_ID, { isDemo: true }).application.create({
-      roomId: k.room('201').id,
-      startDate: start,
+    const demoStudentApplication = await callerFor(DEMO_STUDENT_ID, {
+      isDemo: true,
+    }).application.create({
+      roomId: kosFixture.room('201').id,
+      startDate,
       durationMonths: 3,
     })
-    await k.ownerCaller.application.decide({ kosId: k.kos.id, applicationId: appDemoStudent.id, decision: 'APPROVE' })
+    await kosFixture.ownerCaller.application.decide({
+      kosId: kosFixture.kos.id,
+      applicationId: demoStudentApplication.id,
+      decision: 'APPROVE',
+    })
     expect(await prisma.emailOutbox.count()).toBe(0)
 
     const demoOwner = await newOwner()
@@ -197,76 +325,136 @@ describe('[SIM-002] N1-N3 application outbox notifications and demo exclusion', 
         lng: 106.8,
         electricityType: 'INCLUDED',
         ownerId: demoOwner.ownerId,
-        rooms: { create: [{ roomNumber: 'D1', floor: 1, type: 'Standar', size: '3x3', bedType: 'Single', priceMonthly: 1_500_000 }] },
+        rooms: {
+          create: [
+            {
+              roomNumber: 'D1',
+              floor: 1,
+              type: 'Standar',
+              size: '3x3',
+              bedType: 'Single',
+              priceMonthly: 1_500_000,
+            },
+          ],
+        },
       },
       include: { rooms: true },
     })
+    const demoRoom = requireValue(demoKos.rooms[0], 'demo room')
     const realStudent = await newStudent()
-    const appDemoKos = await callerFor(realStudent.id).application.create({
-      roomId: demoKos.rooms[0]!.id,
-      startDate: start,
+    const demoKosApplication = await callerFor(realStudent.id).application.create({
+      roomId: demoRoom.id,
+      startDate,
       durationMonths: 3,
     })
-    await demoOwner.c.application.decide({ kosId: demoKos.id, applicationId: appDemoKos.id, decision: 'REJECT', reason: 'LAINNYA' })
+    await demoOwner.c.application.decide({
+      kosId: demoKos.id,
+      applicationId: demoKosApplication.id,
+      decision: 'REJECT',
+      reason: 'LAINNYA',
+    })
+
     expect(await prisma.emailOutbox.count()).toBe(0)
   })
 })
 
-describe('[SIM-002] N4 hold-expiring worker & [SIM-033] Indonesian reminder date', () => {
-  it('fires N4 once inside the 6h window, skips demo users, and never fires outside the window, after payment, or after expiry', async () => {
+describe('hold-expiring worker and Indonesian reminder date formatting', () => {
+  it('fires hold-expiring once inside the 6h window, skips demo users, and never fires outside the window, after payment, or after expiry', async () => {
     await prisma.invoice.updateMany({ data: { status: 'PAID' } })
     await prisma.tenancy.updateMany({ where: { status: 'PENDING' }, data: { status: 'ENDED' } })
 
-    const k = await makeRealKosWithRooms(4)
-    const start = addDays(todayWIB(new Date()), 5)
+    const kosFixture = await makeRealKosWithRooms(4)
+    const startDate = addDays(todayWIB(new Date()), 5)
     const now = new Date('2026-11-25T10:00:00.000Z')
 
-    const makeHold = async (roomNo: string, expiresAt: Date, opts: { isDemo?: boolean; pay?: boolean } = {}) => {
-      const s = await newStudent()
-      if (opts.isDemo) await prisma.user.update({ where: { id: s.id }, data: { isDemo: true } })
-      const a = await callerFor(s.id, { isDemo: opts.isDemo }).application.create({ roomId: k.room(roomNo).id, startDate: start, durationMonths: 3 })
-      const d = await k.ownerCaller.application.decide({ kosId: k.kos.id, applicationId: a.id, decision: 'APPROVE' })
-      const inv = await prisma.invoice.findFirstOrThrow({ where: { tenancyId: d.tenancyId! } })
-      await prisma.tenancy.update({ where: { id: d.tenancyId! }, data: { expiresAt } })
-      if (opts.pay) await k.ownerCaller.payment.recordManual(await cash(k.kos.id, inv.id))
-      return { student: s, tenancyId: d.tenancyId!, invoiceId: inv.id }
+    const makeHold = async (
+      roomNumber: string,
+      expiresAt: Date,
+      options: { isDemo?: boolean; shouldPay?: boolean } = {},
+    ) => {
+      const student = await newStudent()
+      if (options.isDemo) {
+        await prisma.user.update({ where: { id: student.id }, data: { isDemo: true } })
+      }
+      const application = await callerFor(student.id, {
+        isDemo: options.isDemo,
+      }).application.create({
+        roomId: kosFixture.room(roomNumber).id,
+        startDate,
+        durationMonths: 3,
+      })
+      const decision = await kosFixture.ownerCaller.application.decide({
+        kosId: kosFixture.kos.id,
+        applicationId: application.id,
+        decision: 'APPROVE',
+      })
+      const tenancyId = requireValue(decision.tenancyId, 'approved tenancy id')
+      const invoice = await prisma.invoice.findFirstOrThrow({ where: { tenancyId } })
+      await prisma.tenancy.update({ where: { id: tenancyId }, data: { expiresAt } })
+      if (options.shouldPay) {
+        await kosFixture.ownerCaller.payment.recordManual(await cash(kosFixture.kos.id, invoice.id))
+      }
+
+      return { student, tenancyId, invoiceId: invoice.id }
     }
 
     const inside = await makeHold('201', new Date(now.getTime() + 5 * 3600_000))
     const tooEarly = await makeHold('202', new Date(now.getTime() + 7 * 3600_000))
     const expired = await makeHold('203', new Date(now.getTime() - 60_000))
-    const paid = await makeHold('204', new Date(now.getTime() + 4 * 3600_000), { pay: true })
+    const paid = await makeHold('204', new Date(now.getTime() + 4 * 3600_000), { shouldPay: true })
     await prisma.emailOutbox.deleteMany()
 
-    const r1 = await scanNotifications(prisma, now, { whatsapp: new FakeWhatsApp() })
-    expect(r1.sent).toBe(1)
-    const rows1 = await prisma.emailOutbox.findMany({ where: { template: 'hold-expiring' } })
-    expect(rows1).toHaveLength(1)
-    expect(rows1[0]!.to).toBe(inside.student.email)
-    expect(rows1[0]!.payload).toMatchObject({
+    const firstScan = await scanNotifications(prisma, now, { whatsapp: new FakeWhatsApp() })
+    expect(firstScan.sent).toBe(1)
+
+    const firstHoldRows = await prisma.emailOutbox.findMany({
+      where: { template: 'hold-expiring' },
+    })
+    const firstHoldRow = requireValue(firstHoldRows[0], 'hold-expiring outbox row')
+    expect(firstHoldRows).toHaveLength(1)
+    expect(firstHoldRow.to).toBe(inside.student.email)
+    expect(firstHoldRow.payload).toMatchObject({
       studentName: inside.student.name,
-      kosName: k.kos.name,
+      kosName: kosFixture.kos.name,
       roomNumber: '201',
       amount: 1_825_000,
     })
 
-    const log = await prisma.notificationLog.findFirstOrThrow({ where: { invoiceId: inside.invoiceId, kind: 'hold-expiring' } })
-    expect(log).toMatchObject({ kind: 'hold-expiring', channel: 'EMAIL', recipient: 'PENYEWA', status: 'SENT' })
+    const log = await prisma.notificationLog.findFirstOrThrow({
+      where: { invoiceId: inside.invoiceId, kind: 'hold-expiring' },
+    })
+    expect(log).toMatchObject({
+      kind: 'hold-expiring',
+      channel: 'EMAIL',
+      recipient: 'PENYEWA',
+      status: 'SENT',
+    })
 
-    const r2 = await scanNotifications(prisma, new Date(now.getTime() + 3600_000), { whatsapp: new FakeWhatsApp() })
-    expect(r2.sent).toBe(1)
+    const secondScan = await scanNotifications(prisma, new Date(now.getTime() + 3600_000), {
+      whatsapp: new FakeWhatsApp(),
+    })
+    expect(secondScan.sent).toBe(1)
+
     const allRows = await prisma.emailOutbox.findMany({ where: { template: 'hold-expiring' } })
-    expect(allRows.map((r) => r.to).sort()).toEqual([inside.student.email, tooEarly.student.email].sort())
+    const recipientEmails = allRows.map((row) => row.to)
+    const sortedRecipients = [...recipientEmails].sort()
+    const expectedRecipients = [inside.student.email, tooEarly.student.email].sort()
+    expect(sortedRecipients).toEqual(expectedRecipients)
     expect(await prisma.notificationLog.count({ where: { invoiceId: expired.invoiceId } })).toBe(0)
     expect(await prisma.notificationLog.count({ where: { invoiceId: paid.invoiceId } })).toBe(0)
 
     const sent: EmailMessage[] = []
-    const drained = await drainOutbox(prisma, { send: async (m) => void sent.push(m) }, { batchSize: 10 })
+    const drained = await drainOutbox(
+      prisma,
+      { send: async (message) => void sent.push(message) },
+      { batchSize: 10 },
+    )
+    const firstSent = requireValue(sent[0], 'first sent email')
     expect(drained.failed).toBe(0)
-    expect(sent[0]!.text).toContain('25 November 2026 pukul 22.00 WIB')
+    expect(firstSent.text).toContain('25 November 2026 pukul 22.00 WIB')
   })
 
-  it('[SIM-033] formats invoice-reminder dueDate as "26 November 2026" instead of raw ISO', () => {
+  it('formats invoice-reminder dueDate as "26 November 2026" instead of raw ISO', () => {
     const rendered = renderEmail('invoice-reminder', {
       name: 'Dimas',
       kosName: 'Kost Melati',
@@ -276,22 +464,26 @@ describe('[SIM-002] N4 hold-expiring worker & [SIM-033] Indonesian reminder date
       days: 2,
       url: 'https://kobo.rent/my-kos',
     })
+
     expect(rendered).not.toBeNull()
-    expect(rendered!.text).toContain('26 November 2026')
-    expect(rendered!.text).not.toContain('2026-11-26')
-    expect(rendered!.html).toContain('26 November 2026')
-    expect(rendered!.html).not.toContain('2026-11-26')
+    const email = requireValue(rendered, 'rendered invoice-reminder email')
+    expect(email.text).toContain('26 November 2026')
+    expect(email.text).not.toContain('2026-11-26')
+    expect(email.html).toContain('26 November 2026')
+    expect(email.html).not.toContain('2026-11-26')
   })
 
-  it('[REV1-002] payment-received email uses "Pembayaran terverifikasi" and never implies KoBo holds funds', () => {
+  it('payment-received email uses "Pembayaran terverifikasi" and never implies KoBo holds funds', () => {
     const rendered = renderEmail('payment-received', {
       name: 'Dimas',
       url: 'https://kobo.rent/kuitansi/12',
     })
+
     expect(rendered).not.toBeNull()
-    expect(rendered!.subject).toBe('Pembayaran terverifikasi - KoBo')
-    expect(rendered!.text).toContain('terverifikasi')
-    expect(rendered!.text).not.toContain('kami terima')
-    expect(rendered!.html).not.toContain('kami terima')
+    const email = requireValue(rendered, 'rendered payment-received email')
+    expect(email.subject).toBe('Pembayaran terverifikasi - KoBo')
+    expect(email.text).toContain('terverifikasi')
+    expect(email.text).not.toContain('kami terima')
+    expect(email.html).not.toContain('kami terima')
   })
 })

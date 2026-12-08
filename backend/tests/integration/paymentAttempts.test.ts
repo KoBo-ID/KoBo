@@ -1,5 +1,6 @@
-import { TRPCError } from '@trpc/server'
+import type { TRPCError } from '@trpc/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+
 import { createApp } from '../../src/app.ts'
 import { resetDb } from '../../src/db/seed.ts'
 import { MockPaymentProvider } from '../../src/payment/mock.ts'
@@ -14,7 +15,15 @@ const xenditStub: PaymentProvider = {
   createRefund: vi.fn(),
 }
 
-const errorFrom = async (promise: Promise<unknown>) => (await promise.then(() => null, (error: unknown) => error)) as TRPCError | null
+async function captureError(promise: Promise<unknown>): Promise<TRPCError | null> {
+  try {
+    await promise
+
+    return null
+  } catch (error: unknown) {
+    return error as TRPCError
+  }
+}
 
 beforeEach(() => resetDb(prisma))
 
@@ -45,7 +54,10 @@ describe('payment provider dependency injection', () => {
       ...auth,
       api: {
         ...auth.api,
-        getSession: vi.fn().mockResolvedValue({ user: { id: 'missing-demo', isDemo: true }, session: { userId: 'missing-demo' } }),
+        getSession: vi.fn().mockResolvedValue({
+          user: { id: 'missing-demo', isDemo: true },
+          session: { userId: 'missing-demo' },
+        }),
       },
     } as unknown as typeof auth
     const app = createApp({ prisma, auth: fakeAuth, storage, paymentService })
@@ -63,9 +75,19 @@ describe('payment provider dependency injection', () => {
     const paymentService = new PaymentService({ defaultProvider: xenditStub, mockProvider: mock })
     const selected = vi.spyOn(paymentService, 'providerFor')
 
-    expect((await errorFrom(callerFor('missing-demo', { isDemo: true, paymentService }).payment.status({ paymentId: 'missing' })))?.code).toBe('NOT_FOUND')
-    expect((await errorFrom(callerFor('missing-regular', { isDemo: false, paymentService }).payment.status({ paymentId: 'missing' })))?.code).toBe('NOT_FOUND')
+    const demoError = await captureError(
+      callerFor('missing-demo', { isDemo: true, paymentService }).payment.status({
+        paymentId: 'missing',
+      }),
+    )
+    const regularError = await captureError(
+      callerFor('missing-regular', { isDemo: false, paymentService }).payment.status({
+        paymentId: 'missing',
+      }),
+    )
 
+    expect(demoError?.code).toBe('NOT_FOUND')
+    expect(regularError?.code).toBe('NOT_FOUND')
     expect(selected.mock.results.map((result) => result.value.kind)).toEqual(['MOCK', 'XENDIT'])
   })
 })

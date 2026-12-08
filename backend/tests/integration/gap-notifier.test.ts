@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest'
 import { addDays, todayWIB } from '@kobo/shared/domain'
+import { beforeEach, describe, expect, it } from 'vitest'
+
 import { resetDb } from '../../src/db/seed.ts'
 import { FakeWhatsApp, scanNotifications } from '../../src/notifications.ts'
 import { approveApplication, callerFor, newStudent, prisma, vacantRoom } from '../helpers.ts'
@@ -9,103 +10,156 @@ beforeEach(async () => {
   await prisma.invoice.updateMany({ data: { status: 'PAID' } })
 })
 
-const today = () => todayWIB(new Date())
-const wib = (date: string, hhmmss: string) => new Date(`${date}T${hhmmss}+07:00`)
-
-async function activeInvoice(over: { contact?: boolean } = {}) {
-  const s = await newStudent()
-  await prisma.user.update({
-    where: { id: s.id },
-    data: {
-      phone: '081200000001',
-      ...(over.contact === false ? {} : { emergencyContactName: 'Bu Sari', emergencyContactRelation: 'Ibu', emergencyContactPhone: '081200000009', emergencyContactConsentAt: new Date() }),
-    },
-  })
-  const a = await approveApplication(s.id, (await vacantRoom()).id)
-  await prisma.tenancy.update({ where: { id: a.tenancyId }, data: { status: 'ACTIVE', expiresAt: null } })
-  const setDue = (date: string) => prisma.invoice.update({ where: { id: a.invoiceId }, data: { dueDate: new Date(`${date}T00:00:00Z`) } })
-  return { ...a, userId: s.id, setDue }
+function todayDate(): string {
+  return todayWIB(new Date())
 }
-const logs = (invoiceId: string) => prisma.notificationLog.findMany({ where: { invoiceId }, orderBy: [{ kind: 'asc' }, { channel: 'asc' }] })
-const emergency = (wa: FakeWhatsApp) => wa.sent.filter((m) => m.kind === 'EMERGENCY_CONTACT')
 
-describe('[G-027][R-094] the emergency contact', () => {
+function buildWibDate(date: string, time: string): Date {
+  return new Date(`${date}T${time}+07:00`)
+}
+
+async function createActiveInvoice(options: { hasContact?: boolean } = {}) {
+  const student = await newStudent()
+  const emergencyContact =
+    options.hasContact === false
+      ? {}
+      : {
+          emergencyContactName: 'Bu Sari',
+          emergencyContactRelation: 'Ibu',
+          emergencyContactPhone: '081200000009',
+          emergencyContactConsentAt: new Date(),
+        }
+  await prisma.user.update({
+    where: { id: student.id },
+    data: { phone: '081200000001', ...emergencyContact },
+  })
+
+  const booking = await approveApplication(student.id, (await vacantRoom()).id)
+  await prisma.tenancy.update({
+    where: { id: booking.tenancyId },
+    data: { status: 'ACTIVE', expiresAt: null },
+  })
+  const setDue = (date: string) =>
+    prisma.invoice.update({
+      where: { id: booking.invoiceId },
+      data: { dueDate: new Date(`${date}T00:00:00Z`) },
+    })
+
+  return { ...booking, userId: student.id, setDue }
+}
+
+function listNotificationLogs(invoiceId: string) {
+  return prisma.notificationLog.findMany({
+    where: { invoiceId },
+    orderBy: [{ kind: 'asc' }, { channel: 'asc' }],
+  })
+}
+
+function getEmergencyMessages(whatsapp: FakeWhatsApp) {
+  return whatsapp.sent.filter((message) => message.kind === 'EMERGENCY_CONTACT')
+}
+
+describe('the emergency contact', () => {
   it('is reached exactly once, from day 7 at any hour', async () => {
-    const inv = await activeInvoice()
-    const due = addDays(today(), -7)
-    await inv.setDue(due)
-    const wa = new FakeWhatsApp()
+    const invoiceFixture = await createActiveInvoice()
+    const due = addDays(todayDate(), -7)
+    await invoiceFixture.setDue(due)
+    const whatsapp = new FakeWhatsApp()
 
-    await scanNotifications(prisma, wib(today(), '03:00:00'), { whatsapp: wa })
-    expect(emergency(wa)).toHaveLength(1)
-    expect(emergency(wa)[0]).toMatchObject({ to: '081200000009' })
+    await scanNotifications(prisma, buildWibDate(todayDate(), '03:00:00'), { whatsapp })
+    expect(getEmergencyMessages(whatsapp)).toHaveLength(1)
+    expect(getEmergencyMessages(whatsapp)[0]).toMatchObject({ to: '081200000009' })
 
-    await scanNotifications(prisma, wib(addDays(today(), 1), '10:00:00'), { whatsapp: wa })
-    await scanNotifications(prisma, wib(addDays(today(), 2), '10:00:00'), { whatsapp: wa })
-    expect(emergency(wa)).toHaveLength(1)
-    expect((await logs(inv.invoiceId)).filter((l) => l.recipient === 'KONTAK_DARURAT')).toHaveLength(1)
+    await scanNotifications(prisma, buildWibDate(addDays(todayDate(), 1), '10:00:00'), {
+      whatsapp,
+    })
+    await scanNotifications(prisma, buildWibDate(addDays(todayDate(), 2), '10:00:00'), {
+      whatsapp,
+    })
+
+    expect(getEmergencyMessages(whatsapp)).toHaveLength(1)
+    const notificationLogs = await listNotificationLogs(invoiceFixture.invoiceId)
+    expect(notificationLogs.filter((log) => log.recipient === 'KONTAK_DARURAT')).toHaveLength(1)
   })
 
   it('is never reached after the student withdrew consent', async () => {
-    const inv = await activeInvoice()
-    await inv.setDue(addDays(today(), -7))
-    await callerFor(inv.userId).auth.clearEmergencyContact()
-    const wa = new FakeWhatsApp()
+    const invoiceFixture = await createActiveInvoice()
+    await invoiceFixture.setDue(addDays(todayDate(), -7))
+    await callerFor(invoiceFixture.userId).auth.clearEmergencyContact()
+    const whatsapp = new FakeWhatsApp()
 
-    await scanNotifications(prisma, wib(today(), '08:00:00'), { whatsapp: wa })
-    await scanNotifications(prisma, wib(addDays(today(), 1), '10:00:00'), { whatsapp: wa })
+    await scanNotifications(prisma, buildWibDate(todayDate(), '08:00:00'), { whatsapp })
+    await scanNotifications(prisma, buildWibDate(addDays(todayDate(), 1), '10:00:00'), {
+      whatsapp,
+    })
 
-    expect(emergency(wa)).toHaveLength(0)
-    expect((await logs(inv.invoiceId)).filter((l) => l.recipient === 'KONTAK_DARURAT')).toHaveLength(0)
+    expect(getEmergencyMessages(whatsapp)).toHaveLength(0)
+    const notificationLogs = await listNotificationLogs(invoiceFixture.invoiceId)
+    expect(notificationLogs.filter((log) => log.recipient === 'KONTAK_DARURAT')).toHaveLength(0)
   })
 })
 
-describe('[G-028][R-094] reminders stop when the student opts out or the tenancy ends', () => {
+describe('reminders stop when the student opts out or the tenancy ends', () => {
   it('sends H-7, then nothing at H-3 and H-1 after opt-out through auth.setNotifyOptOut', async () => {
-    const inv = await activeInvoice({ contact: false })
-    const due = addDays(today(), 10)
-    await inv.setDue(due)
-    const wa = new FakeWhatsApp()
+    const invoiceFixture = await createActiveInvoice({ hasContact: false })
+    const due = addDays(todayDate(), 10)
+    await invoiceFixture.setDue(due)
+    const whatsapp = new FakeWhatsApp()
 
-    await scanNotifications(prisma, wib(addDays(due, -7), '10:00:00'), { whatsapp: wa })
-    expect(wa.sent.map((m) => m.kind)).toEqual(['REMINDER_H7'])
+    await scanNotifications(prisma, buildWibDate(addDays(due, -7), '10:00:00'), { whatsapp })
+    expect(whatsapp.sent.map((message) => message.kind)).toEqual(['REMINDER_H7'])
 
-    await callerFor(inv.userId).auth.setNotifyOptOut({ optOut: true })
-    await scanNotifications(prisma, wib(addDays(due, -3), '10:00:00'), { whatsapp: wa })
-    await scanNotifications(prisma, wib(addDays(due, -1), '10:00:00'), { whatsapp: wa })
+    await callerFor(invoiceFixture.userId).auth.setNotifyOptOut({ optOut: true })
+    await scanNotifications(prisma, buildWibDate(addDays(due, -3), '10:00:00'), { whatsapp })
+    await scanNotifications(prisma, buildWibDate(addDays(due, -1), '10:00:00'), { whatsapp })
 
-    expect(wa.sent.map((m) => m.kind)).toEqual(['REMINDER_H7'])
-    expect((await logs(inv.invoiceId)).map((l) => l.kind)).not.toContain('REMINDER_H3')
+    expect(whatsapp.sent.map((message) => message.kind)).toEqual(['REMINDER_H7'])
+    const notificationLogs = await listNotificationLogs(invoiceFixture.invoiceId)
+    expect(notificationLogs.map((log) => log.kind)).not.toContain('REMINDER_H3')
   })
 
   it('sends nothing for an invoice of an ENDED tenancy', async () => {
-    const inv = await activeInvoice({ contact: false })
-    const due = addDays(today(), 10)
-    await inv.setDue(due)
-    const wa = new FakeWhatsApp()
-    await scanNotifications(prisma, wib(addDays(due, -7), '10:00:00'), { whatsapp: wa })
-    const sentBefore = wa.sent.length
-    const outboxBefore = await prisma.emailOutbox.count({ where: { template: 'invoice-reminder' } })
+    const invoiceFixture = await createActiveInvoice({ hasContact: false })
+    const due = addDays(todayDate(), 10)
+    await invoiceFixture.setDue(due)
+    const whatsapp = new FakeWhatsApp()
+    await scanNotifications(prisma, buildWibDate(addDays(due, -7), '10:00:00'), { whatsapp })
+    const sentBefore = whatsapp.sent.length
+    const outboxBefore = await prisma.emailOutbox.count({
+      where: { template: 'invoice-reminder' },
+    })
 
-    await prisma.tenancy.update({ where: { id: inv.tenancyId }, data: { status: 'ENDED', endedAt: new Date() } })
-    await scanNotifications(prisma, wib(addDays(due, -3), '10:00:00'), { whatsapp: wa })
-    await scanNotifications(prisma, wib(addDays(due, -1), '10:00:00'), { whatsapp: wa })
+    await prisma.tenancy.update({
+      where: { id: invoiceFixture.tenancyId },
+      data: { status: 'ENDED', endedAt: new Date() },
+    })
+    await scanNotifications(prisma, buildWibDate(addDays(due, -3), '10:00:00'), { whatsapp })
+    await scanNotifications(prisma, buildWibDate(addDays(due, -1), '10:00:00'), { whatsapp })
 
-    expect(wa.sent).toHaveLength(sentBefore)
-    expect(await prisma.emailOutbox.count({ where: { template: 'invoice-reminder' } })).toBe(outboxBefore)
+    expect(whatsapp.sent).toHaveLength(sentBefore)
+    expect(await prisma.emailOutbox.count({ where: { template: 'invoice-reminder' } })).toBe(
+      outboxBefore,
+    )
   })
 })
 
-describe('[G-029][R-094] two scans at once', () => {
+describe('two scans at once', () => {
   it('log, message and email every reminder exactly once', async () => {
-    const inv = await activeInvoice({ contact: false })
-    await inv.setDue(addDays(today(), 1))
-    const wa = new FakeWhatsApp()
+    const invoiceFixture = await createActiveInvoice({ hasContact: false })
+    await invoiceFixture.setDue(addDays(todayDate(), 1))
+    const whatsapp = new FakeWhatsApp()
 
-    await Promise.all([scanNotifications(prisma, wib(today(), '10:00:00'), { whatsapp: wa }), scanNotifications(prisma, wib(today(), '10:00:00'), { whatsapp: wa })])
+    await Promise.all([
+      scanNotifications(prisma, buildWibDate(todayDate(), '10:00:00'), { whatsapp }),
+      scanNotifications(prisma, buildWibDate(todayDate(), '10:00:00'), { whatsapp }),
+    ])
 
-    expect((await logs(inv.invoiceId)).map((l) => `${l.kind}/${l.channel}`)).toEqual(['REMINDER_H1/EMAIL', 'REMINDER_H1/WHATSAPP'])
-    expect(wa.sent).toHaveLength(1)
+    const notificationLogs = await listNotificationLogs(invoiceFixture.invoiceId)
+    expect(notificationLogs.map((log) => `${log.kind}/${log.channel}`)).toEqual([
+      'REMINDER_H1/EMAIL',
+      'REMINDER_H1/WHATSAPP',
+    ])
+    expect(whatsapp.sent).toHaveLength(1)
     expect(await prisma.emailOutbox.count({ where: { template: 'invoice-reminder' } })).toBe(1)
   })
 })
