@@ -75,17 +75,17 @@ interface CardQuery {
   excludeDemo?: boolean
 }
 
-export function queryCards<T = KosCard>(prisma: PrismaClient, q: CardQuery): Promise<T[]> {
+export function queryCards<T = KosCard>(prisma: PrismaClient, options: CardQuery): Promise<T[]> {
   return prisma.$queryRaw<T[]>(Prisma.sql`
-    SELECT ${CARD_COLUMNS}${q.extraSelect ? Prisma.sql`, ${q.extraSelect}` : Prisma.empty}
+    SELECT ${CARD_COLUMNS}${options.extraSelect ? Prisma.sql`, ${options.extraSelect}` : Prisma.empty}
     FROM "Kos" k
     JOIN "OwnerProfile" op ON op.id = k."ownerId"
-    JOIN "User" ou ON ou.id = op."userId" ${cardJoins(q.mediaBase)}
-    WHERE k."archivedAt" IS NULL AND (op."verificationStatus" = 'DISETUJUI' OR k."ownerId" = ${q.viewerOwnerId ?? ''})
-    ${q.excludeDemo ? Prisma.sql`AND NOT ou."isDemo"` : Prisma.empty}
-    ${q.where ? Prisma.sql`AND (${q.where})` : Prisma.empty}
-    ORDER BY ${q.orderBy ? Prisma.sql`${q.orderBy}, ` : Prisma.empty}k."createdAt", k.id
-    LIMIT ${q.limit}`)
+    JOIN "User" ou ON ou.id = op."userId" ${cardJoins(options.mediaBase)}
+    WHERE k."archivedAt" IS NULL AND (op."verificationStatus" = 'DISETUJUI' OR k."ownerId" = ${options.viewerOwnerId ?? ''})
+    ${options.excludeDemo ? Prisma.sql`AND NOT ou."isDemo"` : Prisma.empty}
+    ${options.where ? Prisma.sql`AND (${options.where})` : Prisma.empty}
+    ORDER BY ${options.orderBy ? Prisma.sql`${options.orderBy}, ` : Prisma.empty}k."createdAt", k.id
+    LIMIT ${options.limit}`)
 }
 
 export function haversineSql(lat: number, lng: number): Prisma.Sql {

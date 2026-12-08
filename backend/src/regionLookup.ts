@@ -1,5 +1,23 @@
-import { haversineMeters, pointInMultiPolygon, type LatLng, type MultiPolygonCoords } from '@kobo/shared/domain'
+import {
+  haversineMeters,
+  pointInMultiPolygon,
+  type LatLng,
+  type MultiPolygonCoords,
+} from '@kobo/shared/domain'
+
 import type { PrismaClient } from './db/client.ts'
+
+export const SEA_FALLBACK_METERS = 500
+
+const NEAREST_MAX_METERS = 15_000
+const POLYGON_CACHE_SIZE = 300
+const RESULT_CACHE_SIZE = 500
+const METERS_PER_DEGREE_LAT = 111_320
+const SEA_FALLBACK_PAD_DEGREES = 0.01
+const NEAREST_SEARCH_PAD_DEGREES = 0.15
+const CACHE_KEY_DECIMALS = 5
+const LEVEL_KECAMATAN = 3
+const LEVEL_DESA = 4
 
 export type RegionConfidence = 'polygon' | 'sea_fallback' | 'nearest'
 
@@ -18,37 +36,42 @@ export interface RegionHit {
   confidence: RegionConfidence
 }
 
-export const SEA_FALLBACK_METERS = 500
-const NEAREST_MAX_METERS = 15_000
-const POLYGON_CACHE = 300
-const RESULT_CACHE = 500
-
-class Lru<V> {
+class LruCache<V> {
   private readonly map = new Map<string, V>()
-  private readonly max: number
-  constructor(max: number) {
-    this.max = max
+  private readonly maxSize: number
+
+  constructor(maxSize: number) {
+    this.maxSize = maxSize
   }
-  get(k: string): V | undefined {
-    const v = this.map.get(k)
-    if (v !== undefined) {
-      this.map.delete(k)
-      this.map.set(k, v)
+
+  get(key: string): V | undefined {
+    const value = this.map.get(key)
+    if (value !== undefined) {
+      this.map.delete(key)
+      this.map.set(key, value)
     }
-    return v
+
+    return value
   }
-  set(k: string, v: V): void {
-    this.map.delete(k)
-    this.map.set(k, v)
-    if (this.map.size > this.max) this.map.delete(this.map.keys().next().value as string)
+
+  set(key: string, value: V): void {
+    this.map.delete(key)
+    this.map.set(key, value)
+    if (this.map.size > this.maxSize) {
+      const oldestKey = this.map.keys().next().value
+      if (oldestKey !== undefined) {
+        this.map.delete(oldestKey)
+      }
+    }
   }
+
   clear(): void {
     this.map.clear()
   }
 }
 
-const polygons = new Lru<MultiPolygonCoords>(POLYGON_CACHE)
-const results = new Lru<RegionHit | null>(RESULT_CACHE)
+const polygons = new LruCache<MultiPolygonCoords>(POLYGON_CACHE_SIZE)
+const results = new LruCache<RegionHit | null>(RESULT_CACHE_SIZE)
 
 export function clearRegionCache(): void {
   polygons.clear()
@@ -68,109 +91,229 @@ interface Candidate {
   polygon: unknown
 }
 
-function polygonOf(c: Candidate): MultiPolygonCoords | null {
-  const hit = polygons.get(c.code)
-  if (hit) return hit
-  const geo = c.polygon as { type?: string; coordinates?: MultiPolygonCoords } | null
-  if (!geo?.coordinates) return null
-  polygons.set(c.code, geo.coordinates)
-  return geo.coordinates
+const REGION_CANDIDATE_SELECT = {
+  code: true,
+  name: true,
+  kind: true,
+  lat: true,
+  lng: true,
+  minLat: true,
+  maxLat: true,
+  minLng: true,
+  maxLng: true,
+  polygon: true,
+} as const
+
+function getPolygonCoords(candidate: Candidate): MultiPolygonCoords | null {
+  const cached = polygons.get(candidate.code)
+  if (cached) {
+    return cached
+  }
+
+  const geometry = candidate.polygon as { type?: string; coordinates?: MultiPolygonCoords } | null
+  if (!geometry?.coordinates) {
+    return null
+  }
+
+  polygons.set(candidate.code, geometry.coordinates)
+  return geometry.coordinates
 }
 
-function nearEdgeMeters(p: LatLng, multi: MultiPolygonCoords): number {
-  const mLat = 111_320
-  const mLng = 111_320 * Math.cos((p.lat * Math.PI) / 180)
-  let best = Infinity
-  for (const poly of multi) {
-    for (const ring of poly) {
+function computeNearestEdgeMeters(point: LatLng, multiPolygon: MultiPolygonCoords): number {
+  const metersPerLng = METERS_PER_DEGREE_LAT * Math.cos((point.lat * Math.PI) / 180)
+  let bestDistance = Infinity
+
+  for (const polygon of multiPolygon) {
+    for (const ring of polygon) {
       for (let i = 0; i < ring.length; i++) {
-        const [x1, y1] = ring[i]!
-        const [x2, y2] = ring[(i + 1) % ring.length]!
-        const ax = (x1 - p.lng) * mLng
-        const ay = (y1 - p.lat) * mLat
-        const bx = (x2 - p.lng) * mLng
-        const by = (y2 - p.lat) * mLat
+        const startPoint = ring[i]
+        const endPoint = ring[(i + 1) % ring.length]
+        if (!startPoint || !endPoint) {
+          continue
+        }
+
+        const [x1, y1] = startPoint
+        const [x2, y2] = endPoint
+        const ax = (x1 - point.lng) * metersPerLng
+        const ay = (y1 - point.lat) * METERS_PER_DEGREE_LAT
+        const bx = (x2 - point.lng) * metersPerLng
+        const by = (y2 - point.lat) * METERS_PER_DEGREE_LAT
         const dx = bx - ax
         const dy = by - ay
-        const len2 = dx * dx + dy * dy
-        const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, (-ax * dx - ay * dy) / len2))
-        best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy))
+        const lengthSquared = dx * dx + dy * dy
+        const projection =
+          lengthSquared === 0
+            ? 0
+            : Math.max(0, Math.min(1, (-ax * dx - ay * dy) / lengthSquared))
+        const edgeDistance = Math.hypot(ax + projection * dx, ay + projection * dy)
+        bestDistance = Math.min(bestDistance, edgeDistance)
       }
     }
   }
-  return best
+
+  return bestDistance
 }
 
-const parentsOf = (code: string) => {
+function getParentRegionCodes(code: string): [string, string] {
   const parts = code.split('.')
-  return [parts[0]!, parts.slice(0, 2).join('.')]
+  return [parts[0] ?? '', parts.slice(0, 2).join('.')]
 }
 
-async function describe(prisma: PrismaClient, kec: Candidate, p: LatLng, confidence: RegionConfidence): Promise<RegionHit> {
-  const [provCode, kabCode] = parentsOf(kec.code)
+async function describeRegion(
+  prisma: PrismaClient,
+  kecamatan: Candidate,
+  point: LatLng,
+  confidence: RegionConfidence,
+): Promise<RegionHit> {
+  const [provCode, kabCode] = getParentRegionCodes(kecamatan.code)
   const [ancestors, desas] = await Promise.all([
-    prisma.region.findMany({ where: { code: { in: [provCode, kabCode] } }, select: { code: true, name: true, kind: true } }),
-    prisma.region.findMany({ where: { level: 4, parentCode: kec.code }, select: { code: true, name: true, kind: true, lat: true, lng: true } }),
+    prisma.region.findMany({
+      where: { code: { in: [provCode, kabCode] } },
+      select: { code: true, name: true, kind: true },
+    }),
+    prisma.region.findMany({
+      where: { level: LEVEL_DESA, parentCode: kecamatan.code },
+      select: { code: true, name: true, kind: true, lat: true, lng: true },
+    }),
   ])
-  let desa: RegionRef | null = null
-  let bestD = Infinity
-  for (const d of desas) {
-    const dist = haversineMeters(p, { lat: d.lat, lng: d.lng })
-    if (dist < bestD) {
-      bestD = dist
-      desa = { code: d.code, name: d.name, kind: d.kind }
+
+  let closestDesa: RegionRef | null = null
+  let bestDistance = Infinity
+  for (const desa of desas) {
+    const distance = haversineMeters(point, { lat: desa.lat, lng: desa.lng })
+    if (distance < bestDistance) {
+      bestDistance = distance
+      closestDesa = { code: desa.code, name: desa.name, kind: desa.kind }
     }
   }
-  const ref = (code: string) => ancestors.find((a) => a.code === code) ?? null
+
+  const findAncestor = (code: string) =>
+    ancestors.find((ancestor) => ancestor.code === code) ?? null
+
   return {
-    provinsi: ref(provCode),
-    kabKota: ref(kabCode),
-    kecamatan: { code: kec.code, name: kec.name, kind: kec.kind },
-    desa,
-    finestCode: desa?.code ?? kec.code,
+    provinsi: findAncestor(provCode),
+    kabKota: findAncestor(kabCode),
+    kecamatan: { code: kecamatan.code, name: kecamatan.name, kind: kecamatan.kind },
+    desa: closestDesa,
+    finestCode: closestDesa?.code ?? kecamatan.code,
     confidence,
   }
 }
 
-export async function regionLookup(prisma: PrismaClient, p: LatLng): Promise<RegionHit | null> {
-  const key = `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`
+async function findPolygonMatch(prisma: PrismaClient, point: LatLng): Promise<RegionHit | null> {
+  const candidates = await prisma.region.findMany({
+    where: {
+      level: LEVEL_KECAMATAN,
+      minLat: { lte: point.lat },
+      maxLat: { gte: point.lat },
+      minLng: { lte: point.lng },
+      maxLng: { gte: point.lng },
+    },
+    select: REGION_CANDIDATE_SELECT,
+    orderBy: { code: 'asc' },
+  })
+
+  for (const candidate of candidates) {
+    const polygon = getPolygonCoords(candidate)
+    if (
+      !polygon ||
+      candidate.minLat === null ||
+      candidate.maxLat === null ||
+      candidate.minLng === null ||
+      candidate.maxLng === null
+    ) {
+      continue
+    }
+
+    const bounds = {
+      minLat: candidate.minLat,
+      maxLat: candidate.maxLat,
+      minLng: candidate.minLng,
+      maxLng: candidate.maxLng,
+    }
+    if (pointInMultiPolygon(point, polygon, bounds)) {
+      return describeRegion(prisma, candidate, point, 'polygon')
+    }
+  }
+
+  return null
+}
+
+async function findSeaFallbackMatch(
+  prisma: PrismaClient,
+  point: LatLng,
+): Promise<RegionHit | null> {
+  const nearCandidates = await prisma.region.findMany({
+    where: {
+      level: LEVEL_KECAMATAN,
+      minLat: { lte: point.lat + SEA_FALLBACK_PAD_DEGREES },
+      maxLat: { gte: point.lat - SEA_FALLBACK_PAD_DEGREES },
+      minLng: { lte: point.lng + SEA_FALLBACK_PAD_DEGREES },
+      maxLng: { gte: point.lng - SEA_FALLBACK_PAD_DEGREES },
+    },
+    select: REGION_CANDIDATE_SELECT,
+  })
+
+  let best: { candidate: Candidate; distance: number } | null = null
+  for (const candidate of nearCandidates) {
+    const polygon = getPolygonCoords(candidate)
+    const distance = polygon ? computeNearestEdgeMeters(point, polygon) : Infinity
+    if (!best || distance < best.distance) {
+      best = { candidate, distance }
+    }
+  }
+
+  if (best && best.distance <= SEA_FALLBACK_METERS) {
+    return describeRegion(prisma, best.candidate, point, 'sea_fallback')
+  }
+
+  return null
+}
+
+async function findNearestMatch(prisma: PrismaClient, point: LatLng): Promise<RegionHit | null> {
+  const farCandidates = await prisma.region.findMany({
+    where: {
+      level: LEVEL_KECAMATAN,
+      lat: {
+        gte: point.lat - NEAREST_SEARCH_PAD_DEGREES,
+        lte: point.lat + NEAREST_SEARCH_PAD_DEGREES,
+      },
+      lng: {
+        gte: point.lng - NEAREST_SEARCH_PAD_DEGREES,
+        lte: point.lng + NEAREST_SEARCH_PAD_DEGREES,
+      },
+    },
+    select: { ...REGION_CANDIDATE_SELECT, polygon: false },
+  })
+
+  let nearest: { candidate: (typeof farCandidates)[number]; distance: number } | null = null
+  for (const candidate of farCandidates) {
+    const distance = haversineMeters(point, { lat: candidate.lat, lng: candidate.lng })
+    if (!nearest || distance < nearest.distance) {
+      nearest = { candidate, distance }
+    }
+  }
+
+  if (nearest && nearest.distance <= NEAREST_MAX_METERS) {
+    return describeRegion(prisma, { ...nearest.candidate, polygon: null }, point, 'nearest')
+  }
+
+  return null
+}
+
+export async function regionLookup(prisma: PrismaClient, point: LatLng): Promise<RegionHit | null> {
+  const key = `${point.lat.toFixed(CACHE_KEY_DECIMALS)},${point.lng.toFixed(CACHE_KEY_DECIMALS)}`
   const cached = results.get(key)
-  if (cached !== undefined) return cached
-
-  const select = { code: true, name: true, kind: true, lat: true, lng: true, minLat: true, maxLat: true, minLng: true, maxLng: true, polygon: true } as const
-  const candidates = await prisma.region.findMany({ where: { level: 3, minLat: { lte: p.lat }, maxLat: { gte: p.lat }, minLng: { lte: p.lng }, maxLng: { gte: p.lng } }, select, orderBy: { code: 'asc' } })
-  let hit: RegionHit | null = null
-  for (const c of candidates) {
-    const poly = polygonOf(c)
-    if (poly && pointInMultiPolygon(p, poly, { minLat: c.minLat!, maxLat: c.maxLat!, minLng: c.minLng!, maxLng: c.maxLng! })) {
-      hit = await describe(prisma, c, p, 'polygon')
-      break
-    }
+  if (cached !== undefined) {
+    return cached
   }
 
-  if (!hit) {
-    const pad = 0.01
-    const near = await prisma.region.findMany({ where: { level: 3, minLat: { lte: p.lat + pad }, maxLat: { gte: p.lat - pad }, minLng: { lte: p.lng + pad }, maxLng: { gte: p.lng - pad } }, select })
-    let best: { c: Candidate; d: number } | null = null
-    for (const c of near) {
-      const poly = polygonOf(c)
-      const d = poly ? nearEdgeMeters(p, poly) : Infinity
-      if (!best || d < best.d) best = { c, d }
-    }
-    if (best && best.d <= SEA_FALLBACK_METERS) {
-      hit = await describe(prisma, best.c, p, 'sea_fallback')
-    } else {
-      const wide = 0.15
-      const far = await prisma.region.findMany({ where: { level: 3, lat: { gte: p.lat - wide, lte: p.lat + wide }, lng: { gte: p.lng - wide, lte: p.lng + wide } }, select: { ...select, polygon: false } })
-      let nearest: { c: (typeof far)[number]; d: number } | null = null
-      for (const c of far) {
-        const d = haversineMeters(p, { lat: c.lat, lng: c.lng })
-        if (!nearest || d < nearest.d) nearest = { c, d }
-      }
-      if (nearest && nearest.d <= NEAREST_MAX_METERS) hit = await describe(prisma, { ...nearest.c, polygon: null }, p, 'nearest')
-    }
-  }
+  const hit =
+    (await findPolygonMatch(prisma, point)) ??
+    (await findSeaFallbackMatch(prisma, point)) ??
+    (await findNearestMatch(prisma, point))
   results.set(key, hit)
+
   return hit
 }
 
@@ -179,12 +322,15 @@ export function normalizeRegionName(name: string): string {
     .toLowerCase()
     .normalize('NFKD')
     .replace(/[̀-ͯ]/g, '')
-    .replace(/\b(kota administrasi|kabupaten administrasi|kota adm\.?|kabupaten|kab\.?|kota|kecamatan|kec\.?|kelurahan|kel\.?|desa)\b/g, ' ')
+    .replace(
+      /\b(kota administrasi|kabupaten administrasi|kota adm\.?|kabupaten|kab\.?|kota|kecamatan|kec\.?|kelurahan|kel\.?|desa)\b/g,
+      ' ',
+    )
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
 }
 
-export function sameRegionName(a: string, b: string): boolean {
-  const squash = (s: string) => normalizeRegionName(s).replace(/ /g, '')
-  return squash(a) === squash(b)
+export function sameRegionName(firstName: string, secondName: string): boolean {
+  const compact = (value: string) => normalizeRegionName(value).replace(/ /g, '')
+  return compact(firstName) === compact(secondName)
 }

@@ -1,61 +1,108 @@
 import { Cron } from 'croner'
+
 import type { PrismaClient } from './db/client.ts'
 import { beat, DAILY_STALE_MS, registerWorker } from './health.ts'
 import type { Storage } from './storage.ts'
 
+export const STUDENT_DOC_RETENTION_CRON = '10 4 * * *'
+
 const PURGE_BATCH = 200
 const PURGE_CONCURRENCY = 10
+const DELETE_USER_DOCS_LIMIT = 500
 
-export async function purgeStudentDocuments(prisma: PrismaClient, storage: Storage, now: Date): Promise<number> {
+export async function purgeStudentDocuments(
+  prisma: PrismaClient,
+  storage: Storage,
+  now: Date,
+): Promise<number> {
   let count = 0
-  let after = ''
+  let lastId = ''
+
   for (;;) {
-    const due = await prisma.studentDocument.findMany({
-      where: { deleteAfter: { lte: now }, deletedAt: null, id: { gt: after } },
+    const dueDocuments = await prisma.studentDocument.findMany({
+      where: { deleteAfter: { lte: now }, deletedAt: null, id: { gt: lastId } },
       orderBy: { id: 'asc' },
       take: PURGE_BATCH,
       select: { id: true, key: true },
     })
-    if (due.length === 0) break
-    const done: string[] = []
-    for (let i = 0; i < due.length; i += PURGE_CONCURRENCY) {
-      const results = await Promise.allSettled(due.slice(i, i + PURGE_CONCURRENCY).map((d) => storage.deletePrivate(d.key).then(() => d.id)))
-      for (const r of results) if (r.status === 'fulfilled') done.push(r.value)
+    if (dueDocuments.length === 0) {
+      break
     }
-    if (done.length > 0) {
+
+    const deletedIds: string[] = []
+    for (let i = 0; i < dueDocuments.length; i += PURGE_CONCURRENCY) {
+      const chunk = dueDocuments.slice(i, i + PURGE_CONCURRENCY)
+      const tasks = chunk.map(async (document) => {
+        await storage.deletePrivate(document.key)
+        return document.id
+      })
+      const results = await Promise.allSettled(tasks)
+      for (const result of results) {
+        if (result.status === 'fulfilled') {
+          deletedIds.push(result.value)
+        }
+      }
+    }
+
+    if (deletedIds.length > 0) {
       try {
-        await prisma.studentDocument.updateMany({ where: { id: { in: done } }, data: { deletedAt: now } })
-        count += done.length
+        await prisma.studentDocument.updateMany({
+          where: { id: { in: deletedIds } },
+          data: { deletedAt: now },
+        })
+        count += deletedIds.length
       } catch {
       }
     }
-    after = due[due.length - 1]!.id
+
+    const lastDocument = dueDocuments[dueDocuments.length - 1]
+    if (!lastDocument) {
+      break
+    }
+
+    lastId = lastDocument.id
   }
+
   return count
 }
 
-export async function deleteUserStudentDocuments(prisma: PrismaClient, storage: Storage, userId: string): Promise<number> {
-  const docs = await prisma.studentDocument.findMany({ where: { userId, deletedAt: null }, select: { key: true }, take: 500 })
+export async function deleteUserStudentDocuments(
+  prisma: PrismaClient,
+  storage: Storage,
+  userId: string,
+): Promise<number> {
+  const documents = await prisma.studentDocument.findMany({
+    where: { userId, deletedAt: null },
+    select: { key: true },
+    take: DELETE_USER_DOCS_LIMIT,
+  })
   let count = 0
-  for (const d of docs) {
-    await storage.deletePrivate(d.key)
+  for (const document of documents) {
+    await storage.deletePrivate(document.key)
     count++
   }
+
   return count
 }
-
-export const STUDENT_DOC_RETENTION_CRON = '10 4 * * *'
 
 export function startStudentDocRetention(prisma: PrismaClient, storage: Storage): () => void {
   registerWorker('student-doc-retention', DAILY_STALE_MS)
-  const job = new Cron(STUDENT_DOC_RETENTION_CRON, { timezone: 'Asia/Jakarta', protect: true }, async () => {
-    try {
-      const n = await purgeStudentDocuments(prisma, storage, new Date())
-      beat('student-doc-retention')
-      console.log(`[students] retention purged ${n} document(s)`)
-    } catch (err) {
-      console.error('[students] retention failed:', err instanceof Error ? err.message : err)
-    }
-  })
+  const job = new Cron(
+    STUDENT_DOC_RETENTION_CRON,
+    { timezone: 'Asia/Jakarta', protect: true },
+    async () => {
+      try {
+        const purgedCount = await purgeStudentDocuments(prisma, storage, new Date())
+        beat('student-doc-retention')
+        console.log(`[students] retention purged ${purgedCount} document(s)`)
+      } catch (error) {
+        console.error(
+          '[students] retention failed:',
+          error instanceof Error ? error.message : error,
+        )
+      }
+    },
+  )
+
   return () => job.stop()
 }

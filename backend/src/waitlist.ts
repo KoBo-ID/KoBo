@@ -1,8 +1,12 @@
 import { compareQueue, matchOffers, OFFER_HOURS } from '@kobo/shared/domain'
+
 import type { PrismaClient } from './db/client.ts'
 import type { Prisma } from './generated/prisma/client.ts'
 import { heartbeatJob } from './health.ts'
 import { startPeriodic, type StopWorker } from './worker.ts'
+
+const MS_PER_HOUR = 3600_000
+const DEFAULT_WORKER_INTERVAL_MS = 15_000
 
 type Tx = Prisma.TransactionClient
 
@@ -17,95 +21,178 @@ export const liveOffer = (now: Date): Prisma.WaitlistEntryWhereInput => ({
 })
 
 export async function roomClaims(db: Tx, kosId: string, now: Date): Promise<Map<string, string>> {
-  const offers = await db.waitlistEntry.findMany({ where: { kosId, ...liveOffer(now) }, select: { userId: true, offeredRoomId: true } })
+  const offers = await db.waitlistEntry.findMany({
+    where: { kosId, ...liveOffer(now) },
+    select: { userId: true, offeredRoomId: true },
+  })
   const claims = new Map<string, string>()
-  for (const o of offers) if (o.offeredRoomId) claims.set(o.offeredRoomId, o.userId)
+  for (const offer of offers) {
+    if (offer.offeredRoomId) {
+      claims.set(offer.offeredRoomId, offer.userId)
+    }
+  }
 
   const waiting = await db.waitlistEntry.findMany({
     where: { kosId, status: 'WAITING', kos: { archivedAt: null } },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     select: { id: true, userId: true, roomType: true, createdAt: true },
   })
-  if (waiting.length === 0) return claims
+  if (waiting.length === 0) {
+    return claims
+  }
+
   const rooms = await db.room.findMany({
     where: {
       kosId,
       archivedAt: null,
       kos: { archivedAt: null },
       id: { notIn: [...claims.keys()] },
-      tenancies: { none: { OR: [{ status: 'ACTIVE' }, { status: 'PENDING', expiresAt: { gt: now } }] } },
+      tenancies: {
+        none: {
+          OR: [{ status: 'ACTIVE' }, { status: 'PENDING', expiresAt: { gt: now } }],
+        },
+      },
     },
     orderBy: { roomNumber: 'asc' },
     select: { id: true, type: true },
   })
-  const userOf = new Map(waiting.map((w) => [w.id, w.userId]))
-  for (const o of matchOffers([...waiting].sort(compareQueue), rooms)) claims.set(o.roomId, userOf.get(o.entryId)!)
+  const userByEntryId = new Map(waiting.map((entry) => [entry.id, entry.userId]))
+  const sortedWaiting = [...waiting].sort(compareQueue)
+  const matchedOffers = matchOffers(sortedWaiting, rooms)
+
+  for (const offer of matchedOffers) {
+    const userId = userByEntryId.get(offer.entryId)
+    if (userId) {
+      claims.set(offer.roomId, userId)
+    }
+  }
+
   return claims
 }
 
 export async function advanceWaitlist(tx: Tx, kosId: string, now: Date): Promise<number> {
   await lockKos(tx, kosId)
 
-  await tx.waitlistEntry.updateMany({ where: { kosId, status: 'OFFERED', application: { status: 'APPROVED' } }, data: { status: 'FULFILLED', resolvedAt: now } })
+  await tx.waitlistEntry.updateMany({
+    where: { kosId, status: 'OFFERED', application: { status: 'APPROVED' } },
+    data: { status: 'FULFILLED', resolvedAt: now },
+  })
   await tx.waitlistEntry.updateMany({
     where: {
       kosId,
       status: 'OFFERED',
-      OR: [{ application: { status: { in: ['REJECTED', 'WITHDRAWN'] } } }, { offerExpiresAt: { lt: now }, NOT: { application: { status: 'PENDING' } } }],
+      OR: [
+        { application: { status: { in: ['REJECTED', 'WITHDRAWN'] } } },
+        { offerExpiresAt: { lt: now }, NOT: { application: { status: 'PENDING' } } },
+      ],
     },
     data: { status: 'EXPIRED', resolvedAt: now },
   })
 
   const kos = await tx.kos.findUnique({ where: { id: kosId }, select: { archivedAt: true } })
-  if (!kos || kos.archivedAt) return 0
+  if (!kos || kos.archivedAt) {
+    return 0
+  }
 
   const waiting = await tx.waitlistEntry.findMany({
     where: { kosId, status: 'WAITING' },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    include: { user: { select: { name: true, email: true } }, kos: { select: { name: true } } },
+    include: {
+      user: { select: { name: true, email: true } },
+      kos: { select: { name: true } },
+    },
   })
-  if (waiting.length === 0) return 0
+  if (waiting.length === 0) {
+    return 0
+  }
 
   const rooms = await tx.room.findMany({
     where: {
       kosId,
       archivedAt: null,
-      tenancies: { none: { OR: [{ status: 'ACTIVE' }, { status: 'PENDING', expiresAt: { gt: now } }] } },
+      tenancies: {
+        none: {
+          OR: [{ status: 'ACTIVE' }, { status: 'PENDING', expiresAt: { gt: now } }],
+        },
+      },
       waitlistOffers: { none: { status: 'OFFERED' } },
     },
     orderBy: { roomNumber: 'asc' },
     select: { id: true, type: true, roomNumber: true },
   })
   const offers = matchOffers(waiting, rooms)
-  if (offers.length === 0) return 0
+  if (offers.length === 0) {
+    return 0
+  }
 
-  const origin = (process.env.BETTER_AUTH_URL ?? '').replace(/\/+$/, '')
-  const offerExpiresAt = new Date(now.getTime() + OFFER_HOURS * 3600_000)
-  const planned = offers.map((o) => ({ entry: waiting.find((w) => w.id === o.entryId)!, room: rooms.find((r) => r.id === o.roomId)! }))
-  await Promise.all(planned.map(({ entry, room }) => tx.waitlistEntry.update({ where: { id: entry.id }, data: { status: 'OFFERED', offeredRoomId: room.id, offerExpiresAt } })))
+  const appOrigin = (process.env.BETTER_AUTH_URL ?? '').replace(/\/+$/, '')
+  const offerExpiresAt = new Date(now.getTime() + OFFER_HOURS * MS_PER_HOUR)
+  const waitingById = new Map(waiting.map((entry) => [entry.id, entry]))
+  const roomsById = new Map(rooms.map((room) => [room.id, room]))
+  const planned = offers.map((offer) => {
+    const entry = waitingById.get(offer.entryId)
+    const room = roomsById.get(offer.roomId)
+    if (!entry || !room) {
+      throw new Error('Matched waitlist entry or room not found')
+    }
+
+    return { entry, room }
+  })
+
+  await Promise.all(
+    planned.map(({ entry, room }) =>
+      tx.waitlistEntry.update({
+        where: { id: entry.id },
+        data: { status: 'OFFERED', offeredRoomId: room.id, offerExpiresAt },
+      }),
+    ),
+  )
   await tx.emailOutbox.createMany({
     data: planned.map(({ entry, room }) => ({
       to: entry.user.email,
       template: 'waitlist-offer',
-      payload: { name: entry.user.name, kosName: entry.kos.name, roomNumber: room.roomNumber, expiresAt: offerExpiresAt.toISOString(), url: `${origin}/kos/${kosId}` },
+      payload: {
+        name: entry.user.name,
+        kosName: entry.kos.name,
+        roomNumber: room.roomNumber,
+        expiresAt: offerExpiresAt.toISOString(),
+        url: `${appOrigin}/kos/${kosId}`,
+      },
     })),
   })
+
   return offers.length
 }
 
-export async function advanceAllWaitlists(prisma: PrismaClient, now: Date = new Date()): Promise<number> {
-  const kos = await prisma.waitlistEntry.findMany({ where: { status: { in: ['WAITING', 'OFFERED'] } }, distinct: ['kosId'], select: { kosId: true } })
+export async function advanceAllWaitlists(
+  prisma: PrismaClient,
+  now: Date = new Date(),
+): Promise<number> {
+  const kosList = await prisma.waitlistEntry.findMany({
+    where: { status: { in: ['WAITING', 'OFFERED'] } },
+    distinct: ['kosId'],
+    select: { kosId: true },
+  })
   let offered = 0
-  for (const { kosId } of kos) {
+
+  for (const { kosId } of kosList) {
     try {
       offered += await prisma.$transaction((tx) => advanceWaitlist(tx, kosId, now))
-    } catch (err) {
-      console.error(`[waitlist] advance failed for kos ${kosId}:`, err instanceof Error ? err.message : err)
+    } catch (error) {
+      console.error(
+        `[waitlist] advance failed for kos ${kosId}:`,
+        error instanceof Error ? error.message : error,
+      )
     }
   }
+
   return offered
 }
 
-export function startWaitlistWorker(prisma: PrismaClient, intervalMs = 15_000): StopWorker {
-  return startPeriodic('waitlist', intervalMs, heartbeatJob('waitlist', intervalMs, () => advanceAllWaitlists(prisma)))
+export function startWaitlistWorker(
+  prisma: PrismaClient,
+  intervalMs = DEFAULT_WORKER_INTERVAL_MS,
+): StopWorker {
+  const job = heartbeatJob('waitlist', intervalMs, () => advanceAllWaitlists(prisma))
+  return startPeriodic('waitlist', intervalMs, job)
 }

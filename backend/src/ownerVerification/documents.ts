@@ -1,4 +1,5 @@
 import { OWNER_DOC_CONTENT_TYPES, type OwnerDocKind } from '@kobo/shared/schemas'
+
 import { hasImageSignature } from '../storage.ts'
 
 export const OWNER_DOC_PREFIX = 'private/owner-docs/'
@@ -9,28 +10,52 @@ export const OWNER_DOC_RETENTION_DAYS = 90
 
 export const OWNER_LAND_KINDS: readonly OwnerDocKind[] = ['SHM', 'SHGB', 'AJB', 'GIRIK', 'SPPT_PBB']
 
+const PDF_SIGNATURE = '%PDF-'
+
 export const OWNER_KEY_PREFIX = (userId: string) => `${OWNER_DOC_PREFIX}${userId}/`
 
 export function isOwnKey(userId: string, key: string): boolean {
   const prefix = OWNER_KEY_PREFIX(userId)
-  if (!key.startsWith(prefix) || key.includes('..')) return false
+  if (!key.startsWith(prefix) || key.includes('..')) {
+    return false
+  }
   const rest = key.slice(prefix.length)
   return rest.length > 0 && !rest.includes('/')
 }
 
 export function hasOwnerDocSignature(contentType: string, bytes: Uint8Array): boolean {
-  if (contentType === 'application/pdf') return bytes.length >= 5 && String.fromCharCode(...bytes.slice(0, 5)) === '%PDF-'
+  if (contentType === 'application/pdf') {
+    const header = String.fromCharCode(...bytes.slice(0, PDF_SIGNATURE.length))
+    return bytes.length >= PDF_SIGNATURE.length && header === PDF_SIGNATURE
+  }
   return hasImageSignature(contentType, bytes)
 }
 
-export function ownerDocsProblem(ownershipType: string | null, kinds: ReadonlySet<OwnerDocKind>): string | null {
-  if (!kinds.has('KTP')) return 'Sertakan KTP pemilik.'
-  const hasLand = OWNER_LAND_KINDS.some((k) => kinds.has(k))
+export function ownerDocsProblem(
+  ownershipType: string | null,
+  kinds: ReadonlySet<OwnerDocKind>,
+): string | null {
+  if (!kinds.has('KTP')) {
+    return 'Sertakan KTP pemilik.'
+  }
+
+  const hasLand = OWNER_LAND_KINDS.some((kind) => kinds.has(kind))
+
   if (ownershipType === 'PENGELOLA_KUASA') {
-    if (!hasLand) return 'Sertakan dokumen tanah milik pemilik (SHM, SHGB, AJB, Girik, atau SPPT PBB).'
-    if (!kinds.has('SURAT_KUASA')) return 'Sertakan surat kuasa dari pemilik.'
+    if (!hasLand) {
+      return 'Sertakan dokumen tanah milik pemilik (SHM, SHGB, AJB, Girik, atau SPPT PBB).'
+    }
+    if (!kinds.has('SURAT_KUASA')) {
+      return 'Sertakan surat kuasa dari pemilik.'
+    }
     return null
   }
-  if (ownershipType === 'LAINNYA') return kinds.has('SURAT_KETERANGAN') ? null : 'Sertakan surat keterangan atau perjanjian pengelolaan.'
+
+  if (ownershipType === 'LAINNYA') {
+    return kinds.has('SURAT_KETERANGAN')
+      ? null
+      : 'Sertakan surat keterangan atau perjanjian pengelolaan.'
+  }
+
   return hasLand ? null : 'Sertakan bukti kepemilikan (SHM, SHGB, AJB, Girik, atau SPPT PBB).'
 }

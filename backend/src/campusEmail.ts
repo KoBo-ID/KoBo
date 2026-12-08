@@ -4,16 +4,29 @@ import { resolveMx } from 'node:dns/promises'
 export const CAMPUS_CHALLENGE_TTL_SECONDS = 10 * 60
 export const CAMPUS_CODE_MAX_ATTEMPTS = 5
 
-const keyFor = (secret: string, purpose: string) => createHmac('sha256', secret).update(purpose).digest()
-export const generateCampusCode = () => String(randomInt(0, 1_000_000)).padStart(6, '0')
+const CAMPUS_CODE_LENGTH = 6
+const MX_TIMEOUT_MS = 3000
+
+const keyFor = (secret: string, purpose: string) =>
+  createHmac('sha256', secret).update(purpose).digest()
+
+export const generateCampusCode = () =>
+  String(randomInt(0, 10 ** CAMPUS_CODE_LENGTH)).padStart(CAMPUS_CODE_LENGTH, '0')
 
 export const hashCampusCode = (secret: string, challengeId: string, code: string) =>
-  createHmac('sha256', keyFor(secret, 'kobo:campus-code')).update(`${challengeId}:${code}`).digest('hex')
+  createHmac('sha256', keyFor(secret, 'kobo:campus-code'))
+    .update(`${challengeId}:${code}`)
+    .digest('hex')
 
-export function codeMatches(secret: string, challengeId: string, code: string, storedHash: string): boolean {
-  const a = Buffer.from(hashCampusCode(secret, challengeId, code))
-  const b = Buffer.from(storedHash)
-  return a.length === b.length && timingSafeEqual(a, b)
+export function codeMatches(
+  secret: string,
+  challengeId: string,
+  code: string,
+  storedHash: string,
+): boolean {
+  const computed = Buffer.from(hashCampusCode(secret, challengeId, code))
+  const stored = Buffer.from(storedHash)
+  return computed.length === stored.length && timingSafeEqual(computed, stored)
 }
 
 export function emailDomain(email: string): string | null {
@@ -21,14 +34,19 @@ export function emailDomain(email: string): string | null {
   return parts.length === 2 && parts[0] && parts[1] ? parts[1].toLowerCase() : null
 }
 
-export function campusForDomain<T extends { studentEmailDomains: string[] }>(domain: string, campuses: T[]): T | undefined {
-  const d = domain.toLowerCase()
-  return campuses.find((c) => c.studentEmailDomains.some((x) => x.toLowerCase() === d))
+function hasDomain(domains: string[], domain: string) {
+  return domains.some((candidate) => candidate.toLowerCase() === domain)
+}
+
+export function campusForDomain<T extends { studentEmailDomains: string[] }>(
+  domain: string,
+  campuses: T[],
+): T | undefined {
+  const lowerDomain = domain.toLowerCase()
+  return campuses.find((campus) => hasDomain(campus.studentEmailDomains, lowerDomain))
 }
 
 export type CampusMxResolver = (domain: string) => Promise<boolean>
-
-const MX_TIMEOUT_MS = 3000
 
 export const dnsMxResolver: CampusMxResolver = async (domain) => {
   let timer: NodeJS.Timeout | undefined
@@ -50,4 +68,6 @@ export const dnsMxResolver: CampusMxResolver = async (domain) => {
 export const fakeMxResolver: CampusMxResolver = async () => true
 
 export const defaultMxResolver = (): CampusMxResolver =>
-  process.env.NODE_ENV === 'test' || process.env.ALLOW_E2E_HOOKS === '1' ? fakeMxResolver : dnsMxResolver
+  process.env.NODE_ENV === 'test' || process.env.ALLOW_E2E_HOOKS === '1'
+    ? fakeMxResolver
+    : dnsMxResolver

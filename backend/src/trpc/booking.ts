@@ -1,14 +1,28 @@
-import { addMonths, clampDiscount, computeCheckoutTotal, deriveRoomStatus, formatReceiptNo, MIN_FIRST_INVOICE, todayWIB } from '@kobo/shared/domain'
-export { clampDiscount, MIN_FIRST_INVOICE }
+import {
+  addMonths,
+  clampDiscount,
+  computeCheckoutTotal,
+  deriveRoomStatus,
+  formatReceiptNo,
+  MIN_FIRST_INVOICE,
+  todayWIB,
+} from '@kobo/shared/domain'
 import type { InvoiceBillingState, RoomStatus } from '@kobo/shared/types'
+
+import type { PrismaClient } from '../db/client.ts'
 import type { Prisma } from '../generated/prisma/client.ts'
 import { isLiveAttempt, toPaymentSummary } from '../payment/summary.ts'
 import type { PaymentSummary } from '../payment/summary.ts'
+import type { Storage } from '../storage.ts'
 import { advanceWaitlist, liveOffer, lockKos } from '../waitlist.ts'
 import { reviewEditable, reviewEligible } from './review.ts'
 import { authedProcedure, router } from './trpc.ts'
 
+export { clampDiscount, MIN_FIRST_INVOICE }
+
 export const HOLD_HOURS = 24
+const MS_PER_HOUR = 3600_000
+const DATE_ONLY_LENGTH = 10
 export const CONFLICT_MESSAGE = 'Kamar baru saja dibooking orang lain.'
 export const OFFERED_ELSEWHERE_MESSAGE = 'Kamar ini sedang ditawarkan ke pengantre lain.'
 
@@ -48,7 +62,12 @@ export interface MyInvoice {
 export interface MyReview {
   id: string
   rating: number
-  subRatings: { cleanliness: number | null; wifi: number | null; owner: number | null; quietness: number | null }
+  subRatings: {
+    cleanliness: number | null
+    wifi: number | null
+    owner: number | null
+    quietness: number | null
+  }
   comment: string
   createdAt: string
   editable: boolean
@@ -64,45 +83,101 @@ export interface MyTenancy {
   expiresAt: string | null
   endedAt: string | null
   endCause: 'HOLD_LAPSED' | 'CANCELLED_BY_OWNER' | 'MOVED_OUT' | null
-  kos: { id: string; name: string; address: string; image: string | null; ownerName: string; ownerPhone: string | null }
+  kos: {
+    id: string
+    name: string
+    address: string
+    image: string | null
+    ownerName: string
+    ownerPhone: string | null
+  }
   room: { id: string; roomNumber: string; floor: number; type: string; priceMonthly: number }
   invoices: MyInvoice[]
   canReview: boolean
   review: MyReview | null
 }
 
-function endCause(t: { status: 'PENDING' | 'ACTIVE' | 'ENDED'; expiresAt: Date | null; endedAt: Date | null }, now: Date): MyTenancy['endCause'] {
-  if (t.status === 'ACTIVE') return null
-  if (t.status === 'PENDING') return t.expiresAt && t.expiresAt <= now ? 'HOLD_LAPSED' : null
-  if (!t.expiresAt) return 'MOVED_OUT'
-  return t.endedAt && t.endedAt < t.expiresAt ? 'CANCELLED_BY_OWNER' : 'HOLD_LAPSED'
+function endCause(
+  tenancy: {
+    status: 'PENDING' | 'ACTIVE' | 'ENDED'
+    expiresAt: Date | null
+    endedAt: Date | null
+  },
+  now: Date,
+): MyTenancy['endCause'] {
+  if (tenancy.status === 'ACTIVE') {
+    return null
+  }
+  if (tenancy.status === 'PENDING') {
+    return tenancy.expiresAt && tenancy.expiresAt <= now ? 'HOLD_LAPSED' : null
+  }
+  if (!tenancy.expiresAt) {
+    return 'MOVED_OUT'
+  }
+  return tenancy.endedAt && tenancy.endedAt < tenancy.expiresAt
+    ? 'CANCELLED_BY_OWNER'
+    : 'HOLD_LAPSED'
 }
 
 function deriveBillingState(
-  inv: { status: 'UNPAID' | 'PAID' | 'WAIVED'; dueDate: string },
-  tenancy: { status: 'PENDING' | 'ACTIVE' | 'ENDED'; cause: MyTenancy['endCause']; endedAt: Date | null },
+  invoice: { status: 'UNPAID' | 'PAID' | 'WAIVED'; dueDate: string },
+  tenancy: {
+    status: 'PENDING' | 'ACTIVE' | 'ENDED'
+    cause: MyTenancy['endCause']
+    endedAt: Date | null
+  },
   today: string,
 ): InvoiceBillingState {
-  if (inv.status === 'PAID') return 'PAID'
-  if (inv.status === 'WAIVED') return 'WAIVED'
-  if (tenancy.cause !== null) {
-    if (tenancy.cause !== 'MOVED_OUT') return 'NOT_BILLED'
-    const cutoff = tenancy.endedAt ? todayWIB(tenancy.endedAt) : today
-    return inv.dueDate <= cutoff ? 'OVERDUE' : 'NOT_BILLED'
+  if (invoice.status === 'PAID') {
+    return 'PAID'
   }
-  if (tenancy.status === 'ACTIVE' && inv.dueDate < today) return 'OVERDUE'
+  if (invoice.status === 'WAIVED') {
+    return 'WAIVED'
+  }
+  if (tenancy.cause !== null) {
+    if (tenancy.cause !== 'MOVED_OUT') {
+      return 'NOT_BILLED'
+    }
+    const cutoff = tenancy.endedAt ? todayWIB(tenancy.endedAt) : today
+    return invoice.dueDate <= cutoff ? 'OVERDUE' : 'NOT_BILLED'
+  }
+  if (tenancy.status === 'ACTIVE' && invoice.dueDate < today) {
+    return 'OVERDUE'
+  }
   return 'OWED'
 }
 
 export const OFFERED_ELSEWHERE = Symbol('offered-elsewhere')
 
-const dateOnly = (d: Date) => d.toISOString().slice(0, 10)
+const dateOnly = (date: Date) => date.toISOString().slice(0, DATE_ONLY_LENGTH)
 
-export function isRoomTakenError(e: unknown): boolean {
-  const err = e as { code?: string; message?: string; meta?: { driverAdapterError?: { cause?: { kind?: string; constraint?: unknown } } } } | null
-  if (!err) return false
-  if (err.code === 'P2002') return true
-  const text = `${err.message ?? ''} ${JSON.stringify(err.meta ?? {})}`
+function resolveImageUrl(
+  image: { url: string | null; key: string | null } | undefined,
+  storage: Storage,
+): string | null {
+  if (!image) {
+    return null
+  }
+  if (image.url) {
+    return image.url
+  }
+
+  return image.key ? storage.publicUrl(image.key) : null
+}
+
+export function isRoomTakenError(error: unknown): boolean {
+  const failure = error as {
+    code?: string
+    message?: string
+    meta?: { driverAdapterError?: { cause?: { kind?: string; constraint?: unknown } } }
+  } | null
+  if (!failure) {
+    return false
+  }
+  if (failure.code === 'P2002') {
+    return true
+  }
+  const text = `${failure.message ?? ''} ${JSON.stringify(failure.meta ?? {})}`
   return text.includes('tenancy_one_active_per_room') || text.includes('23505')
 }
 
@@ -139,9 +214,15 @@ export async function createApprovedTenancyObligation(
     data: { status: 'ENDED', endedAt: now },
   })
   await advanceWaitlist(tx, room.kosId, now)
-  const offer = await tx.waitlistEntry.findFirst({ where: { offeredRoomId: room.id, ...liveOffer(now) }, select: { userId: true } })
-  if (offer && offer.userId !== input.userId) return OFFERED_ELSEWHERE
+  const offer = await tx.waitlistEntry.findFirst({
+    where: { offeredRoomId: room.id, ...liveOffer(now) },
+    select: { userId: true },
+  })
+  if (offer && offer.userId !== input.userId) {
+    return OFFERED_ELSEWHERE
+  }
 
+  const expiresAt = new Date(now.getTime() + HOLD_HOURS * MS_PER_HOUR)
   const tenancy = await tx.tenancy.create({
     data: {
       roomId: room.id,
@@ -150,7 +231,7 @@ export async function createApprovedTenancyObligation(
       startDate: new Date(`${input.startDate}T00:00:00+07:00`),
       durationMonths: input.durationMonths,
       agreedMonthlyRent: breakdown.rent,
-      expiresAt: new Date(now.getTime() + HOLD_HOURS * 3600_000),
+      expiresAt,
     },
   })
   const invoice = await tx.invoice.create({
@@ -173,15 +254,24 @@ export async function createApprovedTenancyObligation(
     select: { id: true, status: true, offeredRoomId: true },
   })
   if (queued.length > 0) {
-    await tx.waitlistEntry.updateMany({ where: { id: { in: queued.map((q) => q.id) } }, data: { status: 'FULFILLED', resolvedAt: now } })
-    if (queued.some((q) => q.status === 'OFFERED' && q.offeredRoomId !== room.id)) await advanceWaitlist(tx, room.kosId, now)
+    const queuedIds = queued.map((entry) => entry.id)
+    await tx.waitlistEntry.updateMany({
+      where: { id: { in: queuedIds } },
+      data: { status: 'FULFILLED', resolvedAt: now },
+    })
+    const hasOfferElsewhere = queued.some(
+      (entry) => entry.status === 'OFFERED' && entry.offeredRoomId !== room.id,
+    )
+    if (hasOfferElsewhere) {
+      await advanceWaitlist(tx, room.kosId, now)
+    }
   }
 
   return {
     tenancyId: tenancy.id,
     roomId: room.id,
     kosId: room.kosId,
-    expiresAt: tenancy.expiresAt!.toISOString(),
+    expiresAt: expiresAt.toISOString(),
     startDate: input.startDate,
     durationMonths: input.durationMonths,
     invoiceId: invoice.id,
@@ -189,77 +279,142 @@ export async function createApprovedTenancyObligation(
   }
 }
 
+interface InvoiceContext {
+  now: Date
+  today: string
+  tenancyStatus: MyTenancy['status']
+  cause: MyTenancy['endCause']
+  endedAt: Date | null
+  isHoldLive: boolean
+}
+
+type InvoiceRow = Awaited<ReturnType<typeof loadTenancies>>[number]['invoices'][number]
+
+function toMyInvoice(invoice: InvoiceRow, context: InvoiceContext): MyInvoice {
+  const { now } = context
+  const paid = invoice.payments.find((payment) => payment.status === 'PAID')
+  const active = invoice.payments.find((payment) => isLiveAttempt(payment, now))
+  const latest = invoice.payments.at(-1)
+  const due = dateOnly(invoice.dueDate)
+  const billingState = deriveBillingState(
+    { status: invoice.status, dueDate: due },
+    { status: context.tenancyStatus, cause: context.cause, endedAt: context.endedAt },
+    context.today,
+  )
+  return {
+    id: invoice.id,
+    status: invoice.status,
+    billingState,
+    dueDate: due,
+    amount: invoice.amount,
+    waivedAt: invoice.waivedAt?.toISOString() ?? null,
+    waiverReason: invoice.waiverReason,
+    receiptNo: paid?.paidAt ? formatReceiptNo(paid.receiptNo, paid.paidAt) : null,
+    receiptNumber: paid ? paid.receiptNo : null,
+    activePayment: active ? toPaymentSummary(active, now) : null,
+    latestPayment: latest ? toPaymentSummary(latest, now) : null,
+    canPay:
+      invoice.status === 'UNPAID' &&
+      !active &&
+      (context.tenancyStatus === 'ACTIVE' || context.isHoldLive),
+  }
+}
+
+function loadTenancies(prisma: PrismaClient, userId: string) {
+  return prisma.tenancy.findMany({
+    where: { userId },
+    orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+    include: {
+      room: {
+        include: {
+          kos: {
+            include: {
+              images: { orderBy: { order: 'asc' }, take: 1 },
+              owner: { include: { user: { select: { name: true, phone: true } } } },
+            },
+          },
+        },
+      },
+      invoices: {
+        orderBy: [{ dueDate: 'asc' }, { id: 'asc' }],
+        include: {
+          payments: {
+            orderBy: { createdAt: 'asc' },
+            include: { refund: { select: { status: true, reason: true } } },
+          },
+        },
+      },
+      review: true,
+    },
+  })
+}
+
 export const bookingRouter = router({
   mine: authedProcedure.query(async ({ ctx }): Promise<MyTenancy[]> => {
     const now = new Date()
-    const rows = await ctx.prisma.tenancy.findMany({
-      where: { userId: ctx.user.id },
-      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-      include: {
-        room: { include: { kos: { include: { images: { orderBy: { order: 'asc' }, take: 1 }, owner: { include: { user: { select: { name: true, phone: true } } } } } } } },
-        invoices: { orderBy: [{ dueDate: 'asc' }, { id: 'asc' }], include: { payments: { orderBy: { createdAt: 'asc' }, include: { refund: { select: { status: true, reason: true } } } } } },
-        review: true,
-      },
-    })
+    const rows = await loadTenancies(ctx.prisma, ctx.user.id)
     const today = todayWIB(now)
-    return rows.map((t): MyTenancy => {
-      const oldestUnpaid = t.invoices.find((i) => i.status === 'UNPAID')
-      const live = t.status === 'PENDING' && t.expiresAt !== null && t.expiresAt.getTime() > now.getTime()
-      const cause = endCause(t, now)
-      const img = t.room.kos.images[0]
+    return rows.map((tenancy): MyTenancy => {
+      const oldestUnpaid = tenancy.invoices.find((invoice) => invoice.status === 'UNPAID')
+      const isHoldLive =
+        tenancy.status === 'PENDING' &&
+        tenancy.expiresAt !== null &&
+        tenancy.expiresAt.getTime() > now.getTime()
+      const cause = endCause(tenancy, now)
+      const image = tenancy.room.kos.images[0]
+      const invoiceContext: InvoiceContext = {
+        now,
+        today,
+        tenancyStatus: tenancy.status,
+        cause,
+        endedAt: tenancy.endedAt,
+        isHoldLive,
+      }
       return {
-        id: t.id,
-        status: t.status,
+        id: tenancy.id,
+        status: tenancy.status,
         derivedStatus: deriveRoomStatus({
-          occupancy: t.room.occupancy,
-          tenancy: { status: t.status, expiresAt: t.expiresAt?.toISOString() ?? null },
+          occupancy: tenancy.room.occupancy,
+          tenancy: { status: tenancy.status, expiresAt: tenancy.expiresAt?.toISOString() ?? null },
           oldestUnpaidInvoice: oldestUnpaid ? { dueDate: dateOnly(oldestUnpaid.dueDate) } : null,
           now,
         }),
-        startDate: todayWIB(t.startDate),
-        durationMonths: t.durationMonths,
-        leaseEndDate: addMonths(todayWIB(t.startDate), t.durationMonths),
-        expiresAt: t.expiresAt?.toISOString() ?? null,
-        endedAt: t.endedAt?.toISOString() ?? null,
+        startDate: todayWIB(tenancy.startDate),
+        durationMonths: tenancy.durationMonths,
+        leaseEndDate: addMonths(todayWIB(tenancy.startDate), tenancy.durationMonths),
+        expiresAt: tenancy.expiresAt?.toISOString() ?? null,
+        endedAt: tenancy.endedAt?.toISOString() ?? null,
         endCause: cause,
         kos: {
-          id: t.room.kos.id,
-          name: t.room.kos.name,
-          address: t.room.kos.address,
-          image: img ? (img.url ?? ctx.storage.publicUrl(img.key!)) : null,
-          ownerName: t.room.kos.owner.user.name,
-          ownerPhone: t.room.kos.owner.user.phone,
+          id: tenancy.room.kos.id,
+          name: tenancy.room.kos.name,
+          address: tenancy.room.kos.address,
+          image: resolveImageUrl(image, ctx.storage),
+          ownerName: tenancy.room.kos.owner.user.name,
+          ownerPhone: tenancy.room.kos.owner.user.phone,
         },
-        room: { id: t.room.id, roomNumber: t.room.roomNumber, floor: t.room.floor, type: t.room.type, priceMonthly: t.agreedMonthlyRent ?? t.room.priceMonthly },
-        invoices: t.invoices.map((i) => {
-          const paid = i.payments.find((p) => p.status === 'PAID')
-          const active = i.payments.find((p) => isLiveAttempt(p, now))
-          const latest = i.payments.at(-1)
-          const due = dateOnly(i.dueDate)
-          return {
-            id: i.id,
-            status: i.status,
-            billingState: deriveBillingState({ status: i.status, dueDate: due }, { status: t.status, cause, endedAt: t.endedAt }, today),
-            dueDate: due,
-            amount: i.amount,
-            waivedAt: i.waivedAt?.toISOString() ?? null,
-            waiverReason: i.waiverReason,
-            receiptNo: paid?.paidAt ? formatReceiptNo(paid.receiptNo, paid.paidAt) : null,
-            receiptNumber: paid ? paid.receiptNo : null,
-            activePayment: active ? toPaymentSummary(active, now) : null,
-            latestPayment: latest ? toPaymentSummary(latest, now) : null,
-            canPay: i.status === 'UNPAID' && !active && (t.status === 'ACTIVE' || live),
-          }
-        }),
-        canReview: !t.review && reviewEligible(t),
-        review: t.review
+        room: {
+          id: tenancy.room.id,
+          roomNumber: tenancy.room.roomNumber,
+          floor: tenancy.room.floor,
+          type: tenancy.room.type,
+          priceMonthly: tenancy.agreedMonthlyRent ?? tenancy.room.priceMonthly,
+        },
+        invoices: tenancy.invoices.map((invoice) => toMyInvoice(invoice, invoiceContext)),
+        canReview: !tenancy.review && reviewEligible(tenancy),
+        review: tenancy.review
           ? {
-              id: t.review.id,
-              rating: t.review.rating,
-              subRatings: { cleanliness: t.review.cleanliness, wifi: t.review.wifi, owner: t.review.ownerRating, quietness: t.review.quietness },
-              comment: t.review.comment,
-              createdAt: t.review.createdAt.toISOString(),
-              editable: reviewEditable(t.review.createdAt, now),
+              id: tenancy.review.id,
+              rating: tenancy.review.rating,
+              subRatings: {
+                cleanliness: tenancy.review.cleanliness,
+                wifi: tenancy.review.wifi,
+                owner: tenancy.review.ownerRating,
+                quietness: tenancy.review.quietness,
+              },
+              comment: tenancy.review.comment,
+              createdAt: tenancy.review.createdAt.toISOString(),
+              editable: reviewEditable(tenancy.review.createdAt, now),
             }
           : null,
       }

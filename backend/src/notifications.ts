@@ -1,4 +1,5 @@
 import { diffDays, todayWIB } from '@kobo/shared/domain'
+
 import type { PrismaClient } from './db/client.ts'
 import { enqueueEmail } from './outbox.ts'
 import { startPeriodic, type StopWorker } from './worker.ts'
@@ -9,27 +10,41 @@ export type NotificationKind = ReminderKind | 'hold-expiring'
 export const EMERGENCY_AFTER_DAYS = 7
 export const HOLD_EXPIRING_WINDOW_HOURS = 6
 
+const MS_PER_HOUR = 3_600_000
+const MS_PER_DAY = 86_400_000
+const LOOKBACK_DAYS = 60
+const LOOKAHEAD_DAYS = 7
+const MAX_SCAN_BATCH = 500
+const MAX_FAILURE_REASON_LENGTH = 200
+const DEFAULT_INTERVAL_MS = 10 * 60_000
+
 export interface WhatsAppMessage {
   to: string
   text: string
   kind: ReminderKind
 }
+
 export interface WhatsAppProvider {
   send(message: WhatsAppMessage): Promise<void>
 }
 
 export class ConsoleWhatsApp implements WhatsAppProvider {
-  async send(m: WhatsAppMessage): Promise<void> {
-    console.log(`[whatsapp:console] ${m.kind} -> ${m.to.slice(0, 4)}****: ${m.text.slice(0, 60)}...`)
+  async send(message: WhatsAppMessage): Promise<void> {
+    const maskedPhone = `${message.to.slice(0, 4)}****`
+    const preview = message.text.slice(0, 60)
+    console.log(`[whatsapp:console] ${message.kind} -> ${maskedPhone}: ${preview}...`)
   }
 }
 
 export class FakeWhatsApp implements WhatsAppProvider {
   readonly sent: WhatsAppMessage[] = []
   failWith: Error | null = null
-  async send(m: WhatsAppMessage): Promise<void> {
-    if (this.failWith) throw this.failWith
-    this.sent.push(m)
+
+  async send(message: WhatsAppMessage): Promise<void> {
+    if (this.failWith) {
+      throw this.failWith
+    }
+    this.sent.push(message)
   }
 }
 
@@ -38,21 +53,56 @@ export function whatsappFromEnv(): WhatsAppProvider {
 }
 
 export function reminderKind(daysToDue: number): ReminderKind | null {
-  if (daysToDue < 0 || daysToDue > 7) return null
-  if (daysToDue <= 1) return 'REMINDER_H1'
-  if (daysToDue <= 3) return 'REMINDER_H3'
+  if (daysToDue < 0 || daysToDue > 7) {
+    return null
+  }
+  if (daysToDue <= 1) {
+    return 'REMINDER_H1'
+  }
+  if (daysToDue <= 3) {
+    return 'REMINDER_H3'
+  }
   return 'REMINDER_H7'
 }
 
-const rupiah = (n: number) => `Rp ${n.toLocaleString('id-ID')}`
-const dayLabel = (d: number) => (d <= 0 ? 'hari ini' : d === 1 ? 'besok' : `${d} hari lagi`)
+const formatRupiah = (amount: number) => `Rp ${amount.toLocaleString('id-ID')}`
 
-export function tenantReminderText(p: { name: string; kosName: string; roomNumber: string; amount: number; days: number; url: string }): string {
-  return `Halo ${p.name}, tagihan sewa ${rupiah(p.amount)} untuk kamar ${p.roomNumber} di ${p.kosName} jatuh tempo ${dayLabel(p.days)}. Bayar lewat KoBo: ${p.url} . Abaikan pesan ini jika sudah membayar. Matikan pengingat di halaman Profil.`
+function dayLabel(days: number): string {
+  if (days <= 0) {
+    return 'hari ini'
+  }
+  if (days === 1) {
+    return 'besok'
+  }
+  return `${days} hari lagi`
 }
 
-export function emergencyContactText(p: { studentName: string; contactName: string }): string {
-  return `Halo ${p.contactName}, ini KoBo. ${p.studentName} mencantumkan Anda sebagai kontak darurat. Pembayaran sewa kos ${p.studentName} belum kami terima lebih dari seminggu. Mohon sampaikan agar segera menghubungi pemilik kos. Balas BERHENTI jika Anda tidak ingin dihubungi lagi.`
+export function tenantReminderText(params: {
+  name: string
+  kosName: string
+  roomNumber: string
+  amount: number
+  days: number
+  url: string
+}): string {
+  return (
+    `Halo ${params.name}, tagihan sewa ${formatRupiah(params.amount)} untuk kamar ` +
+    `${params.roomNumber} di ${params.kosName} jatuh tempo ${dayLabel(params.days)}. ` +
+    `Bayar lewat KoBo: ${params.url} . Abaikan pesan ini jika sudah membayar. ` +
+    'Matikan pengingat di halaman Profil.'
+  )
+}
+
+export function emergencyContactText(params: {
+  studentName: string
+  contactName: string
+}): string {
+  return (
+    `Halo ${params.contactName}, ini KoBo. ${params.studentName} mencantumkan Anda sebagai ` +
+    `kontak darurat. Pembayaran sewa kos ${params.studentName} belum kami terima lebih dari ` +
+    'seminggu. Mohon sampaikan agar segera menghubungi pemilik kos. ' +
+    'Balas BERHENTI jika Anda tidak ingin dihubungi lagi.'
+  )
 }
 
 export interface ScanResult {
@@ -61,60 +111,148 @@ export interface ScanResult {
   failed: number
 }
 
-interface Deps {
+interface NotificationDeps {
   whatsapp: WhatsAppProvider
 }
 
-async function claim(prisma: PrismaClient, row: { invoiceId: string; kind: NotificationKind; channel: 'EMAIL' | 'WHATSAPP'; recipient: 'PENYEWA' | 'KONTAK_DARURAT' }): Promise<string | null> {
-  const made = await prisma.notificationLog.createManyAndReturn({ data: [{ ...row, status: 'SENT' }], skipDuplicates: true, select: { id: true } })
-  return made[0]?.id ?? null
+async function claim(
+  prisma: PrismaClient,
+  row: {
+    invoiceId: string
+    kind: NotificationKind
+    channel: 'EMAIL' | 'WHATSAPP'
+    recipient: 'PENYEWA' | 'KONTAK_DARURAT'
+  },
+): Promise<string | null> {
+  const created = await prisma.notificationLog.createManyAndReturn({
+    data: [{ ...row, status: 'SENT' }],
+    skipDuplicates: true,
+    select: { id: true },
+  })
+  return created[0]?.id ?? null
 }
 
-export async function scanNotifications(prisma: PrismaClient, now: Date, deps: Deps): Promise<ScanResult> {
-  const result: ScanResult = { scanned: 0, sent: 0, failed: 0 }
-  const today = todayWIB(now)
-  const origin = (process.env.BETTER_AUTH_URL ?? '').replace(/\/+$/, '')
+async function scanInvoiceReminders(
+  prisma: PrismaClient,
+  today: string,
+  origin: string,
+  deps: NotificationDeps,
+  result: ScanResult,
+): Promise<void> {
   const from = new Date(`${today}T00:00:00Z`)
-  const lo = new Date(from.getTime() - 60 * 86_400_000)
-  const hi = new Date(from.getTime() + 7 * 86_400_000)
+  const windowStart = new Date(from.getTime() - LOOKBACK_DAYS * MS_PER_DAY)
+  const windowEnd = new Date(from.getTime() + LOOKAHEAD_DAYS * MS_PER_DAY)
   const invoices = await prisma.invoice.findMany({
-    where: { status: 'UNPAID', dueDate: { gte: lo, lte: hi }, tenancy: { status: 'ACTIVE' } },
-    include: { tenancy: { include: { user: true, room: { include: { kos: { include: { owner: { include: { user: { select: { isDemo: true } } } } } } } } } } },
+    where: {
+      status: 'UNPAID',
+      dueDate: { gte: windowStart, lte: windowEnd },
+      tenancy: { status: 'ACTIVE' },
+    },
+    include: {
+      tenancy: {
+        include: {
+          user: true,
+          room: {
+            include: {
+              kos: { include: { owner: { include: { user: { select: { isDemo: true } } } } } },
+            },
+          },
+        },
+      },
+    },
     orderBy: { dueDate: 'asc' },
-    take: 500,
+    take: MAX_SCAN_BATCH,
   })
 
-  for (const inv of invoices) {
-    const t = inv.tenancy
-    const user = t.user
-    if (user.isDemo || t.room.kos.owner.user.isDemo) continue
+  for (const invoice of invoices) {
+    const tenancy = invoice.tenancy
+    const user = tenancy.user
+    if (user.isDemo || tenancy.room.kos.owner.user.isDemo) {
+      continue
+    }
+
     result.scanned += 1
-    const due = inv.dueDate.toISOString().slice(0, 10)
+    const due = invoice.dueDate.toISOString().slice(0, 10)
     const daysToDue = diffDays(today, due)
     const kind = reminderKind(daysToDue)
 
     if (kind && !user.notifyOptOut) {
-      const base = { name: user.name, kosName: t.room.kos.name, roomNumber: t.room.roomNumber, amount: inv.amount, days: daysToDue, url: `${origin}/my-kos` }
-      if (await claim(prisma, { invoiceId: inv.id, kind, channel: 'EMAIL', recipient: 'PENYEWA' })) {
-        await enqueueEmail(prisma, { to: user.email, template: 'invoice-reminder', payload: { ...base, dueDate: due } })
+      const base = {
+        name: user.name,
+        kosName: tenancy.room.kos.name,
+        roomNumber: tenancy.room.roomNumber,
+        amount: invoice.amount,
+        days: daysToDue,
+        url: `${origin}/my-kos`,
+      }
+      const emailClaimId = await claim(prisma, {
+        invoiceId: invoice.id,
+        kind,
+        channel: 'EMAIL',
+        recipient: 'PENYEWA',
+      })
+      if (emailClaimId) {
+        await enqueueEmail(prisma, {
+          to: user.email,
+          template: 'invoice-reminder',
+          payload: { ...base, dueDate: due },
+        })
         result.sent += 1
       }
       if (user.phone) {
-        const id = await claim(prisma, { invoiceId: inv.id, kind, channel: 'WHATSAPP', recipient: 'PENYEWA' })
-        if (id) await deliver(prisma, deps.whatsapp, id, { to: user.phone, text: tenantReminderText(base), kind }, result)
+        const logId = await claim(prisma, {
+          invoiceId: invoice.id,
+          kind,
+          channel: 'WHATSAPP',
+          recipient: 'PENYEWA',
+        })
+        if (logId) {
+          await deliver(
+            prisma,
+            deps.whatsapp,
+            logId,
+            { to: user.phone, text: tenantReminderText(base), kind },
+            result,
+          )
+        }
       }
     }
 
-    if (-daysToDue >= EMERGENCY_AFTER_DAYS && user.emergencyContactPhone && user.emergencyContactConsentAt) {
-      const id = await claim(prisma, { invoiceId: inv.id, kind: 'EMERGENCY_CONTACT', channel: 'WHATSAPP', recipient: 'KONTAK_DARURAT' })
-      if (id) {
-        const text = emergencyContactText({ studentName: user.name, contactName: user.emergencyContactName ?? 'Bapak/Ibu' })
-        await deliver(prisma, deps.whatsapp, id, { to: user.emergencyContactPhone, text, kind: 'EMERGENCY_CONTACT' }, result)
+    const shouldNotifyEmergency =
+      -daysToDue >= EMERGENCY_AFTER_DAYS &&
+      user.emergencyContactPhone &&
+      user.emergencyContactConsentAt
+    if (shouldNotifyEmergency && user.emergencyContactPhone) {
+      const logId = await claim(prisma, {
+        invoiceId: invoice.id,
+        kind: 'EMERGENCY_CONTACT',
+        channel: 'WHATSAPP',
+        recipient: 'KONTAK_DARURAT',
+      })
+      if (logId) {
+        const text = emergencyContactText({
+          studentName: user.name,
+          contactName: user.emergencyContactName ?? 'Bapak/Ibu',
+        })
+        await deliver(
+          prisma,
+          deps.whatsapp,
+          logId,
+          { to: user.emergencyContactPhone, text, kind: 'EMERGENCY_CONTACT' },
+          result,
+        )
       }
     }
   }
+}
 
-  const holdCutoff = new Date(now.getTime() + HOLD_EXPIRING_WINDOW_HOURS * 3600_000)
+async function scanExpiringHolds(
+  prisma: PrismaClient,
+  now: Date,
+  origin: string,
+  result: ScanResult,
+): Promise<void> {
+  const holdCutoff = new Date(now.getTime() + HOLD_EXPIRING_WINDOW_HOURS * MS_PER_HOUR)
   const expiringHolds = await prisma.tenancy.findMany({
     where: {
       status: 'PENDING',
@@ -122,47 +260,102 @@ export async function scanNotifications(prisma: PrismaClient, now: Date, deps: D
     },
     include: {
       user: { select: { name: true, email: true, isDemo: true } },
-      room: { include: { kos: { include: { owner: { include: { user: { select: { isDemo: true } } } } } } } },
-      invoices: { orderBy: [{ dueDate: 'asc' }, { id: 'asc' }], take: 1, select: { id: true, status: true, amount: true } },
+      room: {
+        include: {
+          kos: { include: { owner: { include: { user: { select: { isDemo: true } } } } } },
+        },
+      },
+      invoices: {
+        orderBy: [{ dueDate: 'asc' }, { id: 'asc' }],
+        take: 1,
+        select: { id: true, status: true, amount: true },
+      },
     },
     orderBy: { expiresAt: 'asc' },
-    take: 500,
+    take: MAX_SCAN_BATCH,
   })
-  for (const t of expiringHolds) {
-    if (!t.expiresAt) continue
-    const inv = t.invoices[0]
-    if (!inv || inv.status !== 'UNPAID') continue
-    if (t.user.isDemo || t.room.kos.owner.user.isDemo) continue
+
+  for (const tenancy of expiringHolds) {
+    if (!tenancy.expiresAt) {
+      continue
+    }
+    const invoice = tenancy.invoices[0]
+    if (!invoice || invoice.status !== 'UNPAID') {
+      continue
+    }
+    if (tenancy.user.isDemo || tenancy.room.kos.owner.user.isDemo) {
+      continue
+    }
+
     result.scanned += 1
-    if (await claim(prisma, { invoiceId: inv.id, kind: 'hold-expiring', channel: 'EMAIL', recipient: 'PENYEWA' })) {
+    const claimId = await claim(prisma, {
+      invoiceId: invoice.id,
+      kind: 'hold-expiring',
+      channel: 'EMAIL',
+      recipient: 'PENYEWA',
+    })
+    if (claimId) {
       await enqueueEmail(prisma, {
-        to: t.user.email,
+        to: tenancy.user.email,
         template: 'hold-expiring',
         payload: {
-          studentName: t.user.name,
-          kosName: t.room.kos.name,
-          roomNumber: t.room.roomNumber,
-          amount: inv.amount,
-          holdExpiresAt: t.expiresAt.toISOString(),
+          studentName: tenancy.user.name,
+          kosName: tenancy.room.kos.name,
+          roomNumber: tenancy.room.roomNumber,
+          amount: invoice.amount,
+          holdExpiresAt: tenancy.expiresAt.toISOString(),
           myKosUrl: `${origin}/my-kos`,
         },
       })
       result.sent += 1
     }
   }
+}
+
+export async function scanNotifications(
+  prisma: PrismaClient,
+  now: Date,
+  deps: NotificationDeps,
+): Promise<ScanResult> {
+  const result: ScanResult = { scanned: 0, sent: 0, failed: 0 }
+  const today = todayWIB(now)
+  const origin = (process.env.BETTER_AUTH_URL ?? '').replace(/\/+$/, '')
+
+  await scanInvoiceReminders(prisma, today, origin, deps, result)
+  await scanExpiringHolds(prisma, now, origin, result)
+
   return result
 }
 
-async function deliver(prisma: PrismaClient, provider: WhatsAppProvider, logId: string, message: WhatsAppMessage, result: ScanResult): Promise<void> {
+async function deliver(
+  prisma: PrismaClient,
+  provider: WhatsAppProvider,
+  logId: string,
+  message: WhatsAppMessage,
+  result: ScanResult,
+): Promise<void> {
   try {
     await provider.send(message)
     result.sent += 1
-  } catch (err) {
+  } catch (error) {
     result.failed += 1
-    await prisma.notificationLog.update({ where: { id: logId }, data: { status: 'FAILED', reason: (err instanceof Error ? err.message : 'gagal').slice(0, 200) } })
+    const reason = (error instanceof Error ? error.message : 'gagal').slice(
+      0,
+      MAX_FAILURE_REASON_LENGTH,
+    )
+    await prisma.notificationLog.update({
+      where: { id: logId },
+      data: { status: 'FAILED', reason },
+    })
   }
 }
 
-export function startNotificationWorker(prisma: PrismaClient, deps: Deps, intervalMs = 10 * 60_000): StopWorker {
-  return startPeriodic('notifications', intervalMs, () => scanNotifications(prisma, new Date(), deps))
+export function startNotificationWorker(
+  prisma: PrismaClient,
+  deps: NotificationDeps,
+  intervalMs = DEFAULT_INTERVAL_MS,
+): StopWorker {
+  return startPeriodic('notifications', intervalMs, () =>
+    scanNotifications(prisma, new Date(), deps),
+  )
 }

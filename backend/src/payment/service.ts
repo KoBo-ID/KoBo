@@ -15,8 +15,15 @@ export class PaymentService {
   readonly mockProvider: PaymentProvider
   readonly xenditWebhook: XenditWebhookConfig | null
 
-  constructor({ defaultProvider, mockProvider = new MockPaymentProvider(), xenditWebhook = null }: PaymentServiceOptions) {
-    if (mockProvider.kind !== 'MOCK') throw new Error('mockProvider must be a MOCK payment provider')
+  constructor({
+    defaultProvider,
+    mockProvider = new MockPaymentProvider(),
+    xenditWebhook = null,
+  }: PaymentServiceOptions) {
+    if (mockProvider.kind !== 'MOCK') {
+      throw new Error('mockProvider must be a MOCK payment provider')
+    }
+
     this.defaultProvider = defaultProvider
     this.mockProvider = mockProvider
     this.xenditWebhook = xenditWebhook
@@ -28,15 +35,22 @@ export class PaymentService {
 }
 
 export function paymentServiceFromEnv(config = paymentEnv()): PaymentService {
-  const mock = new MockPaymentProvider()
+  const mockProvider = new MockPaymentProvider()
   const defaultProvider =
     config.provider === 'mock'
-      ? mock
+      ? mockProvider
       : new XenditPaymentProvider({
           secretApiKey: config.xendit.secretApiKey,
           businessId: config.xendit.businessId,
           apiBaseUrl: config.xendit.apiBaseUrl,
         })
-  const xenditWebhook = config.provider === 'xendit' ? { callbackToken: config.xendit.callbackToken, businessId: config.xendit.businessId } : null
-  return new PaymentService({ defaultProvider, mockProvider: mock, xenditWebhook })
+  const xenditWebhook =
+    config.provider === 'xendit'
+      ? {
+          callbackToken: config.xendit.callbackToken,
+          businessId: config.xendit.businessId,
+        }
+      : null
+
+  return new PaymentService({ defaultProvider, mockProvider, xenditWebhook })
 }

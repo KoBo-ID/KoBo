@@ -1,9 +1,28 @@
-import { anchorDistanceKm, ageOf, hardFilter, MIN_MATCH_AGE } from '@kobo/shared/domain'
-import { discoverInput, matchingDetailInput, matchingEmailOptOutInput, matchingMarkFoundInput, matchingProfileUpsertInput, matchingSetActiveInput } from '@kobo/shared/schemas'
+import { ageOf, anchorDistanceKm, hardFilter, MIN_MATCH_AGE } from '@kobo/shared/domain'
+import {
+  discoverInput,
+  matchingDetailInput,
+  matchingEmailOptOutInput,
+  matchingMarkFoundInput,
+  matchingProfileUpsertInput,
+  matchingSetActiveInput,
+} from '@kobo/shared/schemas'
 import type { DiscoverResult, MatchCandidate, MyMatchingProfile } from '@kobo/shared/types'
 import { TRPCError } from '@trpc/server'
+
 import { blockedUserIds, engagedUserIds, loadEligiblePair } from '../../matching/eligibility.ts'
-import { campusNamesFor, defaultKosType, MAX_RADIUS_KM, scoreView, toCandidate, toMatchInput, toMyProfile, touchActive, visibleWhere, type Db } from '../../matching/profiles.ts'
+import {
+  campusNamesFor,
+  defaultKosType,
+  MAX_RADIUS_KM,
+  scoreView,
+  toCandidate,
+  toMatchInput,
+  toMyProfile,
+  touchActive,
+  visibleWhere,
+  type Db,
+} from '../../matching/profiles.ts'
 import { router } from '../trpc.ts'
 import { matchingProcedure } from './guard.ts'
 
@@ -23,7 +42,9 @@ async function cancelPendingRequests(db: Db, userId: string, now: Date): Promise
 
 const myRow = async (db: Db, userId: string) => {
   const row = await db.matchingProfile.findUnique({ where: { userId } })
-  if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: NO_PROFILE_MESSAGE })
+  if (!row) {
+    throw new TRPCError({ code: 'NOT_FOUND', message: NO_PROFILE_MESSAGE })
+  }
   return row
 }
 
@@ -34,146 +55,247 @@ const profile = router({
     return row ? toMyProfile(row) : null
   }),
 
-  upsert: matchingProcedure.input(matchingProfileUpsertInput).mutation(async ({ ctx, input }): Promise<MyMatchingProfile> => {
-    const now = new Date()
-    if (ageOf(input.birthYear, now) < MIN_MATCH_AGE) {
-      throw new TRPCError({ code: 'BAD_REQUEST', message: `Teman Sekamar hanya untuk pengguna berusia ${MIN_MATCH_AGE} tahun ke atas.` })
-    }
-    const user = await ctx.prisma.user.findUnique({ where: { id: ctx.user.id }, select: { verifiedCampusId: true } })
-    const { kosType, ...rest } = input
-    const data = { ...rest, moveInDate: new Date(`${input.moveInDate}T00:00:00.000Z`), campusId: user?.verifiedCampusId ?? null, lastActiveAt: now }
-    const existing = await ctx.prisma.matchingProfile.findUnique({ where: { userId: ctx.user.id } })
-    const row = existing
-      ? await ctx.prisma.matchingProfile.update({ where: { userId: ctx.user.id }, data: { ...data, kosType: kosType ?? existing.kosType } })
-      :
-        await ctx.prisma.matchingProfile.create({ data: { ...data, userId: ctx.user.id, active: true, kosType: kosType ?? defaultKosType(input.gender) } })
-    return toMyProfile(row, now)
-  }),
+  upsert: matchingProcedure
+    .input(matchingProfileUpsertInput)
+    .mutation(async ({ ctx, input }): Promise<MyMatchingProfile> => {
+      const now = new Date()
+      if (ageOf(input.birthYear, now) < MIN_MATCH_AGE) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: `Teman Sekamar hanya untuk pengguna berusia ${MIN_MATCH_AGE} tahun ke atas.`,
+        })
+      }
 
-  setActive: matchingProcedure.input(matchingSetActiveInput).mutation(async ({ ctx, input }): Promise<MyMatchingProfile> => {
-    const now = new Date()
-    const existing = await myRow(ctx.prisma, ctx.user.id)
-    if (input.active && existing.hiddenByReportsAt !== null) {
-      throw new TRPCError({
-        code: 'FORBIDDEN',
-        message: 'Profil Anda sedang disembunyikan karena laporan dan tidak dapat diaktifkan kembali.',
+      const user = await ctx.prisma.user.findUnique({
+        where: { id: ctx.user.id },
+        select: { verifiedCampusId: true },
       })
-    }
-    const row = await ctx.prisma.$transaction(async (tx) => {
-      if (!input.active) await cancelPendingRequests(tx, ctx.user.id, now)
-      return tx.matchingProfile.update({
+      const { kosType, ...rest } = input
+      const data = {
+        ...rest,
+        moveInDate: new Date(`${input.moveInDate}T00:00:00.000Z`),
+        campusId: user?.verifiedCampusId ?? null,
+        lastActiveAt: now,
+      }
+      const existing = await ctx.prisma.matchingProfile.findUnique({
         where: { userId: ctx.user.id },
-        data: input.active ? { active: true, pausedAt: null, lastActiveAt: now } : { active: false },
       })
-    })
-    return toMyProfile(row, now)
-  }),
+      const row = existing
+        ? await ctx.prisma.matchingProfile.update({
+            where: { userId: ctx.user.id },
+            data: { ...data, kosType: kosType ?? existing.kosType },
+          })
+        : await ctx.prisma.matchingProfile.create({
+            data: {
+              ...data,
+              userId: ctx.user.id,
+              active: true,
+              kosType: kosType ?? defaultKosType(input.gender),
+            },
+          })
 
-  setEmailOptOut: matchingProcedure.input(matchingEmailOptOutInput).mutation(async ({ ctx, input }): Promise<MyMatchingProfile> => {
-    await myRow(ctx.prisma, ctx.user.id)
-    const row = await ctx.prisma.matchingProfile.update({ where: { userId: ctx.user.id }, data: { emailOptOut: input.emailOptOut } })
-    return toMyProfile(row)
-  }),
+      return toMyProfile(row, now)
+    }),
+
+  setActive: matchingProcedure
+    .input(matchingSetActiveInput)
+    .mutation(async ({ ctx, input }): Promise<MyMatchingProfile> => {
+      const now = new Date()
+      const existing = await myRow(ctx.prisma, ctx.user.id)
+      if (input.active && existing.hiddenByReportsAt !== null) {
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message:
+            'Profil Anda sedang disembunyikan karena laporan dan tidak dapat diaktifkan kembali.',
+        })
+      }
+
+      const row = await ctx.prisma.$transaction(async (tx) => {
+        if (!input.active) {
+          await cancelPendingRequests(tx, ctx.user.id, now)
+        }
+        return tx.matchingProfile.update({
+          where: { userId: ctx.user.id },
+          data: input.active
+            ? { active: true, pausedAt: null, lastActiveAt: now }
+            : { active: false },
+        })
+      })
+
+      return toMyProfile(row, now)
+    }),
+
+  setEmailOptOut: matchingProcedure
+    .input(matchingEmailOptOutInput)
+    .mutation(async ({ ctx, input }): Promise<MyMatchingProfile> => {
+      await myRow(ctx.prisma, ctx.user.id)
+      const row = await ctx.prisma.matchingProfile.update({
+        where: { userId: ctx.user.id },
+        data: { emailOptOut: input.emailOptOut },
+      })
+      return toMyProfile(row)
+    }),
 
   delete: matchingProcedure.mutation(async ({ ctx }): Promise<{ ok: true }> => {
     const now = new Date()
-    const me = ctx.user.id
+    const userId = ctx.user.id
+
     await ctx.prisma.$transaction(async (tx) => {
-      await cancelPendingRequests(tx, me, now)
+      await cancelPendingRequests(tx, userId, now)
       await tx.partnerConnection.updateMany({
-        where: { endedAt: null, OR: [{ userAId: me }, { userBId: me }] },
-        data: { endedAt: now, endedById: me, endReason: 'PROFILE_DELETED' },
+        where: { endedAt: null, OR: [{ userAId: userId }, { userBId: userId }] },
+        data: { endedAt: now, endedById: userId, endReason: 'PROFILE_DELETED' },
       })
-      await tx.matchingProfile.deleteMany({ where: { userId: me } })
+      await tx.matchingProfile.deleteMany({ where: { userId } })
     })
+
     return { ok: true }
   }),
 
-  markFound: matchingProcedure.input(matchingMarkFoundInput).mutation(async ({ ctx }): Promise<MyMatchingProfile> => {
-    const now = new Date()
-    await myRow(ctx.prisma, ctx.user.id)
-    const row = await ctx.prisma.$transaction(async (tx) => {
-      await cancelPendingRequests(tx, ctx.user.id, now)
-      return tx.matchingProfile.update({ where: { userId: ctx.user.id }, data: { pausedAt: now } })
-    })
-    return toMyProfile(row, now)
-  }),
+  markFound: matchingProcedure
+    .input(matchingMarkFoundInput)
+    .mutation(async ({ ctx }): Promise<MyMatchingProfile> => {
+      const now = new Date()
+      await myRow(ctx.prisma, ctx.user.id)
+      const row = await ctx.prisma.$transaction(async (tx) => {
+        await cancelPendingRequests(tx, ctx.user.id, now)
+        return tx.matchingProfile.update({
+          where: { userId: ctx.user.id },
+          data: { pausedAt: now },
+        })
+      })
+
+      return toMyProfile(row, now)
+    }),
 })
 
-const discover = matchingProcedure.input(discoverInput).query(async ({ ctx, input }): Promise<DiscoverResult> => {
-  const now = new Date()
-  const me = ctx.user.id
-  const empty = (emptyReason: DiscoverResult['emptyReason'], extra: Partial<DiscoverResult> = {}): DiscoverResult => ({ items: [], nextCursor: null, emptyReason, ...extra })
+const discover = matchingProcedure
+  .input(discoverInput)
+  .query(async ({ ctx, input }): Promise<DiscoverResult> => {
+    const now = new Date()
+    const userId = ctx.user.id
+    const empty = (
+      emptyReason: DiscoverResult['emptyReason'],
+      extra: Partial<DiscoverResult> = {},
+    ): DiscoverResult => ({ items: [], nextCursor: null, emptyReason, ...extra })
 
-  const mine = await ctx.prisma.matchingProfile.findUnique({ where: { userId: me } })
-  if (!mine) return empty('NO_PROFILE')
-  await touchActive(ctx.prisma, me, now)
-  if (!mine.active || mine.pausedAt !== null || mine.hiddenByReportsAt !== null) return empty('INACTIVE')
+    const mine = await ctx.prisma.matchingProfile.findUnique({ where: { userId } })
+    if (!mine) {
+      return empty('NO_PROFILE')
+    }
 
-  const viewer = await ctx.prisma.user.findUnique({ where: { id: me }, select: { isDemo: true } })
-  const [blocked, engaged] = await Promise.all([blockedUserIds(ctx.prisma, me), engagedUserIds(ctx.prisma, me)])
-  const excluded = [...new Set([me, ...blocked, ...engaged])]
-  const rows = await ctx.prisma.matchingProfile.findMany({
-    where: { ...visibleWhere(now, viewer?.isDemo ?? false), gender: mine.gender, userId: { notIn: excluded } },
-    orderBy: [{ lastActiveAt: 'desc' }, { id: 'asc' }],
-    take: CANDIDATE_SCAN_LIMIT,
+    await touchActive(ctx.prisma, userId, now)
+    const isProfileUnavailable =
+      !mine.active || mine.pausedAt !== null || mine.hiddenByReportsAt !== null
+    if (isProfileUnavailable) {
+      return empty('INACTIVE')
+    }
+
+    const viewer = await ctx.prisma.user.findUnique({
+      where: { id: userId },
+      select: { isDemo: true },
+    })
+    const [blocked, engaged] = await Promise.all([
+      blockedUserIds(ctx.prisma, userId),
+      engagedUserIds(ctx.prisma, userId),
+    ])
+    const excluded = [...new Set([userId, ...blocked, ...engaged])]
+    const rows = await ctx.prisma.matchingProfile.findMany({
+      where: {
+        ...visibleWhere(now, viewer?.isDemo ?? false),
+        gender: mine.gender,
+        userId: { notIn: excluded },
+      },
+      orderBy: [{ lastActiveAt: 'desc' }, { id: 'asc' }],
+      take: CANDIDATE_SCAN_LIMIT,
+    })
+
+    const effectiveRadius =
+      input.maxDistanceKm !== undefined
+        ? Math.min(MAX_RADIUS_KM, Math.max(1, input.maxDistanceKm))
+        : mine.radiusKm
+    const mineInput = { ...toMatchInput(mine), radiusKm: effectiveRadius }
+    const moveInBefore = input.moveInBefore
+      ? new Date(`${input.moveInBefore}T00:00:00.000Z`).getTime()
+      : null
+    const passesNonDistanceFilters = (candidate: (typeof rows)[number]) =>
+      (input.budgetMin === undefined || candidate.budgetMax >= input.budgetMin) &&
+      (input.budgetMax === undefined || candidate.budgetMin <= input.budgetMax) &&
+      (moveInBefore === null || candidate.moveInDate.getTime() <= moveInBefore)
+
+    const scored = []
+    for (const candidate of rows) {
+      const candidateInput = toMatchInput(candidate)
+      if (hardFilter(mineInput, candidateInput) !== null) {
+        continue
+      }
+      const distanceKm = anchorDistanceKm(mineInput, candidateInput)
+      if (distanceKm > effectiveRadius || !passesNonDistanceFilters(candidate)) {
+        continue
+      }
+      scored.push({ candidate, distanceKm, score: scoreView(mine, candidate).score })
+    }
+    const lastActiveTime = (entry: { candidate: { lastActiveAt: Date } }) =>
+      entry.candidate.lastActiveAt.getTime()
+    scored.sort((first, second) => {
+      const tieBreak =
+        second.score - first.score ||
+        lastActiveTime(second) - lastActiveTime(first) ||
+        first.candidate.id.localeCompare(second.candidate.id)
+      if (input.sort === 'jarak') {
+        return first.distanceKm - second.distanceKm || tieBreak
+      }
+      return tieBreak
+    })
+    const capped = scored.slice(0, MAX_RESULTS)
+
+    const parsed = Number.parseInt(input.cursor ?? '0', 10)
+    const offset = Number.isFinite(parsed) && parsed > 0 ? parsed : 0
+    const page = capped.slice(offset, offset + PAGE_SIZE)
+
+    if (capped.length === 0) {
+      if (rows.length === 0) {
+        return empty('COLD_START')
+      }
+      const widened = Math.min(effectiveRadius + WIDEN_KM, MAX_RADIUS_KM)
+      const wider = { ...mineInput, radiusKm: widened }
+      let extra = 0
+      if (effectiveRadius < MAX_RADIUS_KM) {
+        for (const candidate of rows) {
+          const candidateInput = toMatchInput(candidate)
+          if (hardFilter(wider, candidateInput) !== null) {
+            continue
+          }
+          const isWithinWidenedRadius = anchorDistanceKm(wider, candidateInput) <= widened
+          if (passesNonDistanceFilters(candidate) && isWithinWidenedRadius) {
+            extra += 1
+          }
+        }
+      }
+      return empty('TOO_NARROW', { widenHint: { radiusKm: widened, extra } })
+    }
+
+    const campusIds = page.map((entry) => entry.candidate.campusId)
+    const names = await campusNamesFor(ctx.prisma, campusIds)
+    const items = page.map((entry) => toCandidate(mine, entry.candidate, names, now))
+    const nextCursor = offset + PAGE_SIZE < capped.length ? String(offset + PAGE_SIZE) : null
+
+    return { items, nextCursor, emptyReason: null }
   })
 
-  const effectiveRadius = input.maxDistanceKm !== undefined ? Math.min(MAX_RADIUS_KM, Math.max(1, input.maxDistanceKm)) : mine.radiusKm
-  const mineInput = { ...toMatchInput(mine), radiusKm: effectiveRadius }
-  const moveInBefore = input.moveInBefore ? new Date(`${input.moveInBefore}T00:00:00.000Z`).getTime() : null
-  const passesNonDistanceFilters = (o: (typeof rows)[number]) =>
-    (input.budgetMin === undefined || o.budgetMax >= input.budgetMin) &&
-    (input.budgetMax === undefined || o.budgetMin <= input.budgetMax) &&
-    (moveInBefore === null || o.moveInDate.getTime() <= moveInBefore)
-
-  const scored = []
-  for (const o of rows) {
-    const oi = toMatchInput(o)
-    if (hardFilter(mineInput, oi) !== null) continue
-    const km = anchorDistanceKm(mineInput, oi)
-    if (km > effectiveRadius || !passesNonDistanceFilters(o)) continue
-    scored.push({ o, km, score: scoreView(mine, o).score })
-  }
-  const time = (x: { o: { lastActiveAt: Date } }) => x.o.lastActiveAt.getTime()
-  scored.sort((a, b) =>
-    input.sort === 'jarak'
-      ? a.km - b.km || b.score - a.score || time(b) - time(a) || a.o.id.localeCompare(b.o.id)
-      : b.score - a.score || time(b) - time(a) || a.o.id.localeCompare(b.o.id),
-  )
-  const capped = scored.slice(0, MAX_RESULTS)
-
-  const parsed = Number.parseInt(input.cursor ?? '0', 10)
-  const offset = Number.isFinite(parsed) && parsed > 0 ? parsed : 0
-  const page = capped.slice(offset, offset + PAGE_SIZE)
-
-  if (capped.length === 0) {
-    if (rows.length === 0) return empty('COLD_START')
-    const widened = Math.min(effectiveRadius + WIDEN_KM, MAX_RADIUS_KM)
-    const wider = { ...mineInput, radiusKm: widened }
-    let extra = 0
-    if (effectiveRadius < MAX_RADIUS_KM) {
-      for (const o of rows) {
-        const oi = toMatchInput(o)
-        if (hardFilter(wider, oi) !== null) continue
-        if (passesNonDistanceFilters(o) && anchorDistanceKm(wider, oi) <= widened) extra += 1
-      }
+const detail = matchingProcedure
+  .input(matchingDetailInput)
+  .query(async ({ ctx, input }): Promise<MatchCandidate> => {
+    const now = new Date()
+    const pair = await loadEligiblePair(ctx.prisma, ctx.user.id, input.profileId, now)
+    if (!pair || (!pair.eligible && !pair.related)) {
+      throw new TRPCError({ code: 'NOT_FOUND', message: NOT_VISIBLE })
     }
-    return empty('TOO_NARROW', { widenHint: { radiusKm: widened, extra } })
-  }
 
-  const names = await campusNamesFor(ctx.prisma, page.map((p) => p.o.campusId))
-  const items = page.map((p) => toCandidate(mine, p.o, names, now))
-  return { items, nextCursor: offset + PAGE_SIZE < capped.length ? String(offset + PAGE_SIZE) : null, emptyReason: null }
-})
+    await touchActive(ctx.prisma, ctx.user.id, now)
+    const names = await campusNamesFor(ctx.prisma, [pair.other.campusId])
 
-const detail = matchingProcedure.input(matchingDetailInput).query(async ({ ctx, input }): Promise<MatchCandidate> => {
-  const now = new Date()
-  const pair = await loadEligiblePair(ctx.prisma, ctx.user.id, input.profileId, now)
-  if (!pair || (!pair.eligible && !pair.related)) throw new TRPCError({ code: 'NOT_FOUND', message: NOT_VISIBLE })
-  await touchActive(ctx.prisma, ctx.user.id, now)
-  const names = await campusNamesFor(ctx.prisma, [pair.other.campusId])
-  return toCandidate(pair.mine, pair.other, names, now, pair.relation)
-})
+    return toCandidate(pair.mine, pair.other, names, now, pair.relation)
+  })
 
 export const profileProcedures = { profile, discover, detail }

@@ -1,5 +1,12 @@
-import { addMonths, daysOverdue, deriveRoomStatus, formatReceiptNo, todayWIB } from '@kobo/shared/domain'
+import {
+  addMonths,
+  daysOverdue,
+  deriveRoomStatus,
+  formatReceiptNo,
+  todayWIB,
+} from '@kobo/shared/domain'
 import type { RoomStatus } from '@kobo/shared/types'
+
 import type { PrismaClient } from './db/client.ts'
 import { isLiveAttempt } from './payment/summary.ts'
 
@@ -21,7 +28,16 @@ export interface BoardRoom {
   invoice: { id: string; dueDate: string; amount: number } | null
   daysOverdue: number
   lastReceipt: { receiptNumber: number; receiptNo: string } | null
-  payment: { state: 'AWAITING_ONLINE' | 'VERIFIED' | 'MANUAL' | 'REFUND_PENDING' | 'REFUNDED' | 'NEEDS_REVIEW'; expiresAt: string | null } | null
+  payment: {
+    state:
+      | 'AWAITING_ONLINE'
+      | 'VERIFIED'
+      | 'MANUAL'
+      | 'REFUND_PENDING'
+      | 'REFUNDED'
+      | 'NEEDS_REVIEW'
+    expiresAt: string | null
+  } | null
 }
 
 export interface FormerTenantArrear {
@@ -48,9 +64,13 @@ export interface BoardSummary {
 
 const REFUND_VISIBLE_MS = 14 * 86_400_000
 
-const dateOnly = (d: Date) => d.toISOString().slice(0, 10)
+const dateOnly = (date: Date) => date.toISOString().slice(0, 10)
 
-export async function loadBoardRooms(prisma: PrismaClient, kosIds: string[], now = new Date()): Promise<Map<string, BoardRoom[]>> {
+export async function loadBoardRooms(
+  prisma: PrismaClient,
+  kosIds: string[],
+  now = new Date(),
+): Promise<Map<string, BoardRoom[]>> {
   const rooms = await prisma.room.findMany({
     where: { kosId: { in: kosIds }, archivedAt: null },
     orderBy: [{ floor: 'asc' }, { roomNumber: 'asc' }],
@@ -59,10 +79,31 @@ export async function loadBoardRooms(prisma: PrismaClient, kosIds: string[], now
         where: { status: { in: ['ACTIVE', 'PENDING'] } },
         include: {
           user: { select: { name: true, phone: true, campus: true } },
-          invoices: { orderBy: [{ dueDate: 'asc' }, { id: 'asc' }], include: {
+          invoices: {
+            orderBy: [{ dueDate: 'asc' }, { id: 'asc' }],
+            include: {
               payments: {
-                where: { status: { in: ['PAID', 'CREATING', 'PENDING', 'REFUND_PENDING', 'REFUNDED', 'REFUND_FAILED'] } },
-                select: { id: true, provider: true, status: true, expiresAt: true, paidAt: true, receiptNo: true, createdAt: true },
+                where: {
+                  status: {
+                    in: [
+                      'PAID',
+                      'CREATING',
+                      'PENDING',
+                      'REFUND_PENDING',
+                      'REFUNDED',
+                      'REFUND_FAILED',
+                    ],
+                  },
+                },
+                select: {
+                  id: true,
+                  provider: true,
+                  status: true,
+                  expiresAt: true,
+                  paidAt: true,
+                  receiptNo: true,
+                  createdAt: true,
+                },
                 orderBy: { paidAt: 'desc' },
               },
             },
@@ -71,68 +112,129 @@ export async function loadBoardRooms(prisma: PrismaClient, kosIds: string[], now
       },
     },
   })
+
   const refundSince = new Date(now.getTime() - REFUND_VISIBLE_MS)
+  const roomIds = rooms.map((room) => room.id)
   const refundRows = await prisma.payment.findMany({
     where: {
-      invoice: { tenancy: { roomId: { in: rooms.map((r) => r.id) } } },
-      OR: [{ status: { in: ['REFUND_PENDING', 'REFUND_FAILED'] } }, { status: 'REFUNDED', refundedAt: { gte: refundSince } }],
+      invoice: { tenancy: { roomId: { in: roomIds } } },
+      OR: [
+        { status: { in: ['REFUND_PENDING', 'REFUND_FAILED'] } },
+        { status: 'REFUNDED', refundedAt: { gte: refundSince } },
+      ],
     },
-    select: { id: true, status: true, invoice: { select: { tenancy: { select: { roomId: true } } } } },
+    select: {
+      id: true,
+      status: true,
+      invoice: { select: { tenancy: { select: { roomId: true } } } },
+    },
   })
+
   const refundsByRoom = new Map<string, { status: string }[]>()
-  for (const p of refundRows) {
-    const rid = p.invoice.tenancy.roomId
-    refundsByRoom.set(rid, [...(refundsByRoom.get(rid) ?? []), { status: p.status }])
+  for (const payment of refundRows) {
+    const roomId = payment.invoice.tenancy.roomId
+    refundsByRoom.set(roomId, [...(refundsByRoom.get(roomId) ?? []), { status: payment.status }])
   }
-  const out = new Map<string, BoardRoom[]>(kosIds.map((id) => [id, []]))
-  for (const r of rooms) {
-    const t = r.tenancies[0] ?? null
+
+  const roomsByKos = new Map<string, BoardRoom[]>(kosIds.map((id) => [id, []]))
+  const today = todayWIB(now)
+
+  for (const room of rooms) {
+    const tenancy = room.tenancies[0] ?? null
+    const oldestUnpaid =
+      tenancy?.invoices.find((invoice) => invoice.status === 'UNPAID') ?? null
     const status = deriveRoomStatus({
-      occupancy: r.occupancy,
-      tenancy: t ? { status: t.status, expiresAt: t.expiresAt?.toISOString() ?? null } : null,
-      oldestUnpaidInvoice: t?.invoices.find((i) => i.status === 'UNPAID') ? { dueDate: dateOnly(t.invoices.find((i) => i.status === 'UNPAID')!.dueDate) } : null,
+      occupancy: room.occupancy,
+      tenancy: tenancy
+        ? { status: tenancy.status, expiresAt: tenancy.expiresAt?.toISOString() ?? null }
+        : null,
+      oldestUnpaidInvoice: oldestUnpaid ? { dueDate: dateOnly(oldestUnpaid.dueDate) } : null,
       now,
     })
-    const live = t && status !== 'vacant' ? t : null
-    const unpaid = live?.invoices.find((i) => i.status === 'UNPAID') ?? null
-    const allPayments = live ? live.invoices.flatMap((i) => i.payments) : []
-    const receipts = allPayments.filter((p) => p.status === 'PAID' && p.paidAt)
-    receipts.sort((a, b) => b.paidAt!.getTime() - a.paidAt!.getTime())
-    const last = receipts[0]
-    const leaseEndDate = live ? addMonths(todayWIB(live.startDate), live.durationMonths) : null
-    out.get(r.kosId)!.push({
-      id: r.id,
-      roomNumber: r.roomNumber,
-      floor: r.floor,
-      type: r.type,
-      size: r.size,
-      bedType: r.bedType,
-      priceMonthly: r.priceMonthly,
-      maxOccupants: r.maxOccupants,
-      pricePerPersonMonthly: r.pricePerPersonMonthly,
+
+    const liveTenancy = tenancy && status !== 'vacant' ? tenancy : null
+    const unpaid = liveTenancy?.invoices.find((invoice) => invoice.status === 'UNPAID') ?? null
+    const allPayments = liveTenancy
+      ? liveTenancy.invoices.flatMap((invoice) => invoice.payments)
+      : []
+    const receipts = allPayments.filter(
+      (payment): payment is typeof payment & { paidAt: Date } =>
+        payment.status === 'PAID' && payment.paidAt !== null,
+    )
+    receipts.sort((first, second) => second.paidAt.getTime() - first.paidAt.getTime())
+    const lastPayment = receipts[0]
+    const leaseEndDate = liveTenancy
+      ? addMonths(todayWIB(liveTenancy.startDate), liveTenancy.durationMonths)
+      : null
+    const isLeaseEnded =
+      liveTenancy?.status === 'ACTIVE' && leaseEndDate !== null && leaseEndDate <= today
+
+    const kosRooms = roomsByKos.get(room.kosId)
+    if (!kosRooms) {
+      continue
+    }
+
+    kosRooms.push({
+      id: room.id,
+      roomNumber: room.roomNumber,
+      floor: room.floor,
+      type: room.type,
+      size: room.size,
+      bedType: room.bedType,
+      priceMonthly: room.priceMonthly,
+      maxOccupants: room.maxOccupants,
+      pricePerPersonMonthly: room.pricePerPersonMonthly,
       status,
-      tenancyId: live?.id ?? null,
+      tenancyId: liveTenancy?.id ?? null,
       leaseEndDate,
-      leaseEnded: live?.status === 'ACTIVE' && leaseEndDate !== null && leaseEndDate <= todayWIB(now),
-      tenant: live ? { name: live.user.name, phone: live.user.phone, campus: live.user.campus } : null,
-      invoice: unpaid ? { id: unpaid.id, dueDate: dateOnly(unpaid.dueDate), amount: unpaid.amount } : null,
+      leaseEnded: isLeaseEnded,
+      tenant: liveTenancy
+        ? {
+            name: liveTenancy.user.name,
+            phone: liveTenancy.user.phone,
+            campus: liveTenancy.user.campus,
+          }
+        : null,
+      invoice: unpaid
+        ? { id: unpaid.id, dueDate: dateOnly(unpaid.dueDate), amount: unpaid.amount }
+        : null,
       daysOverdue: unpaid ? daysOverdue(dateOnly(unpaid.dueDate), now) : 0,
-      lastReceipt: last ? { receiptNumber: last.receiptNo, receiptNo: formatReceiptNo(last.receiptNo, last.paidAt!) } : null,
-      payment: boardPayment(unpaid?.payments ?? [], refundsByRoom.get(r.id) ?? [], status === 'paid' ? last?.provider : undefined, now),
+      lastReceipt: lastPayment
+        ? {
+            receiptNumber: lastPayment.receiptNo,
+            receiptNo: formatReceiptNo(lastPayment.receiptNo, lastPayment.paidAt),
+          }
+        : null,
+      payment: boardPayment(
+        unpaid?.payments ?? [],
+        refundsByRoom.get(room.id) ?? [],
+        status === 'paid' ? lastPayment?.provider : undefined,
+        now,
+      ),
     })
   }
-  return out
+
+  return roomsByKos
 }
 
-export async function loadBoardSummary(prisma: PrismaClient, kosId: string, rooms: BoardRoom[], now = new Date()): Promise<BoardSummary> {
+export async function loadBoardSummary(
+  prisma: PrismaClient,
+  kosId: string,
+  rooms: BoardRoom[],
+  now = new Date(),
+): Promise<BoardSummary> {
   const today = todayWIB(now)
   const monthStart = `${today.slice(0, 7)}-01`
   const monthEnd = addMonths(monthStart, 1)
   const todayDate = new Date(`${today}T00:00:00Z`)
-  const [month, overdue, waitlistCount, formerInvoices] = await Promise.all([
+
+  const [monthInvoices, overdue, waitlistCount, formerInvoices] = await Promise.all([
     prisma.invoice.findMany({
       where: {
-        dueDate: { gte: new Date(`${monthStart}T00:00:00Z`), lt: new Date(`${monthEnd}T00:00:00Z`) },
+        dueDate: {
+          gte: new Date(`${monthStart}T00:00:00Z`),
+          lt: new Date(`${monthEnd}T00:00:00Z`),
+        },
         tenancy: { room: { kosId } },
         OR: [{ status: 'PAID' }, { status: 'UNPAID', tenancy: { status: 'ACTIVE' } }],
       },
@@ -140,7 +242,11 @@ export async function loadBoardSummary(prisma: PrismaClient, kosId: string, room
     }),
     prisma.invoice.aggregate({
       _sum: { amount: true },
-      where: { status: 'UNPAID', dueDate: { lt: todayDate }, tenancy: { status: 'ACTIVE', room: { kosId } } },
+      where: {
+        status: 'UNPAID',
+        dueDate: { lt: todayDate },
+        tenancy: { status: 'ACTIVE', room: { kosId } },
+      },
     }),
     prisma.waitlistEntry.count({ where: { kosId, status: { in: ['WAITING', 'OFFERED'] } } }),
     prisma.invoice.findMany({
@@ -156,44 +262,77 @@ export async function loadBoardSummary(prisma: PrismaClient, kosId: string, room
         periodStart: true,
         dueDate: true,
         amount: true,
-        tenancy: { select: { endedAt: true, room: { select: { roomNumber: true } }, user: { select: { name: true } } } },
+        tenancy: {
+          select: {
+            endedAt: true,
+            room: { select: { roomNumber: true } },
+            user: { select: { name: true } },
+          },
+        },
       },
     }),
   ])
-  const byTenancy = new Map<string, FormerTenantArrear>()
-  for (const inv of formerInvoices) {
-    const due = dateOnly(inv.dueDate)
-    const cutoff = inv.tenancy.endedAt ? todayWIB(inv.tenancy.endedAt) : today
-    if (due > cutoff) continue
-    const item = { invoiceId: inv.id, periodStart: dateOnly(inv.periodStart), dueDate: due, amount: inv.amount }
-    const existing = byTenancy.get(inv.tenancyId)
+
+  const arrearsByTenancy = new Map<string, FormerTenantArrear>()
+  for (const invoice of formerInvoices) {
+    const due = dateOnly(invoice.dueDate)
+    const cutoff = invoice.tenancy.endedAt ? todayWIB(invoice.tenancy.endedAt) : today
+    if (due > cutoff) {
+      continue
+    }
+
+    const item = {
+      invoiceId: invoice.id,
+      periodStart: dateOnly(invoice.periodStart),
+      dueDate: due,
+      amount: invoice.amount,
+    }
+    const existing = arrearsByTenancy.get(invoice.tenancyId)
     if (existing) {
-      existing.amount += inv.amount
+      existing.amount += invoice.amount
       existing.invoices.push(item)
     } else {
-      byTenancy.set(inv.tenancyId, {
-        tenancyId: inv.tenancyId,
-        roomNumber: inv.tenancy.room.roomNumber,
-        tenantName: inv.tenancy.user.name,
-        amount: inv.amount,
+      arrearsByTenancy.set(invoice.tenancyId, {
+        tenancyId: invoice.tenancyId,
+        roomNumber: invoice.tenancy.room.roomNumber,
+        tenantName: invoice.tenancy.user.name,
+        amount: invoice.amount,
         oldestDueDate: due,
         invoices: [item],
       })
     }
   }
-  const formerTenantArrears = [...byTenancy.values()]
-  const formerTenantArrearsTotal = formerTenantArrears.reduce((s, a) => s + a.amount, 0)
-  const counts: Record<RoomStatus, number> = { paid: 0, due: 0, overdue: 0, vacant: 0, booking: 0 }
-  for (const r of rooms) counts[r.status]++
+
+  const formerTenantArrears = [...arrearsByTenancy.values()]
+  const formerTenantArrearsTotal = formerTenantArrears.reduce(
+    (total, arrear) => total + arrear.amount,
+    0,
+  )
+  const counts: Record<RoomStatus, number> = {
+    paid: 0,
+    due: 0,
+    overdue: 0,
+    vacant: 0,
+    booking: 0,
+  }
+  for (const room of rooms) {
+    counts[room.status]++
+  }
+
+  const paidMonthInvoices = monthInvoices.filter((invoice) => invoice.status === 'PAID')
+  const collectedThisMonth = paidMonthInvoices.reduce((total, invoice) => total + invoice.amount, 0)
+  const expectedThisMonth = monthInvoices.reduce((total, invoice) => total + invoice.amount, 0)
+  const leaseEndedCount = rooms.filter((room) => room.leaseEnded).length
+
   return {
     counts,
     totalRooms: rooms.length,
     occupiedRooms: rooms.length - counts.vacant,
-    expectedThisMonth: month.reduce((s, i) => s + i.amount, 0),
-    collectedThisMonth: month.filter((i) => i.status === 'PAID').reduce((s, i) => s + i.amount, 0),
+    expectedThisMonth,
+    collectedThisMonth,
     overdueAmount: overdue._sum.amount ?? 0,
     waitlistCount,
-    leaseEndedCount: rooms.filter((r) => r.leaseEnded).length,
+    leaseEndedCount,
     formerTenantArrears,
     formerTenantArrearsTotal,
   }
@@ -201,14 +340,38 @@ export async function loadBoardSummary(prisma: PrismaClient, kosId: string, room
 
 type BoardPayment = BoardRoom['payment']
 
-function boardPayment(payments: { provider: 'XENDIT' | 'MOCK' | 'MANUAL'; status: string; expiresAt: Date | null; createdAt: Date }[], roomRefunds: { status: string }[], lastPaidBy: 'XENDIT' | 'MOCK' | 'MANUAL' | undefined, now: Date): BoardPayment {
-  const live = payments.find((p) => isLiveAttempt(p, now))
-  if (live) return { state: 'AWAITING_ONLINE', expiresAt: live.expiresAt?.toISOString() ?? null }
+function boardPayment(
+  payments: {
+    provider: 'XENDIT' | 'MOCK' | 'MANUAL'
+    status: string
+    expiresAt: Date | null
+    createdAt: Date
+  }[],
+  roomRefunds: { status: string }[],
+  lastPaidBy: 'XENDIT' | 'MOCK' | 'MANUAL' | undefined,
+  now: Date,
+): BoardPayment {
+  const live = payments.find((payment) => isLiveAttempt(payment, now))
+  if (live) {
+    return { state: 'AWAITING_ONLINE', expiresAt: live.expiresAt?.toISOString() ?? null }
+  }
+
   const refunds = [...payments, ...roomRefunds]
-  if (refunds.some((p) => p.status === 'REFUND_FAILED')) return { state: 'NEEDS_REVIEW', expiresAt: null }
-  if (refunds.some((p) => p.status === 'REFUND_PENDING')) return { state: 'REFUND_PENDING', expiresAt: null }
-  if (refunds.some((p) => p.status === 'REFUNDED')) return { state: 'REFUNDED', expiresAt: null }
-  if (lastPaidBy === 'XENDIT') return { state: 'VERIFIED', expiresAt: null }
-  if (lastPaidBy === 'MANUAL') return { state: 'MANUAL', expiresAt: null }
+  if (refunds.some((payment) => payment.status === 'REFUND_FAILED')) {
+    return { state: 'NEEDS_REVIEW', expiresAt: null }
+  }
+  if (refunds.some((payment) => payment.status === 'REFUND_PENDING')) {
+    return { state: 'REFUND_PENDING', expiresAt: null }
+  }
+  if (refunds.some((payment) => payment.status === 'REFUNDED')) {
+    return { state: 'REFUNDED', expiresAt: null }
+  }
+  if (lastPaidBy === 'XENDIT') {
+    return { state: 'VERIFIED', expiresAt: null }
+  }
+  if (lastPaidBy === 'MANUAL') {
+    return { state: 'MANUAL', expiresAt: null }
+  }
+
   return null
 }

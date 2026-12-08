@@ -1,28 +1,50 @@
 import { TRPCError } from '@trpc/server'
 
+export const HOUR = 60 * 60 * 1000
+export const DAY = 24 * HOUR
+
+const MAX_TRACKED_KEYS = 5000
+const DEFAULT_RATE_LIMIT_MESSAGE = 'Terlalu banyak permintaan. Coba lagi nanti.'
+
 export class RateLimiter {
   private readonly hits = new Map<string, number[]>()
-  private readonly opts: { enabled?: boolean; now?: () => number }
-  constructor(opts: { enabled?: boolean; now?: () => number } = {}) {
-    this.opts = opts
+  private readonly options: { enabled?: boolean; now?: () => number }
+
+  constructor(options: { enabled?: boolean; now?: () => number } = {}) {
+    this.options = options
   }
 
-  check(key: string, max: number, windowMs: number, message = 'Terlalu banyak permintaan. Coba lagi nanti.'): void {
-    if (this.opts.enabled === false) return
-    const now = (this.opts.now ?? Date.now)()
-    const recent = (this.hits.get(key) ?? []).filter((t) => now - t < windowMs)
+  check(
+    key: string,
+    max: number,
+    windowMs: number,
+    message = DEFAULT_RATE_LIMIT_MESSAGE,
+  ): void {
+    if (this.options.enabled === false) {
+      return
+    }
+
+    const now = (this.options.now ?? Date.now)()
+    const existing = this.hits.get(key) ?? []
+    const recent = existing.filter((timestamp) => now - timestamp < windowMs)
     if (recent.length >= max) {
       this.hits.set(key, recent)
       throw new TRPCError({ code: 'TOO_MANY_REQUESTS', message })
     }
+
     recent.push(now)
     this.hits.set(key, recent)
-    if (this.hits.size > 5000) for (const [k, v] of this.hits) if (!v.some((t) => now - t < windowMs)) this.hits.delete(k)
+
+    if (this.hits.size > MAX_TRACKED_KEYS) {
+      for (const [entryKey, timestamps] of this.hits) {
+        const hasRecentHit = timestamps.some((timestamp) => now - timestamp < windowMs)
+        if (!hasRecentHit) {
+          this.hits.delete(entryKey)
+        }
+      }
+    }
   }
 }
-
-export const HOUR = 60 * 60 * 1000
-export const DAY = 24 * HOUR
 
 export const limiter = new RateLimiter({ enabled: process.env.NODE_ENV !== 'test' })
 

@@ -11,7 +11,15 @@ import type {
 
 export const MOCK_BUSINESS_ID = 'kobo-mock'
 
-export function mockCompletedEvent(payment: { id: string; amount: number; providerSessionId: string | null; providerBusinessId: string | null }, now: Date): NormalizedPaymentEvent {
+export function mockCompletedEvent(
+  payment: {
+    id: string
+    amount: number
+    providerSessionId: string | null
+    providerBusinessId: string | null
+  },
+  now: Date,
+): NormalizedPaymentEvent {
   return {
     kind: 'SESSION_COMPLETED',
     referenceId: payment.id,

@@ -1,17 +1,29 @@
 export type StopWorker = () => Promise<void>
 
-export function startPeriodic(name: string, intervalMs: number, job: () => Promise<unknown>): StopWorker {
+export function startPeriodic(
+  name: string,
+  intervalMs: number,
+  job: () => Promise<unknown>,
+): StopWorker {
   let running: Promise<void> | null = null
+  const runJob = async () => {
+    try {
+      await job()
+    } catch (error) {
+      console.error(`[${name}] failed:`, error instanceof Error ? error.message : error)
+    } finally {
+      running = null
+    }
+  }
   const tick = () => {
-    if (running) return
-    running = job()
-      .then(() => undefined)
-      .catch((err) => console.error(`[${name}] failed:`, err instanceof Error ? err.message : err))
-      .finally(() => {
-        running = null
-      })
+    if (running) {
+      return
+    }
+
+    running = runJob()
   }
   const timer = setInterval(tick, intervalMs)
+
   return async () => {
     clearInterval(timer)
     await running

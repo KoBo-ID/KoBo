@@ -1,13 +1,50 @@
 import { haversineMeters, neighbourCells, type LatLng } from '@kobo/shared/domain'
-import { DISTANCE_NOTE, MAX_PLACE_RADIUS, modeFor, minutesFor, modeLabel, OSM_ATTRIBUTION, PLACE_CATEGORIES, placeCategory, rankPlaces, type PlaceCategoryId, type RankablePlace, type TravelMode } from '@kobo/shared/places'
-import { Prisma } from './generated/prisma/client.ts'
+import {
+  DISTANCE_NOTE,
+  minutesFor,
+  modeFor,
+  modeLabel,
+  OSM_ATTRIBUTION,
+  PLACE_CATEGORIES,
+  placeCategory,
+  rankPlaces,
+  type PlaceCategoryId,
+  type RankablePlace,
+  type TravelMode,
+} from '@kobo/shared/places'
+
 import type { PrismaClient } from './db/client.ts'
+import { Prisma } from './generated/prisma/client.ts'
 import { regionLookup } from './regionLookup.ts'
 
-type Db = PrismaClient | Prisma.TransactionClient
-
 export const NEAREST_CAMPUS_MAX_METERS = 10_000
+
 const CANDIDATE_LIMIT = 80
+const METERS_PER_DEGREE_LAT = 111_320
+const BOUNDING_BOX_PAD_DEGREES = 0.01
+const MIN_COSINE_LAT = 0.01
+const DEFAULT_CAMPUS_LIMIT = 3
+const ATTACH_CAMPUS_LIMIT = 5
+const ATTACH_CAMPUS_MAX_METERS = 5000
+const OWNER_PLACE_SCORE = 3
+const MAX_HIDDEN_PER_CATEGORY = 10
+const HIDDEN_RANK_OFFSET = 100
+const METERS_PER_KILOMETER = 1000
+const LARGE_DISTANCE_METERS = 10_000
+
+const SOURCE_LABELS = {
+  osm: 'OpenStreetMap',
+  overture: 'Overture Maps',
+  owner: 'Pemilik kos',
+  kobo: 'KoBo',
+} as const
+
+const ATTRIBUTION_FOR: Record<string, { text: string; href: string }> = {
+  OpenStreetMap: OSM_ATTRIBUTION,
+  'Overture Maps': { text: 'Overture Maps Foundation', href: 'https://overturemaps.org/' },
+}
+
+type Db = PrismaClient | Prisma.TransactionClient
 
 export interface PlaceHit extends RankablePlace {
   name: string
@@ -19,60 +56,10 @@ export interface PlaceHit extends RankablePlace {
   sourceLabel: string
 }
 
-const SOURCE_LABEL: Record<string, string> = { osm: 'OpenStreetMap', overture: 'Overture Maps', owner: 'Pemilik kos', kobo: 'KoBo' }
-
-const ATTRIBUTION_FOR: Record<string, { text: string; href: string }> = {
-  OpenStreetMap: OSM_ATTRIBUTION,
-  'Overture Maps': { text: 'Overture Maps Foundation', href: 'https://overturemaps.org/' },
-}
-
-function distSql(alias: string, lat: number, lng: number): Prisma.Sql {
-  const a = Prisma.raw(`"${alias}"`)
-  return Prisma.sql`ROUND(2 * 6371000 * ASIN(SQRT(LEAST(1.0,
-    POWER(SIN(RADIANS(${a}.lat - ${lat}::float8) / 2), 2) +
-    COS(RADIANS(${lat}::float8)) * COS(RADIANS(${a}.lat)) * POWER(SIN(RADIANS(${a}.lng - ${lng}::float8) / 2), 2)
-  ))))::int`
-}
-
-export async function activePlacesVersion(db: Db): Promise<string> {
-  const rows = await db.catalogMeta.findMany({ where: { dataset: { startsWith: 'places' }, status: 'active' }, select: { version: true } })
-  const versions = rows.map((r) => r.version.slice(r.version.indexOf(':') + 1)).sort()
-  return versions.length ? versions.join('+') : 'none'
-}
-
-export async function placeCandidates(db: Db, p: LatLng, categories: readonly PlaceCategoryId[]): Promise<PlaceHit[]> {
-  const wanted = categories.filter((c) => c !== 'campus')
-  const perCategory = await Promise.all(
-    wanted.map(async (id) => {
-      const cat = placeCategory(id)!
-      const cells = neighbourCells(p.lat, p.lng, cat.moreRadius)
-      const d = distSql('pc', p.lat, p.lng)
-      const rows = await db.$queryRaw<
-        { id: string; name: string; brand: string | null; score: number; subcategory: string | null; lat: number; lng: number; source: string; distanceM: number }[]
-      >(Prisma.sql`
-        SELECT * FROM (
-          SELECT pc.id, pc.name, pc.brand, pc.score, pc.subcategory, pc.lat, pc.lng, pc.source, ${d} AS "distanceM"
-          FROM "PlaceCatalog" pc
-          WHERE pc.category = ${id} AND pc.cell IN (${Prisma.join(cells)}) AND NOT pc."isHidden" AND pc.name <> ''
-        ) q WHERE q."distanceM" <= ${cat.moreRadius}
-        ORDER BY q."distanceM" ASC LIMIT ${CANDIDATE_LIMIT}`)
-      return rows.map((r): PlaceHit => ({ ...r, category: id, sourceLabel: SOURCE_LABEL[r.source] ?? r.source }))
-    }),
-  )
-  return perCategory.flat()
-}
-
 export interface RankedByCategory {
   category: PlaceCategoryId
   primary: PlaceHit[]
   more: PlaceHit[]
-}
-
-export async function placesNear(db: Db, p: LatLng, categories: readonly PlaceCategoryId[] = PLACE_CATEGORIES.map((c) => c.id)): Promise<RankedByCategory[]> {
-  const hits = await placeCandidates(db, p, categories)
-  return categories
-    .filter((c) => c !== 'campus')
-    .map((c) => ({ category: c, ...rankPlaces(hits.filter((h) => h.category === c), placeCategory(c)!) }))
 }
 
 export interface CampusNear {
@@ -84,80 +71,9 @@ export interface CampusNear {
   toGate: boolean
 }
 
-export async function nearestCampuses(db: Db, p: LatLng, n = 3, maxMeters = NEAREST_CAMPUS_MAX_METERS): Promise<CampusNear[]> {
-  const dLat = maxMeters / 111_320
-  const dLng = maxMeters / (111_320 * Math.max(0.01, Math.cos((p.lat * Math.PI) / 180)))
-  const pad = 0.01
-  const rows = await db.campus.findMany({
-    where: {
-      lat: { gte: p.lat - dLat - pad, lte: p.lat + dLat + pad },
-      lng: { gte: p.lng - dLng - pad, lte: p.lng + dLng + pad },
-      OR: [{ kind: null }, { kind: { not: 'institution' } }],
-    },
-    select: { id: true, name: true, shortName: true, city: true, lat: true, lng: true, gateLat: true, gateLng: true },
-  })
-  return rows
-    .map((c) => {
-      const toGate = c.gateLat !== null && c.gateLng !== null
-      const meters = haversineMeters(p, toGate ? { lat: c.gateLat!, lng: c.gateLng! } : { lat: c.lat, lng: c.lng })
-      return { id: c.id, name: c.name, shortName: c.shortName, city: c.city, meters, toGate }
-    })
-    .filter((c) => c.meters <= maxMeters)
-    .sort((a, b) => a.meters - b.meters || a.id.localeCompare(b.id))
-    .slice(0, n)
-}
-
 export interface AttachResult {
   catalogVersion: string
   rows: number
-}
-
-export async function attachPlaces(tx: Prisma.TransactionClient, kosId: string): Promise<AttachResult> {
-  const kos = await tx.kos.findUniqueOrThrow({ where: { id: kosId }, select: { lat: true, lng: true } })
-  const point = { lat: kos.lat, lng: kos.lng }
-  const [version, overlays, ownerAdded, campuses, hits] = await Promise.all([
-    activePlacesVersion(tx),
-    tx.placeOverlay.findMany({ where: { kosId, override: 'hide' }, select: { placeId: true } }),
-    tx.ownerPlace.findMany({ where: { kosId, status: 'approved' } }),
-    nearestCampuses(tx, point, 5, 5000),
-    placeCandidates(tx, point, PLACE_CATEGORIES.map((c) => c.id)),
-  ])
-  const hidden = new Set(overlays.map((o) => o.placeId))
-  const rows: Prisma.KosPlaceCreateManyInput[] = []
-
-  const push = (h: { id: string; category: PlaceCategoryId; distanceM: number; sourceLabel: string }, rank: number, extra: { added?: boolean; hidden?: boolean } = {}) => {
-    const mode: TravelMode = modeFor(h.category, h.distanceM)
-    rows.push({ kosId, placeId: h.id, category: h.category, distanceM: h.distanceM, mode, rank, catalogVersion: version, hiddenByOwner: extra.hidden ?? false, addedByOwner: extra.added ?? false, sourceLabel: h.sourceLabel })
-  }
-
-  const asHit = (o: (typeof ownerAdded)[number]): PlaceHit => ({
-    id: o.id, name: o.name, brand: null, score: 3, category: o.category as PlaceCategoryId, subcategory: null, lat: o.lat, lng: o.lng,
-    source: 'owner', sourceLabel: SOURCE_LABEL.owner!, distanceM: haversineMeters(point, { lat: o.lat, lng: o.lng }),
-  })
-  const pool = [...hits, ...ownerAdded.map(asHit)]
-
-  for (const cat of PLACE_CATEGORIES) {
-    if (cat.id === 'campus') {
-      campuses.forEach((c, i) => push({ id: c.id, category: 'campus', distanceM: c.meters, sourceLabel: SOURCE_LABEL.kobo! }, i, { hidden: hidden.has(c.id) }))
-      continue
-    }
-    const inCat = pool.filter((h) => h.category === cat.id)
-    const visible = inCat.filter((h) => !hidden.has(h.id))
-    const ranked = rankPlaces(visible, cat)
-    ;[...ranked.primary, ...ranked.more].forEach((h, i) => push(h, i, { added: h.source === 'owner' }))
-    inCat.filter((h) => hidden.has(h.id) && h.distanceM <= cat.moreRadius).slice(0, 10).forEach((h, i) => push(h, 100 + i, { hidden: true, added: h.source === 'owner' }))
-  }
-
-  await tx.kosPlace.deleteMany({ where: { kosId } })
-  if (rows.length) await tx.kosPlace.createMany({ data: rows })
-  return { catalogVersion: version, rows: rows.length }
-}
-
-export async function stampKosRegion(db: Db, kosId: string, p: LatLng): Promise<{ desaCode: string | null; regionConfidence: string | null }> {
-  const hit = await regionLookup(db as PrismaClient, p)
-  const data = { desaCode: hit?.finestCode ?? null, regionConfidence: hit?.confidence ?? null }
-  await db.kos.update({ where: { id: kosId }, data })
-  return data
 }
 
 export interface NearbyItem {
@@ -191,40 +107,392 @@ export interface NearbyView {
   catalogVersion: string | null
 }
 
-const fmt = (m: number) => (m < 1000 ? `${m} m` : `${(m / 1000).toFixed(m >= 10_000 ? 0 : 1).replace('.', ',')} km`)
+interface RawPlaceRow {
+  id: string
+  name: string
+  brand: string | null
+  score: number
+  subcategory: string | null
+  lat: number
+  lng: number
+  source: string
+  distanceM: number
+}
+
+function resolveSourceLabel(source: string): string {
+  return SOURCE_LABELS[source as keyof typeof SOURCE_LABELS] ?? source
+}
+
+function requirePlaceCategory(categoryId: PlaceCategoryId) {
+  const category = placeCategory(categoryId)
+  if (!category) {
+    throw new Error(`Unknown place category: ${categoryId}`)
+  }
+
+  return category
+}
+
+function buildDistanceSql(alias: string, lat: number, lng: number): Prisma.Sql {
+  const tableAlias = Prisma.raw(`"${alias}"`)
+  return Prisma.sql`ROUND(2 * 6371000 * ASIN(SQRT(LEAST(1.0,
+    POWER(SIN(RADIANS(${tableAlias}.lat - ${lat}::float8) / 2), 2) +
+    COS(RADIANS(${lat}::float8)) * COS(RADIANS(${tableAlias}.lat)) * POWER(SIN(RADIANS(${tableAlias}.lng - ${lng}::float8) / 2), 2)
+  ))))::int`
+}
+
+export async function activePlacesVersion(db: Db): Promise<string> {
+  const rows = await db.catalogMeta.findMany({
+    where: { dataset: { startsWith: 'places' }, status: 'active' },
+    select: { version: true },
+  })
+  const extractedVersions = rows.map((row) => row.version.slice(row.version.indexOf(':') + 1))
+  const sortedVersions = [...extractedVersions].sort()
+  return sortedVersions.length > 0 ? sortedVersions.join('+') : 'none'
+}
+
+export async function placeCandidates(
+  db: Db,
+  point: LatLng,
+  categories: readonly PlaceCategoryId[],
+): Promise<PlaceHit[]> {
+  const wantedCategories = categories.filter((categoryId) => categoryId !== 'campus')
+  const perCategory = await Promise.all(
+    wantedCategories.map(async (categoryId) => {
+      const category = requirePlaceCategory(categoryId)
+      const cells = neighbourCells(point.lat, point.lng, category.moreRadius)
+      const distanceSql = buildDistanceSql('pc', point.lat, point.lng)
+      const rows = await db.$queryRaw<RawPlaceRow[]>(Prisma.sql`
+        SELECT * FROM (
+          SELECT pc.id, pc.name, pc.brand, pc.score, pc.subcategory, pc.lat, pc.lng, pc.source, ${distanceSql} AS "distanceM"
+          FROM "PlaceCatalog" pc
+          WHERE pc.category = ${categoryId} AND pc.cell IN (${Prisma.join(cells)}) AND NOT pc."isHidden" AND pc.name <> ''
+        ) q WHERE q."distanceM" <= ${category.moreRadius}
+        ORDER BY q."distanceM" ASC LIMIT ${CANDIDATE_LIMIT}`)
+      return rows.map(
+        (row): PlaceHit => ({
+          ...row,
+          category: categoryId,
+          sourceLabel: resolveSourceLabel(row.source),
+        }),
+      )
+    }),
+  )
+
+  return perCategory.flat()
+}
+
+export async function placesNear(
+  db: Db,
+  point: LatLng,
+  categories: readonly PlaceCategoryId[] = PLACE_CATEGORIES.map((category) => category.id),
+): Promise<RankedByCategory[]> {
+  const hits = await placeCandidates(db, point, categories)
+  const nonCampusCategories = categories.filter((categoryId) => categoryId !== 'campus')
+  return nonCampusCategories.map((categoryId) => {
+    const categoryHits = hits.filter((hit) => hit.category === categoryId)
+    return {
+      category: categoryId,
+      ...rankPlaces(categoryHits, requirePlaceCategory(categoryId)),
+    }
+  })
+}
+
+export async function nearestCampuses(
+  db: Db,
+  point: LatLng,
+  limit = DEFAULT_CAMPUS_LIMIT,
+  maxMeters = NEAREST_CAMPUS_MAX_METERS,
+): Promise<CampusNear[]> {
+  const deltaLat = maxMeters / METERS_PER_DEGREE_LAT
+  const cosLat = Math.max(MIN_COSINE_LAT, Math.cos((point.lat * Math.PI) / 180))
+  const deltaLng = maxMeters / (METERS_PER_DEGREE_LAT * cosLat)
+  const campuses = await db.campus.findMany({
+    where: {
+      lat: {
+        gte: point.lat - deltaLat - BOUNDING_BOX_PAD_DEGREES,
+        lte: point.lat + deltaLat + BOUNDING_BOX_PAD_DEGREES,
+      },
+      lng: {
+        gte: point.lng - deltaLng - BOUNDING_BOX_PAD_DEGREES,
+        lte: point.lng + deltaLng + BOUNDING_BOX_PAD_DEGREES,
+      },
+      OR: [{ kind: null }, { kind: { not: 'institution' } }],
+    },
+    select: {
+      id: true,
+      name: true,
+      shortName: true,
+      city: true,
+      lat: true,
+      lng: true,
+      gateLat: true,
+      gateLng: true,
+    },
+  })
+
+  const scoredCampuses = campuses.map((campus) => {
+    const hasGate = campus.gateLat !== null && campus.gateLng !== null
+    const targetPoint =
+      campus.gateLat !== null && campus.gateLng !== null
+        ? { lat: campus.gateLat, lng: campus.gateLng }
+        : { lat: campus.lat, lng: campus.lng }
+    const meters = haversineMeters(point, targetPoint)
+    return {
+      id: campus.id,
+      name: campus.name,
+      shortName: campus.shortName,
+      city: campus.city,
+      meters,
+      toGate: hasGate,
+    }
+  })
+  const withinRange = scoredCampuses.filter((campus) => campus.meters <= maxMeters)
+  const sortedCampuses = [...withinRange].sort(
+    (first, second) => first.meters - second.meters || first.id.localeCompare(second.id),
+  )
+
+  return sortedCampuses.slice(0, limit)
+}
+
+export async function attachPlaces(
+  tx: Prisma.TransactionClient,
+  kosId: string,
+): Promise<AttachResult> {
+  const kos = await tx.kos.findUniqueOrThrow({
+    where: { id: kosId },
+    select: { lat: true, lng: true },
+  })
+  const point = { lat: kos.lat, lng: kos.lng }
+  const categoryIds = PLACE_CATEGORIES.map((category) => category.id)
+  const [version, overlays, ownerPlaces, campuses, catalogHits] = await Promise.all([
+    activePlacesVersion(tx),
+    tx.placeOverlay.findMany({
+      where: { kosId, override: 'hide' },
+      select: { placeId: true },
+    }),
+    tx.ownerPlace.findMany({ where: { kosId, status: 'approved' } }),
+    nearestCampuses(tx, point, ATTACH_CAMPUS_LIMIT, ATTACH_CAMPUS_MAX_METERS),
+    placeCandidates(tx, point, categoryIds),
+  ])
+
+  const hiddenIds = new Set(overlays.map((overlay) => overlay.placeId))
+  const rows: Prisma.KosPlaceCreateManyInput[] = []
+  const pushRow = (
+    hit: { id: string; category: PlaceCategoryId; distanceM: number; sourceLabel: string },
+    rank: number,
+    extra: { added?: boolean; hidden?: boolean } = {},
+  ) => {
+    const mode: TravelMode = modeFor(hit.category, hit.distanceM)
+    rows.push({
+      kosId,
+      placeId: hit.id,
+      category: hit.category,
+      distanceM: hit.distanceM,
+      mode,
+      rank,
+      catalogVersion: version,
+      hiddenByOwner: extra.hidden ?? false,
+      addedByOwner: extra.added ?? false,
+      sourceLabel: hit.sourceLabel,
+    })
+  }
+
+  const ownerHits: PlaceHit[] = ownerPlaces.map((ownerPlace) => ({
+    id: ownerPlace.id,
+    name: ownerPlace.name,
+    brand: null,
+    score: OWNER_PLACE_SCORE,
+    category: ownerPlace.category as PlaceCategoryId,
+    subcategory: null,
+    lat: ownerPlace.lat,
+    lng: ownerPlace.lng,
+    source: 'owner',
+    sourceLabel: SOURCE_LABELS.owner,
+    distanceM: haversineMeters(point, { lat: ownerPlace.lat, lng: ownerPlace.lng }),
+  }))
+  const combinedPool = [...catalogHits, ...ownerHits]
+
+  for (const category of PLACE_CATEGORIES) {
+    if (category.id === 'campus') {
+      campuses.forEach((campus, index) => {
+        pushRow(
+          {
+            id: campus.id,
+            category: 'campus',
+            distanceM: campus.meters,
+            sourceLabel: SOURCE_LABELS.kobo,
+          },
+          index,
+          { hidden: hiddenIds.has(campus.id) },
+        )
+      })
+      continue
+    }
+
+    const categoryHits = combinedPool.filter((hit) => hit.category === category.id)
+    const visibleHits = categoryHits.filter((hit) => !hiddenIds.has(hit.id))
+    const ranked = rankPlaces(visibleHits, category)
+    const orderedVisible = [...ranked.primary, ...ranked.more]
+    orderedVisible.forEach((hit, index) => {
+      pushRow(hit, index, { added: hit.source === 'owner' })
+    })
+
+    const hiddenCandidates = categoryHits.filter(
+      (hit) => hiddenIds.has(hit.id) && hit.distanceM <= category.moreRadius,
+    )
+    const topHidden = hiddenCandidates.slice(0, MAX_HIDDEN_PER_CATEGORY)
+    topHidden.forEach((hit, index) => {
+      pushRow(hit, HIDDEN_RANK_OFFSET + index, {
+        hidden: true,
+        added: hit.source === 'owner',
+      })
+    })
+  }
+
+  await tx.kosPlace.deleteMany({ where: { kosId } })
+  if (rows.length > 0) {
+    await tx.kosPlace.createMany({ data: rows })
+  }
+
+  return { catalogVersion: version, rows: rows.length }
+}
+
+export async function stampKosRegion(
+  db: Db,
+  kosId: string,
+  point: LatLng,
+): Promise<{ desaCode: string | null; regionConfidence: string | null }> {
+  const hit = await regionLookup(db as PrismaClient, point)
+  const data = {
+    desaCode: hit?.finestCode ?? null,
+    regionConfidence: hit?.confidence ?? null,
+  }
+  await db.kos.update({ where: { id: kosId }, data })
+  return data
+}
+
+function formatDistanceMeters(meters: number): string {
+  if (meters < METERS_PER_KILOMETER) {
+    return `${meters} m`
+  }
+
+  const decimals = meters >= LARGE_DISTANCE_METERS ? 0 : 1
+  return `${(meters / METERS_PER_KILOMETER).toFixed(decimals).replace('.', ',')} km`
+}
 
 export async function loadNearby(db: Db, kosId: string): Promise<NearbyView | null> {
-  const snap = await db.kosPlace.findMany({ where: { kosId, hiddenByOwner: false }, orderBy: [{ category: 'asc' }, { rank: 'asc' }] })
-  if (snap.length === 0) return null
-  const ids = snap.map((s) => s.placeId)
-  const [catalog, owners, campuses] = await Promise.all([
-    db.placeCatalog.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, subcategory: true, lat: true, lng: true } }),
-    db.ownerPlace.findMany({ where: { id: { in: ids }, status: 'approved' }, select: { id: true, name: true, lat: true, lng: true } }),
-    db.campus.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, lat: true, lng: true } }),
+  const snapshot = await db.kosPlace.findMany({
+    where: { kosId, hiddenByOwner: false },
+    orderBy: [{ category: 'asc' }, { rank: 'asc' }],
+  })
+  const firstEntry = snapshot[0]
+  if (!firstEntry) {
+    return null
+  }
+
+  const placeIds = snapshot.map((entry) => entry.placeId)
+  const [catalogPlaces, ownerPlaces, campuses] = await Promise.all([
+    db.placeCatalog.findMany({
+      where: { id: { in: placeIds } },
+      select: { id: true, name: true, subcategory: true, lat: true, lng: true },
+    }),
+    db.ownerPlace.findMany({
+      where: { id: { in: placeIds }, status: 'approved' },
+      select: { id: true, name: true, lat: true, lng: true },
+    }),
+    db.campus.findMany({
+      where: { id: { in: placeIds } },
+      select: { id: true, name: true, lat: true, lng: true },
+    }),
   ])
-  const byId = new Map<string, { name: string; subcategory: string | null; lat: number; lng: number }>()
-  for (const c of catalog) byId.set(c.id, c)
-  for (const o of owners) byId.set(o.id, { ...o, subcategory: null })
-  for (const c of campuses) byId.set(c.id, { name: c.name, subcategory: 'kampus', lat: c.lat, lng: c.lng })
+
+  const placesById = new Map<
+    string,
+    { name: string; subcategory: string | null; lat: number; lng: number }
+  >()
+  for (const catalogPlace of catalogPlaces) {
+    placesById.set(catalogPlace.id, catalogPlace)
+  }
+  for (const ownerPlace of ownerPlaces) {
+    placesById.set(ownerPlace.id, { ...ownerPlace, subcategory: null })
+  }
+  for (const campus of campuses) {
+    placesById.set(campus.id, {
+      name: campus.name,
+      subcategory: 'kampus',
+      lat: campus.lat,
+      lng: campus.lng,
+    })
+  }
 
   const groups: NearbyGroup[] = []
-  for (const cat of PLACE_CATEGORIES) {
+  for (const category of PLACE_CATEGORIES) {
+    const categoryEntries = snapshot.filter((entry) => entry.category === category.id)
     const items: NearbyItem[] = []
-    for (const s of snap.filter((x) => x.category === cat.id)) {
-      const ref = byId.get(s.placeId)
-      if (!ref) continue
-      const mode = s.mode as TravelMode
-      const minutes = minutesFor(mode, s.distanceM)
+    for (const entry of categoryEntries) {
+      const place = placesById.get(entry.placeId)
+      if (!place) {
+        continue
+      }
+
+      const mode = entry.mode as TravelMode
+      const minutes = minutesFor(mode, entry.distanceM)
       items.push({
-        id: s.placeId, name: ref.name, subcategory: ref.subcategory, distanceM: s.distanceM, distanceLabel: `${fmt(s.distanceM)} ${DISTANCE_NOTE}`, mode, modeLabel: modeLabel(mode), minutes,
-        minutesNote: `${minutes} mnt ${modeLabel(mode)} (perkiraan)`, lat: ref.lat, lng: ref.lng, sourceLabel: s.sourceLabel, addedByOwner: s.addedByOwner,
+        id: entry.placeId,
+        name: place.name,
+        subcategory: place.subcategory,
+        distanceM: entry.distanceM,
+        distanceLabel: `${formatDistanceMeters(entry.distanceM)} ${DISTANCE_NOTE}`,
+        mode,
+        modeLabel: modeLabel(mode),
+        minutes,
+        minutesNote: `${minutes} mnt ${modeLabel(mode)} (perkiraan)`,
+        lat: place.lat,
+        lng: place.lng,
+        sourceLabel: entry.sourceLabel,
+        addedByOwner: entry.addedByOwner,
       })
     }
-    if (items.length === 0) continue
-    const primary = items.filter((i) => i.distanceM <= cat.primaryRadius).slice(0, cat.cap)
-    groups.push({ category: cat.id, label: cat.label, items: primary, more: items.filter((i) => !primary.includes(i)) })
+
+    if (items.length === 0) {
+      continue
+    }
+
+    const withinPrimary = items.filter((item) => item.distanceM <= category.primaryRadius)
+    const primaryItems = withinPrimary.slice(0, category.cap)
+    const moreItems = items.filter((item) => !primaryItems.includes(item))
+    groups.push({
+      category: category.id,
+      label: category.label,
+      items: primaryItems,
+      more: moreItems,
+    })
   }
-  const labels = new Set(groups.flatMap((g) => [...g.items, ...g.more].map((i) => i.sourceLabel)))
-  const attributions = [OSM_ATTRIBUTION as { text: string; href: string }, ...[...labels].filter((l) => l !== 'OpenStreetMap').flatMap((l) => (ATTRIBUTION_FOR[l] ? [ATTRIBUTION_FOR[l]!] : []))]
-  return { groups, distanceNote: DISTANCE_NOTE, attribution: OSM_ATTRIBUTION, attributions, catalogVersion: snap[0]!.catalogVersion }
+
+  const sourceLabels = new Set<string>()
+  for (const group of groups) {
+    for (const item of [...group.items, ...group.more]) {
+      sourceLabels.add(item.sourceLabel)
+    }
+  }
+
+  const attributions: { text: string; href: string }[] = [OSM_ATTRIBUTION]
+  for (const label of sourceLabels) {
+    if (label === 'OpenStreetMap') {
+      continue
+    }
+
+    const attribution = ATTRIBUTION_FOR[label]
+    if (attribution) {
+      attributions.push(attribution)
+    }
+  }
+
+  return {
+    groups,
+    distanceNote: DISTANCE_NOTE,
+    attribution: OSM_ATTRIBUTION,
+    attributions,
+    catalogVersion: firstEntry.catalogVersion,
+  }
 }

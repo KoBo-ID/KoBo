@@ -2,6 +2,36 @@ import { addressCandidates } from '@kobo/shared/address-query'
 import { haversineMeters } from '@kobo/shared/domain'
 import { SEARCH_RADIUS_MAX, SEARCH_RADIUS_METERS } from '@kobo/shared/search'
 
+const MS_PER_DAY = 24 * 60 * 60 * 1000
+const DEFAULT_BASE_URL = 'https://nominatim.openstreetmap.org'
+const DEFAULT_MIN_INTERVAL_MS = 1100
+const DEFAULT_MAX_QUEUE = 4
+const DEFAULT_PUBLIC_MAX_QUEUE = 2
+const DEFAULT_TIMEOUT_MS = 4000
+const DEFAULT_CACHE_SIZE = 500
+const DEFAULT_POSITIVE_TTL_DAYS = 30
+const DEFAULT_NEGATIVE_TTL_MS = 60 * 60 * 1000
+const MAX_PLACE_LABEL_LENGTH = 80
+const MAX_ADDRESS_LABEL_LENGTH = 120
+const MAX_CITY_LENGTH = 80
+const MAX_DISTRICT_LENGTH = 80
+const MAX_LATITUDE = 90
+const MAX_LONGITUDE = 180
+
+const AREA_TYPES = new Set([
+  'village',
+  'suburb',
+  'hamlet',
+  'neighbourhood',
+  'quarter',
+  'municipality',
+  'city_district',
+  'district',
+  'town',
+  'city',
+  'county',
+])
+
 export interface Place {
   label: string
   lat: number
@@ -34,6 +64,7 @@ export class NoGeocoder implements Geocoder {
   async search(): Promise<Place | null> {
     return null
   }
+
   async resolveAddress(): Promise<AddressMatch | null> {
     return null
   }
@@ -64,8 +95,6 @@ export interface NominatimOptions {
   sleep?: (ms: number) => Promise<void>
 }
 
-const DAY = 24 * 60 * 60 * 1000
-
 type Lane = 'owner' | 'public'
 
 export class NominatimGeocoder implements Geocoder {
@@ -88,48 +117,63 @@ export class NominatimGeocoder implements Geocoder {
   private tail: Promise<unknown> = Promise.resolve()
 
   constructor(options: NominatimOptions) {
-    this.baseUrl = (options.baseUrl ?? 'https://nominatim.openstreetmap.org').replace(/\/+$/, '')
+    this.baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '')
     this.userAgent = options.userAgent
     this.fetchImpl = options.fetchImpl ?? fetch
-    this.minIntervalMs = options.minIntervalMs ?? 1100
-    this.maxQueue = options.maxQueue ?? 4
-    this.publicMaxQueue = options.publicMaxQueue ?? 2
-    this.timeoutMs = options.timeoutMs ?? 4000
-    this.cacheSize = options.cacheSize ?? 500
-    this.positiveTtlMs = options.positiveTtlMs ?? 30 * DAY
-    this.negativeTtlMs = options.negativeTtlMs ?? 60 * 60 * 1000
+    this.minIntervalMs = options.minIntervalMs ?? DEFAULT_MIN_INTERVAL_MS
+    this.maxQueue = options.maxQueue ?? DEFAULT_MAX_QUEUE
+    this.publicMaxQueue = options.publicMaxQueue ?? DEFAULT_PUBLIC_MAX_QUEUE
+    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
+    this.cacheSize = options.cacheSize ?? DEFAULT_CACHE_SIZE
+    this.positiveTtlMs = options.positiveTtlMs ?? DEFAULT_POSITIVE_TTL_DAYS * MS_PER_DAY
+    this.negativeTtlMs = options.negativeTtlMs ?? DEFAULT_NEGATIVE_TTL_MS
     this.now = options.now ?? Date.now
     this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
   }
 
   async search(query: string): Promise<Place | null> {
     const key = query.trim().toLowerCase().replace(/\s+/g, ' ')
-    if (!key) return null
-
+    if (!key) {
+      return null
+    }
     return this.cached(key, () => this.fetchPlace(key), 'public') as Promise<Place | null>
   }
 
   async resolveAddress(query: string): Promise<AddressMatch | null> {
     for (const candidate of addressCandidates(query)) {
       const key = `addr|${candidate.precision}|${candidate.query.toLowerCase()}`
-      const match = (await this.cached(key, () => this.fetchAddress(candidate.query, candidate.precision))) as AddressMatch | null
-      if (match) return match
+      const match = (await this.cached(key, () =>
+        this.fetchAddress(candidate.query, candidate.precision),
+      )) as AddressMatch | null
+      if (match) {
+        return match
+      }
     }
     return null
   }
 
-  private async cached(key: string, job: () => Promise<Place | AddressMatch | null>, lane: Lane = 'owner'): Promise<Place | AddressMatch | null> {
+  private async cached(
+    key: string,
+    job: () => Promise<Place | AddressMatch | null>,
+    lane: Lane = 'owner',
+  ): Promise<Place | AddressMatch | null> {
     const hit = this.cache.get(key)
-    if (hit && this.now() - hit.at < (hit.value ? this.positiveTtlMs : this.negativeTtlMs)) return hit.value
+    const ttlMs = hit?.value ? this.positiveTtlMs : this.negativeTtlMs
+    if (hit && this.now() - hit.at < ttlMs) {
+      return hit.value
+    }
 
     const running = this.inflight.get(key)
-    if (running) return running
+    if (running) {
+      return running
+    }
 
     const request = this.throttled(job, lane).then((value) => {
       this.remember(key, value)
       return value
     })
     this.inflight.set(key, request)
+
     try {
       return await request
     } finally {
@@ -137,33 +181,68 @@ export class NominatimGeocoder implements Geocoder {
     }
   }
 
-  private async fetchAddress(query: string, precision: 'exact' | 'area'): Promise<AddressMatch | null> {
+  private async fetchAddress(
+    query: string,
+    precision: 'exact' | 'area',
+  ): Promise<AddressMatch | null> {
     const url = new URL(`${this.baseUrl}/search`)
-    url.search = new URLSearchParams({ q: query, format: 'jsonv2', limit: precision === 'area' ? '5' : '1', addressdetails: '1', countrycodes: 'id', 'accept-language': 'id' }).toString()
+    url.search = new URLSearchParams({
+      q: query,
+      format: 'jsonv2',
+      limit: precision === 'area' ? '5' : '1',
+      addressdetails: '1',
+      countrycodes: 'id',
+      'accept-language': 'id',
+    }).toString()
+
     let hits: NominatimHit[]
     try {
-      const res = await this.fetchImpl(url, { headers: { 'User-Agent': this.userAgent, Accept: 'application/json' }, signal: AbortSignal.timeout(this.timeoutMs) })
-      if (!res.ok) throw new GeocoderUnavailable(`Geocoder answered ${res.status}`)
-      hits = (await res.json()) as NominatimHit[]
-    } catch (e) {
-      throw e instanceof GeocoderUnavailable ? e : new GeocoderUnavailable(e instanceof Error ? e.message : undefined)
+      const response = await this.fetchImpl(url, {
+        headers: { 'User-Agent': this.userAgent, Accept: 'application/json' },
+        signal: AbortSignal.timeout(this.timeoutMs),
+      })
+      if (!response.ok) {
+        throw new GeocoderUnavailable(`Geocoder answered ${response.status}`)
+      }
+      hits = (await response.json()) as NominatimHit[]
+    } catch (error) {
+      if (error instanceof GeocoderUnavailable) {
+        throw error
+      }
+      throw new GeocoderUnavailable(error instanceof Error ? error.message : undefined)
     }
-    const hit = precision === 'area' ? hits.find((h) => AREA_TYPES.has(h.addresstype ?? '')) : hits[0]
+
+    const hit =
+      precision === 'area'
+        ? hits.find((candidate) => AREA_TYPES.has(candidate.addresstype ?? ''))
+        : hits[0]
     return toAddressMatch(hit, precision)
   }
 
   private remember(key: string, value: Place | AddressMatch | null) {
     this.cache.delete(key)
     this.cache.set(key, { at: this.now(), value })
-    while (this.cache.size > this.cacheSize) this.cache.delete(this.cache.keys().next().value as string)
+    while (this.cache.size > this.cacheSize) {
+      const oldestKey = this.cache.keys().next().value
+      if (oldestKey === undefined) {
+        break
+      }
+      this.cache.delete(oldestKey)
+    }
   }
 
   private throttled<T>(job: () => Promise<T>, lane: Lane): Promise<T> {
-    if (this.waiting[lane] >= (lane === 'public' ? this.publicMaxQueue : this.maxQueue)) return Promise.reject(new GeocoderUnavailable('Geocoder queue is full'))
+    const laneLimit = lane === 'public' ? this.publicMaxQueue : this.maxQueue
+    if (this.waiting[lane] >= laneLimit) {
+      return Promise.reject(new GeocoderUnavailable('Geocoder queue is full'))
+    }
+
     this.waiting[lane] += 1
     const run = this.tail.then(async () => {
-      const wait = this.lastCallAt + this.minIntervalMs - this.now()
-      if (wait > 0) await this.sleep(wait)
+      const waitMs = this.lastCallAt + this.minIntervalMs - this.now()
+      if (waitMs > 0) {
+        await this.sleep(waitMs)
+      }
       this.lastCallAt = this.now()
       try {
         return await job()
@@ -172,71 +251,139 @@ export class NominatimGeocoder implements Geocoder {
       }
     })
     this.tail = run.catch(() => undefined)
+
     return run
   }
 
   private async fetchPlace(query: string): Promise<Place | null> {
     const url = new URL(`${this.baseUrl}/search`)
-    url.search = new URLSearchParams({ q: query, format: 'jsonv2', limit: '1', countrycodes: 'id', 'accept-language': 'id' }).toString()
+    url.search = new URLSearchParams({
+      q: query,
+      format: 'jsonv2',
+      limit: '1',
+      countrycodes: 'id',
+      'accept-language': 'id',
+    }).toString()
+
     let hits: NominatimHit[]
     try {
-      const res = await this.fetchImpl(url, { headers: { 'User-Agent': this.userAgent, Accept: 'application/json' }, signal: AbortSignal.timeout(this.timeoutMs) })
-      if (!res.ok) throw new GeocoderUnavailable(`Geocoder answered ${res.status}`)
-      hits = (await res.json()) as NominatimHit[]
-    } catch (e) {
-      throw e instanceof GeocoderUnavailable ? e : new GeocoderUnavailable(e instanceof Error ? e.message : undefined)
+      const response = await this.fetchImpl(url, {
+        headers: { 'User-Agent': this.userAgent, Accept: 'application/json' },
+        signal: AbortSignal.timeout(this.timeoutMs),
+      })
+      if (!response.ok) {
+        throw new GeocoderUnavailable(`Geocoder answered ${response.status}`)
+      }
+      hits = (await response.json()) as NominatimHit[]
+    } catch (error) {
+      if (error instanceof GeocoderUnavailable) {
+        throw error
+      }
+      throw new GeocoderUnavailable(error instanceof Error ? error.message : undefined)
     }
+
     return toPlace(hits[0])
   }
 }
 
 function labelOf(hit: NominatimHit): string {
-  const parts = (hit.display_name ?? hit.name ?? '').split(',').map((p) => p.trim()).filter((p) => p && p.toLowerCase() !== 'indonesia')
-  return (parts.slice(0, 2).join(', ') || hit.name || '').slice(0, 80)
+  const rawParts = (hit.display_name ?? hit.name ?? '').split(',')
+  const trimmedParts = rawParts.map((part) => part.trim())
+  const parts = trimmedParts.filter((part) => part && part.toLowerCase() !== 'indonesia')
+
+  return (parts.slice(0, 2).join(', ') || hit.name || '').slice(0, MAX_PLACE_LABEL_LENGTH)
 }
 
 function radiusOf(hit: NominatimHit): number {
   const box = hit.boundingbox?.map(Number)
-  if (!box || box.length !== 4 || box.some((n) => !Number.isFinite(n))) return SEARCH_RADIUS_METERS
+  if (!box || box.length !== 4 || box.some((value) => !Number.isFinite(value))) {
+    return SEARCH_RADIUS_METERS
+  }
+
   const [south, north, west, east] = box as [number, number, number, number]
-  const half = haversineMeters({ lat: south, lng: west }, { lat: north, lng: east }) / 2
-  return Math.round(Math.min(SEARCH_RADIUS_MAX, Math.max(SEARCH_RADIUS_METERS, half)))
+  const halfDiagonal = haversineMeters({ lat: south, lng: west }, { lat: north, lng: east }) / 2
+
+  return Math.round(Math.min(SEARCH_RADIUS_MAX, Math.max(SEARCH_RADIUS_METERS, halfDiagonal)))
+}
+
+function isValidCoordinate(lat: number, lng: number): boolean {
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    Math.abs(lat) <= MAX_LATITUDE &&
+    Math.abs(lng) <= MAX_LONGITUDE
+  )
 }
 
 function toPlace(hit: NominatimHit | undefined): Place | null {
-  if (!hit) return null
+  if (!hit) {
+    return null
+  }
+
   const lat = Number(hit.lat)
   const lng = Number(hit.lon)
-  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null
+  if (!isValidCoordinate(lat, lng)) {
+    return null
+  }
+
   const label = labelOf(hit)
-  if (!label) return null
+  if (!label) {
+    return null
+  }
+
   return { label, lat, lng, radiusMeters: radiusOf(hit) }
 }
 
-const AREA_TYPES = new Set(['village', 'suburb', 'hamlet', 'neighbourhood', 'quarter', 'municipality', 'city_district', 'district', 'town', 'city', 'county'])
+export function toAddressMatch(
+  hit: NominatimHit | undefined,
+  precision: 'exact' | 'area' = 'exact',
+): AddressMatch | null {
+  if (!hit) {
+    return null
+  }
 
-export function toAddressMatch(hit: NominatimHit | undefined, precision: 'exact' | 'area' = 'exact'): AddressMatch | null {
-  if (!hit) return null
   const lat = Number(hit.lat)
   const lng = Number(hit.lon)
-  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null
-  const a = hit.address ?? {}
-  const first = (...keys: string[]) => keys.map((k) => a[k]?.trim()).find(Boolean) ?? ''
-  const kelurahan = first('village', 'suburb', 'neighbourhood')
-  const kecamatan = first('municipality', 'city_district')
+  if (!isValidCoordinate(lat, lng)) {
+    return null
+  }
+
+  const address = hit.address ?? {}
+  const firstMatch = (...keys: string[]) => {
+    const values = keys.map((key) => address[key]?.trim())
+    return values.find(Boolean) ?? ''
+  }
+  const kelurahan = firstMatch('village', 'suburb', 'neighbourhood')
+  const kecamatan = firstMatch('municipality', 'city_district')
   const district = [...new Set([kelurahan, kecamatan].filter(Boolean))].join(', ')
+  const city = firstMatch('city', 'county', 'regency', 'town')
+    .replace(/^kota\s+/i, '')
+    .slice(0, MAX_CITY_LENGTH)
+  const label = (hit.display_name ?? '')
+    .split(',')
+    .slice(0, 3)
+    .join(',')
+    .trim()
+    .slice(0, MAX_ADDRESS_LABEL_LENGTH)
+
   return {
-    label: (hit.display_name ?? '').split(',').slice(0, 3).join(',').trim().slice(0, 120),
+    label,
     lat,
     lng,
-    city: first('city', 'county', 'regency', 'town').replace(/^kota\s+/i, '').slice(0, 80),
-    district: district.slice(0, 80),
+    city,
+    district: district.slice(0, MAX_DISTRICT_LENGTH),
     precision,
   }
 }
 
 export function geocoderFromEnv(env: NodeJS.ProcessEnv = process.env): Geocoder {
-  if (env.GEOCODER === 'off' || env.NODE_ENV === 'test') return new NoGeocoder()
-  const contact = env.GEOCODER_CONTACT?.trim() || env.BETTER_AUTH_URL?.trim() || 'https://github.com/kobo'
-  return new NominatimGeocoder({ baseUrl: env.GEOCODER_URL?.trim() || undefined, userAgent: `KoBo/1.0 (+${contact})` })
+  if (env.GEOCODER === 'off' || env.NODE_ENV === 'test') {
+    return new NoGeocoder()
+  }
+  const contact =
+    env.GEOCODER_CONTACT?.trim() || env.BETTER_AUTH_URL?.trim() || 'https://github.com/kobo'
+  return new NominatimGeocoder({
+    baseUrl: env.GEOCODER_URL?.trim() || undefined,
+    userAgent: `KoBo/1.0 (+${contact})`,
+  })
 }

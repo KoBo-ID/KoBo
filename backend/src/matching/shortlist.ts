@@ -1,6 +1,11 @@
 import { haversineMeters } from '@kobo/shared/domain'
-import type { KosCandidate, SharedShortlistEntry, ShortlistShareableRoom } from '@kobo/shared/types'
+import type {
+  KosCandidate,
+  SharedShortlistEntry,
+  ShortlistShareableRoom,
+} from '@kobo/shared/types'
 import { TRPCError } from '@trpc/server'
+
 import { demoIsolationOn } from '../demoIsolation.ts'
 import type { Kos, PartnerConnection, Prisma, Room } from '../generated/prisma/client.ts'
 import { isBlockedEither } from './eligibility.ts'
@@ -9,47 +14,92 @@ import type { Db } from './profiles.ts'
 
 export const MAX_SHORTLIST = 30
 export const MAX_KOS_CANDIDATES = 30
-export const KOS_STATUS_LABEL = { SHAREABLE: 'Bisa berdua', ASK_OWNER: 'Kapasitas belum diketahui · Tanyakan pemilik' } as const
+export const KOS_STATUS_LABEL = {
+  SHAREABLE: 'Bisa berdua',
+  ASK_OWNER: 'Kapasitas belum diketahui · Tanyakan pemilik',
+} as const
 
-export type ShortlistEntry = SharedShortlistEntry & {  addedBy: string }
+const METERS_PER_KM = 1000
+const METERS_PER_DEGREE_LAT = 111_000
+const MIN_COS_LAT = 0.1
+const MIN_SHAREABLE_OCCUPANTS = 2
 
-export const publicKosWhere: Prisma.KosWhereInput = { archivedAt: null, owner: { verificationStatus: 'DISETUJUI' } }
+export type ShortlistEntry = SharedShortlistEntry & { addedBy: string }
 
-async function requireLive(db: Db, me: string, connectionId: string): Promise<PartnerConnection> {
-  const c = await requireMyConnection(db, me, connectionId)
-  if (c.endedAt !== null) throw new TRPCError({ code: 'FORBIDDEN', message: 'Koneksi ini sudah berakhir, daftar kos tidak bisa diubah lagi.' })
-  if (await isBlockedEither(db, c.userAId, c.userBId)) throw new TRPCError({ code: 'FORBIDDEN', message: 'Daftar kos tidak bisa diubah.' })
-  return c
+export const publicKosWhere: Prisma.KosWhereInput = {
+  archivedAt: null,
+  owner: { verificationStatus: 'DISETUJUI' },
 }
 
-const lowest = (rooms: Pick<Room, 'priceMonthly'>[]): number => (rooms.length ? Math.min(...rooms.map((r) => r.priceMonthly)) : 0)
+async function requireLive(
+  db: Db,
+  userId: string,
+  connectionId: string,
+): Promise<PartnerConnection> {
+  const connection = await requireMyConnection(db, userId, connectionId)
+  if (connection.endedAt !== null) {
+    throw new TRPCError({
+      code: 'FORBIDDEN',
+      message: 'Koneksi ini sudah berakhir, daftar kos tidak bisa diubah lagi.',
+    })
+  }
+  if (await isBlockedEither(db, connection.userAId, connection.userBId)) {
+    throw new TRPCError({ code: 'FORBIDDEN', message: 'Daftar kos tidak bisa diubah.' })
+  }
+
+  return connection
+}
+
+const lowestPrice = (rooms: Pick<Room, 'priceMonthly'>[]): number =>
+  rooms.length > 0 ? Math.min(...rooms.map((room) => room.priceMonthly)) : 0
 
 type FitRoom = Pick<Room, 'priceMonthly' | 'pricePerPersonMonthly' | 'maxOccupants'>
+
 interface Fit {
   total: number
   price: number
   unit: KosCandidate['priceUnit']
 }
 
-function shareableCost(r: FitRoom): Fit | null {
-  if (r.maxOccupants < 2) return null
-  const perPerson = r.pricePerPersonMonthly
-  return perPerson ? { total: perPerson * 2, price: perPerson, unit: 'PER_ORANG' } : { total: r.priceMonthly, price: r.priceMonthly, unit: 'PER_KAMAR' }
+function shareableCost(room: FitRoom): Fit | null {
+  if (room.maxOccupants < MIN_SHAREABLE_OCCUPANTS) {
+    return null
+  }
+  const perPerson = room.pricePerPersonMonthly
+  return perPerson
+    ? { total: perPerson * 2, price: perPerson, unit: 'PER_ORANG' }
+    : { total: room.priceMonthly, price: room.priceMonthly, unit: 'PER_KAMAR' }
 }
 
-function cheapestShareable(
-  rooms: (Pick<Room, 'id' | 'type' | 'priceMonthly' | 'pricePerPersonMonthly' | 'maxOccupants' | 'occupancy'> & { tenancies: { id: string }[] })[],
-): ShortlistShareableRoom | null {
-  let best: { room: (typeof rooms)[number]; total: number } | null = null
-  for (const r of rooms) {
-    if (r.occupancy !== 'VACANT' || r.tenancies.length > 0) continue
-    const cost = shareableCost(r)
-    if (!cost) continue
-    if (!best || cost.total < best.total || (cost.total === best.total && r.id < best.room.id)) {
-      best = { room: r, total: cost.total }
+type ShareableRoomRow = Pick<
+  Room,
+  'id' | 'type' | 'priceMonthly' | 'pricePerPersonMonthly' | 'maxOccupants' | 'occupancy'
+> & { tenancies: { id: string }[] }
+
+function cheapestShareable(rooms: ShareableRoomRow[]): ShortlistShareableRoom | null {
+  let best: { room: ShareableRoomRow; total: number } | null = null
+
+  for (const room of rooms) {
+    if (room.occupancy !== 'VACANT' || room.tenancies.length > 0) {
+      continue
+    }
+    const cost = shareableCost(room)
+    if (!cost) {
+      continue
+    }
+    const isCheaper =
+      !best ||
+      cost.total < best.total ||
+      (cost.total === best.total && room.id < best.room.id)
+    if (isCheaper) {
+      best = { room, total: cost.total }
     }
   }
-  if (!best) return null
+
+  if (!best) {
+    return null
+  }
+
   return {
     roomId: best.room.id,
     type: best.room.type,
@@ -59,11 +109,15 @@ function cheapestShareable(
   }
 }
 
-export async function listShortlist(db: Db, me: string, connectionId: string): Promise<ShortlistEntry[]> {
-  const conn = await requireMyConnection(db, me, connectionId)
+export async function listShortlist(
+  db: Db,
+  userId: string,
+  connectionId: string,
+): Promise<ShortlistEntry[]> {
+  const connection = await requireMyConnection(db, userId, connectionId)
   const now = new Date()
   const items = await db.sharedShortlistItem.findMany({
-    where: { connectionId: conn.id, kos: publicKosWhere },
+    where: { connectionId: connection.id, kos: publicKosWhere },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     include: {
       kos: {
@@ -77,123 +131,222 @@ export async function listShortlist(db: Db, me: string, connectionId: string): P
               pricePerPersonMonthly: true,
               maxOccupants: true,
               occupancy: true,
-              tenancies: { where: { OR: [{ status: 'ACTIVE' }, { status: 'PENDING', expiresAt: { gt: now } }] }, select: { id: true }, take: 1 },
+              tenancies: {
+                where: {
+                  OR: [{ status: 'ACTIVE' }, { status: 'PENDING', expiresAt: { gt: now } }],
+                },
+                select: { id: true },
+                take: 1,
+              },
             },
           },
         },
       },
     },
   })
-  const name = await partnerName(db, partnerUserId(conn, me))
-  return items.map((i) => ({
-    kosId: i.kosId,
-    slug: i.kos.slug,
-    name: i.kos.name,
-    city: i.kos.city,
-    district: i.kos.district,
-    priceFrom: lowest(i.kos.rooms),
-    shareable: cheapestShareable(i.kos.rooms),
-    addedByMe: i.addedById === me,
-    addedBy: i.addedById === me ? 'Kamu' : name,
-    createdAt: i.createdAt.toISOString(),
+  const name = await partnerName(db, partnerUserId(connection, userId))
+
+  return items.map((item) => ({
+    kosId: item.kosId,
+    slug: item.kos.slug,
+    name: item.kos.name,
+    city: item.kos.city,
+    district: item.kos.district,
+    priceFrom: lowestPrice(item.kos.rooms),
+    shareable: cheapestShareable(item.kos.rooms),
+    addedByMe: item.addedById === userId,
+    addedBy: item.addedById === userId ? 'Kamu' : name,
+    createdAt: item.createdAt.toISOString(),
   }))
 }
 
-export async function addToShortlist(db: Db, me: string, input: { connectionId: string; kosId: string }): Promise<{ ok: true }> {
-  const conn = await requireLive(db, me, input.connectionId)
-  const kos = await db.kos.findFirst({ where: { id: input.kosId, ...publicKosWhere }, select: { id: true } })
-  if (!kos) throw new TRPCError({ code: 'NOT_FOUND', message: 'Kos tidak ditemukan.' })
-  if ((await db.sharedShortlistItem.count({ where: { connectionId: conn.id } })) >= MAX_SHORTLIST) {
-    throw new TRPCError({ code: 'BAD_REQUEST', message: `Daftar kos bersama maksimal ${MAX_SHORTLIST}. Hapus satu dulu.` })
+export async function addToShortlist(
+  db: Db,
+  userId: string,
+  input: { connectionId: string; kosId: string },
+): Promise<{ ok: true }> {
+  const connection = await requireLive(db, userId, input.connectionId)
+  const kos = await db.kos.findFirst({
+    where: { id: input.kosId, ...publicKosWhere },
+    select: { id: true },
+  })
+  if (!kos) {
+    throw new TRPCError({ code: 'NOT_FOUND', message: 'Kos tidak ditemukan.' })
   }
+
+  const currentCount = await db.sharedShortlistItem.count({
+    where: { connectionId: connection.id },
+  })
+  if (currentCount >= MAX_SHORTLIST) {
+    throw new TRPCError({
+      code: 'BAD_REQUEST',
+      message: `Daftar kos bersama maksimal ${MAX_SHORTLIST}. Hapus satu dulu.`,
+    })
+  }
+
   try {
-    await db.sharedShortlistItem.create({ data: { connectionId: conn.id, kosId: kos.id, addedById: me } })
-  } catch (e) {
-    if ((e as { code?: string }).code === 'P2002') throw new TRPCError({ code: 'CONFLICT', message: 'Kos ini sudah ada di daftar bersama.' })
-    throw e
+    await db.sharedShortlistItem.create({
+      data: { connectionId: connection.id, kosId: kos.id, addedById: userId },
+    })
+  } catch (error) {
+    if ((error as { code?: string }).code === 'P2002') {
+      throw new TRPCError({ code: 'CONFLICT', message: 'Kos ini sudah ada di daftar bersama.' })
+    }
+    throw error
+  }
+
+  return { ok: true }
+}
+
+export async function removeFromShortlist(
+  db: Db,
+  userId: string,
+  input: { connectionId: string; kosId: string },
+): Promise<{ ok: true }> {
+  const connection = await requireLive(db, userId, input.connectionId)
+  const result = await db.sharedShortlistItem.deleteMany({
+    where: { connectionId: connection.id, kosId: input.kosId },
+  })
+  if (result.count === 0) {
+    throw new TRPCError({ code: 'NOT_FOUND', message: 'Kos ini tidak ada di daftar bersama.' })
   }
   return { ok: true }
 }
 
-export async function removeFromShortlist(db: Db, me: string, input: { connectionId: string; kosId: string }): Promise<{ ok: true }> {
-  const conn = await requireLive(db, me, input.connectionId)
-  const r = await db.sharedShortlistItem.deleteMany({ where: { connectionId: conn.id, kosId: input.kosId } })
-  if (r.count === 0) throw new TRPCError({ code: 'NOT_FOUND', message: 'Kos ini tidak ada di daftar bersama.' })
-  return { ok: true }
+export async function applicationNoteFor(
+  db: Db,
+  userId: string,
+  connectionId: string,
+): Promise<{ note: string }> {
+  const connection = await requireMyConnection(db, userId, connectionId)
+  const name = await partnerName(db, partnerUserId(connection, userId))
+  return { note: `Calon teman sekamar: ${name}` }
 }
 
-export async function applicationNoteFor(db: Db, me: string, connectionId: string): Promise<{ note: string }> {
-  const conn = await requireMyConnection(db, me, connectionId)
-  return { note: `Calon teman sekamar: ${await partnerName(db, partnerUserId(conn, me))}` }
+function shareableFit(room: FitRoom, combinedBudget: number): Fit | null {
+  const fit = shareableCost(room)
+  return fit && fit.total <= combinedBudget ? fit : null
 }
 
-function shareableFit(r: FitRoom, combined: number): Fit | null {
-  const f = shareableCost(r)
-  return f && f.total <= combined ? f : null
+const unknownFit = (room: FitRoom, combinedBudget: number): Fit | null =>
+  room.maxOccupants < MIN_SHAREABLE_OCCUPANTS && room.priceMonthly <= combinedBudget
+    ? { total: room.priceMonthly, price: room.priceMonthly, unit: 'PER_KAMAR' }
+    : null
+
+const cheapest = (fits: Fit[]): Fit =>
+  fits.reduce((best, candidate) => (candidate.total < best.total ? candidate : best))
+
+function compareRankedCandidates(
+  first: { candidate: KosCandidate; distance: number },
+  second: { candidate: KosCandidate; distance: number },
+): number {
+  if (first.candidate.status === second.candidate.status) {
+    return first.distance - second.distance
+  }
+  return first.candidate.status === 'SHAREABLE' ? -1 : 1
 }
-const unknownFit = (r: FitRoom, combined: number): Fit | null =>
-  r.maxOccupants < 2 && r.priceMonthly <= combined ? { total: r.priceMonthly, price: r.priceMonthly, unit: 'PER_KAMAR' } : null
 
-const cheapest = (fits: Fit[]): Fit => fits.reduce((a, b) => (b.total < a.total ? b : a))
-
-export async function kosCandidates(db: Db, me: string, connectionId: string): Promise<KosCandidate[]> {
-  const conn = await requireMyConnection(db, me, connectionId)
-  const [a, b, viewer] = await Promise.all([
-    db.matchingProfile.findUnique({ where: { userId: conn.userAId } }),
-    db.matchingProfile.findUnique({ where: { userId: conn.userBId } }),
-    db.user.findUnique({ where: { id: me }, select: { isDemo: true } }),
+export async function kosCandidates(
+  db: Db,
+  userId: string,
+  connectionId: string,
+): Promise<KosCandidate[]> {
+  const connection = await requireMyConnection(db, userId, connectionId)
+  const [profileA, profileB, viewer] = await Promise.all([
+    db.matchingProfile.findUnique({ where: { userId: connection.userAId } }),
+    db.matchingProfile.findUnique({ where: { userId: connection.userBId } }),
+    db.user.findUnique({ where: { id: userId }, select: { isDemo: true } }),
   ])
-  if (!a || !b) return []
+  if (!profileA || !profileB) {
+    return []
+  }
 
-  const mid = { lat: (a.anchorLat + b.anchorLat) / 2, lng: (a.anchorLng + b.anchorLng) / 2 }
-  const radiusM = Math.max(1, Math.min(a.radiusKm, b.radiusKm)) * 1000
-  const combined = a.budgetMax + b.budgetMax
-  const kosGenders: Kos['gender'][] = a.gender === 'LAKI_LAKI' ? ['PUTRA', 'CAMPUR'] : ['PUTRI', 'CAMPUR']
-  const dLat = radiusM / 111_000
-  const dLng = radiusM / (111_000 * Math.max(0.1, Math.cos((mid.lat * Math.PI) / 180)))
+  const midpoint = {
+    lat: (profileA.anchorLat + profileB.anchorLat) / 2,
+    lng: (profileA.anchorLng + profileB.anchorLng) / 2,
+  }
+  const radiusMeters = Math.max(1, Math.min(profileA.radiusKm, profileB.radiusKm)) * METERS_PER_KM
+  const combinedBudget = profileA.budgetMax + profileB.budgetMax
+  const kosGenders: Kos['gender'][] =
+    profileA.gender === 'LAKI_LAKI' ? ['PUTRA', 'CAMPUR'] : ['PUTRI', 'CAMPUR']
+  const latDelta = radiusMeters / METERS_PER_DEGREE_LAT
+  const cosLat = Math.max(MIN_COS_LAT, Math.cos((midpoint.lat * Math.PI) / 180))
+  const lngDelta = radiusMeters / (METERS_PER_DEGREE_LAT * cosLat)
   const ownerWhere: Prisma.KosWhereInput =
-    demoIsolationOn() && !viewer?.isDemo ? { owner: { verificationStatus: 'DISETUJUI', user: { isDemo: false } } } : publicKosWhere
+    demoIsolationOn() && !viewer?.isDemo
+      ? { owner: { verificationStatus: 'DISETUJUI', user: { isDemo: false } } }
+      : publicKosWhere
 
-  const [kosList, saved] = await Promise.all([
+  const [kosList, savedItems] = await Promise.all([
     db.kos.findMany({
       where: {
         ...publicKosWhere,
         ...ownerWhere,
         gender: { in: kosGenders },
-        lat: { gte: mid.lat - dLat, lte: mid.lat + dLat },
-        lng: { gte: mid.lng - dLng, lte: mid.lng + dLng },
-        rooms: { some: { archivedAt: null, occupancy: 'VACANT', OR: [{ priceMonthly: { lte: combined } }, { pricePerPersonMonthly: { lte: Math.floor(combined / 2) } }] } },
+        lat: { gte: midpoint.lat - latDelta, lte: midpoint.lat + latDelta },
+        lng: { gte: midpoint.lng - lngDelta, lte: midpoint.lng + lngDelta },
+        rooms: {
+          some: {
+            archivedAt: null,
+            occupancy: 'VACANT',
+            OR: [
+              { priceMonthly: { lte: combinedBudget } },
+              { pricePerPersonMonthly: { lte: Math.floor(combinedBudget / 2) } },
+            ],
+          },
+        },
       },
       include: { rooms: { where: { archivedAt: null, occupancy: 'VACANT' } } },
     }),
-    db.sharedShortlistItem.findMany({ where: { connectionId: conn.id }, select: { kosId: true } }),
+    db.sharedShortlistItem.findMany({
+      where: { connectionId: connection.id },
+      select: { kosId: true },
+    }),
   ])
-  const savedIds = new Set(saved.map((s) => s.kosId))
+  const savedIds = new Set(savedItems.map((item) => item.kosId))
 
-  const out: (KosCandidate & { distance: number })[] = []
-  for (const k of kosList) {
-    const distance = haversineMeters(mid, { lat: k.lat, lng: k.lng })
-    if (distance > radiusM) continue
-    const shareable = k.rooms.map((r) => shareableFit(r, combined)).filter((f): f is Fit => f !== null)
-    const unknown = k.rooms.map((r) => unknownFit(r, combined)).filter((f): f is Fit => f !== null)
-    const status: KosCandidate['status'] | null = shareable.length ? 'SHAREABLE' : unknown.length ? 'ASK_OWNER' : null
-    if (!status) continue
-    const fits = status === 'SHAREABLE' ? shareable : unknown
+  const ranked: { candidate: KosCandidate; distance: number }[] = []
+  for (const kos of kosList) {
+    const distance = haversineMeters(midpoint, { lat: kos.lat, lng: kos.lng })
+    if (distance > radiusMeters) {
+      continue
+    }
+
+    const shareableCandidates = kos.rooms.map((room) => shareableFit(room, combinedBudget))
+    const shareableFits = shareableCandidates.filter((fit): fit is Fit => fit !== null)
+    const unknownCandidates = kos.rooms.map((room) => unknownFit(room, combinedBudget))
+    const unknownFits = unknownCandidates.filter((fit): fit is Fit => fit !== null)
+
+    let status: KosCandidate['status'] | null = null
+    if (shareableFits.length > 0) {
+      status = 'SHAREABLE'
+    } else if (unknownFits.length > 0) {
+      status = 'ASK_OWNER'
+    }
+    if (!status) {
+      continue
+    }
+
+    const fits = status === 'SHAREABLE' ? shareableFits : unknownFits
     const best = cheapest(fits)
-    out.push({
-      kosId: k.id,
-      slug: k.slug,
-      name: k.name,
-      city: k.city,
-      district: k.district,
-      status,
-      price: best.price,
-      priceUnit: best.unit,
-      roomsFitting: fits.length,
-      inShortlist: savedIds.has(k.id),
+    ranked.push({
       distance,
+      candidate: {
+        kosId: kos.id,
+        slug: kos.slug,
+        name: kos.name,
+        city: kos.city,
+        district: kos.district,
+        status,
+        price: best.price,
+        priceUnit: best.unit,
+        roomsFitting: fits.length,
+        inShortlist: savedIds.has(kos.id),
+      },
     })
   }
-  out.sort((x, y) => (x.status === y.status ? x.distance - y.distance : x.status === 'SHAREABLE' ? -1 : 1))
-  return out.slice(0, MAX_KOS_CANDIDATES).map(({ distance: _d, ...rest }) => rest)
+
+  ranked.sort(compareRankedCandidates)
+  const topRanked = ranked.slice(0, MAX_KOS_CANDIDATES)
+  return topRanked.map((entry) => entry.candidate)
 }

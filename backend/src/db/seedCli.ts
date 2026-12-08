@@ -1,21 +1,22 @@
 import '../env.ts'
 import { requireEnv } from '../env.ts'
-import { createPrisma } from './client.ts'
 import { attachPlaces, stampKosRegion } from '../placeCatalog.ts'
+import { createPrisma } from './client.ts'
 import { resetDb } from './seed.ts'
 
 const prisma = createPrisma(requireEnv('DATABASE_URL'))
 try {
-  const t = Date.now()
+  const startedAt = Date.now()
   await resetDb(prisma)
-  console.log(`seeded in ${Date.now() - t} ms`)
+  console.log(`seeded in ${Date.now() - startedAt} ms`)
+
   if ((await prisma.region.count()) > 0) {
-    const kos = await prisma.kos.findMany({ select: { id: true, lat: true, lng: true } })
-    for (const k of kos) {
-      await stampKosRegion(prisma, k.id, { lat: k.lat, lng: k.lng })
-      await prisma.$transaction((tx) => attachPlaces(tx, k.id))
+    const kosList = await prisma.kos.findMany({ select: { id: true, lat: true, lng: true } })
+    for (const kos of kosList) {
+      await stampKosRegion(prisma, kos.id, { lat: kos.lat, lng: kos.lng })
+      await prisma.$transaction((tx) => attachPlaces(tx, kos.id))
     }
-    console.log(`located ${kos.length} kos from the catalogue`)
+    console.log(`located ${kosList.length} kos from the catalogue`)
   }
 } finally {
   await prisma.$disconnect()
