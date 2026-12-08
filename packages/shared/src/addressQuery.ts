@@ -3,6 +3,7 @@ export interface AddressCandidate {
   precision: 'exact' | 'area'
 }
 
+const DEFAULT_MAX_CANDIDATES = 4
 const ADMIN_WORD = /^(kelurahan|kel\.?|kecamatan|kec\.?|desa|kota|kabupaten|kab\.?)\s+/i
 const NOISE: RegExp[] = [
   /\b(rt|rw)\.?\s*\d+(\s*\/\s*(rt|rw)?\.?\s*\d+)?/gi,
@@ -12,30 +13,43 @@ const NOISE: RegExp[] = [
 ]
 
 export function cleanPart(part: string): string {
-  let out = part.trim().replace(ADMIN_WORD, '')
-  for (const re of NOISE) out = out.replace(re, ' ')
-  return out.replace(/\s+/g, ' ').replace(/^[\s,.-]+|[\s,.-]+$/g, '')
+  let cleaned = part.trim().replace(ADMIN_WORD, '')
+  for (const pattern of NOISE) {
+    cleaned = cleaned.replace(pattern, ' ')
+  }
+  return cleaned.replace(/\s+/g, ' ').replace(/^[\s,.-]+|[\s,.-]+$/g, '')
 }
 
-export function addressCandidates(input: string, max = 4): AddressCandidate[] {
-  const parts = input
-    .split(/[,\n]/)
-    .map(cleanPart)
-    .filter((p) => p.length > 0)
-  if (parts.length === 0) return []
-  const out: AddressCandidate[] = []
+export function addressCandidates(
+  input: string,
+  max = DEFAULT_MAX_CANDIDATES,
+): AddressCandidate[] {
+  const cleanedParts = input.split(/[,\n]/).map(cleanPart)
+  const parts = cleanedParts.filter((part) => part.length > 0)
+  if (parts.length === 0) {
+    return []
+  }
+
+  const candidates: AddressCandidate[] = []
   const seen = new Set<string>()
   const push = (query: string, precision: AddressCandidate['precision']) => {
     const key = query.toLowerCase()
-    if (!query || seen.has(key) || out.length >= max) return
+    if (!query || seen.has(key) || candidates.length >= max) {
+      return
+    }
     seen.add(key)
-    out.push({ query, precision })
+    candidates.push({ query, precision })
   }
+
   push(parts.join(', '), 'exact')
   for (let i = 1; i < parts.length - 1 || (i === 1 && parts.length === 2); i++) {
-    if (parts.length - i < 1) break
+    if (parts.length - i < 1) {
+      break
+    }
     push(parts.slice(i).join(', '), 'area')
-    if (parts.length - i <= 2) break
+    if (parts.length - i <= 2) {
+      break
+    }
   }
-  return out
+  return candidates
 }

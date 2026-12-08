@@ -1,54 +1,75 @@
 export interface LatLng {
-  lat: number;
-  lng: number;
+  lat: number
+  lng: number
 }
 
-const EARTH_RADIUS_METERS = 6371000;
+const EARTH_RADIUS_METERS = 6371000
+const METERS_PER_KILOMETER = 1000
+const KILOMETER_DECIMALS_THRESHOLD = 10
+const MIN_LAT = -11
+const MAX_LAT = 6
+const MIN_LNG = 95
+const MAX_LNG = 141
 
-const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
+const toRadians = (degrees: number) => (degrees * Math.PI) / 180
 
-export const haversineMeters = (a: LatLng, b: LatLng): number => {
-  const dLat = toRadians(b.lat - a.lat);
-  const dLng = toRadians(b.lng - a.lng);
-  const lat1 = toRadians(a.lat);
-  const lat2 = toRadians(b.lat);
+export const haversineMeters = (from: LatLng, to: LatLng): number => {
+  const deltaLat = toRadians(to.lat - from.lat)
+  const deltaLng = toRadians(to.lng - from.lng)
+  const fromLat = toRadians(from.lat)
+  const toLat = toRadians(to.lat)
 
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  const haversine =
+    Math.sin(deltaLat / 2) ** 2 +
+    Math.cos(fromLat) * Math.cos(toLat) * Math.sin(deltaLng / 2) ** 2
 
-  return Math.round(2 * EARTH_RADIUS_METERS * Math.asin(Math.sqrt(h)));
-};
+  return Math.round(2 * EARTH_RADIUS_METERS * Math.asin(Math.sqrt(haversine)))
+}
 
 export const formatDistance = (meters: number): string => {
-  if (meters < 1000) return `${Math.max(meters, 0)} m`;
-  const km = meters / 1000;
-  return `${km.toFixed(km >= 10 ? 0 : 1).replace('.', ',')} km`;
-};
+  if (meters < METERS_PER_KILOMETER) {
+    return `${Math.max(meters, 0)} m`
+  }
+
+  const kilometers = meters / METERS_PER_KILOMETER
+  const decimals = kilometers >= KILOMETER_DECIMALS_THRESHOLD ? 0 : 1
+
+  return `${kilometers.toFixed(decimals).replace('.', ',')} km`
+}
 
 export const averageLatLng = (points: LatLng[]): LatLng | null => {
-  if (points.length === 0) return null;
+  if (points.length === 0) {
+    return null
+  }
+
   const total = points.reduce(
-    (acc, point) => ({ lat: acc.lat + point.lat, lng: acc.lng + point.lng }),
-    { lat: 0, lng: 0 }
-  );
-  return { lat: total.lat / points.length, lng: total.lng / points.length };
-};
+    (sum, point) => ({ lat: sum.lat + point.lat, lng: sum.lng + point.lng }),
+    { lat: 0, lng: 0 },
+  )
+
+  return { lat: total.lat / points.length, lng: total.lng / points.length }
+}
 
 export const parseCoordinates = (text: string): LatLng | null => {
-  const num = String.raw`(-?\d{1,3}(?:\.\d+)?)`;
+  const numberPattern = String.raw`(-?\d{1,3}(?:\.\d+)?)`
   const patterns = [
-    new RegExp(String.raw`@${num},\s*${num}`),
-    new RegExp(String.raw`!3d${num}!4d${num}`),
-    new RegExp(String.raw`[?&](?:q|ll|query|center)=${num}(?:,|%2C)\s*${num}`),
-    new RegExp(String.raw`^\s*${num}\s*[,;\s]\s*${num}\s*$`),
-  ];
-  for (const re of patterns) {
-    const m = text.match(re);
-    if (!m) continue;
-    const lat = Number(m[1]);
-    const lng = Number(m[2]);
-    if (lat >= -11 && lat <= 6 && lng >= 95 && lng <= 141) return { lat, lng };
+    new RegExp(String.raw`@${numberPattern},\s*${numberPattern}`),
+    new RegExp(String.raw`!3d${numberPattern}!4d${numberPattern}`),
+    new RegExp(String.raw`[?&](?:q|ll|query|center)=${numberPattern}(?:,|%2C)\s*${numberPattern}`),
+    new RegExp(String.raw`^\s*${numberPattern}\s*[,;\s]\s*${numberPattern}\s*$`),
+  ]
+
+  for (const pattern of patterns) {
+    const match = text.match(pattern)
+    if (!match) {
+      continue
+    }
+    const lat = Number(match[1])
+    const lng = Number(match[2])
+    if (lat >= MIN_LAT && lat <= MAX_LAT && lng >= MIN_LNG && lng <= MAX_LNG) {
+      return { lat, lng }
+    }
   }
-  return null;
-};
+
+  return null
+}

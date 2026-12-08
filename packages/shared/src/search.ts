@@ -43,35 +43,54 @@ export const DEFAULT_FILTERS: SearchFilters = {
   sort: 'rating',
 }
 
-const num = (v: string | null): number | null => {
-  if (v === null || v.trim() === '') return null
-  const n = Number(v)
-  return Number.isFinite(n) ? n : null
+const MAX_QUERY_LENGTH = 100
+const MAX_CAMPUS_LENGTH = 100
+const MAX_PLACE_LENGTH = 80
+const MAX_LAT_DEGREES = 90
+const MAX_LNG_DEGREES = 180
+const REGION_CODE_PATTERN = /^\d{2}(\.\d{2}){0,2}$/
+
+const toNumber = (value: string | null): number | null => {
+  if (value === null || value.trim() === '') {
+    return null
+  }
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : null
 }
 
+const clampRadius = (radius: number) => {
+  return Math.min(SEARCH_RADIUS_MAX, Math.max(SEARCH_RADIUS_MIN, Math.round(radius)))
+}
+
+const clampPrice = (price: number) => Math.min(PRICE_MAX, Math.max(PRICE_MIN, Math.round(price)))
+
 export function parseSearchParams(params: URLSearchParams): SearchFilters {
-  const lat = num(params.get('lat'))
-  const lng = num(params.get('lng'))
-  const geo = lat !== null && lng !== null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180
+  const lat = toNumber(params.get('lat'))
+  const lng = toNumber(params.get('lng'))
+  const hasGeo =
+    lat !== null &&
+    lng !== null &&
+    Math.abs(lat) <= MAX_LAT_DEGREES &&
+    Math.abs(lng) <= MAX_LNG_DEGREES
   const gender = params.get('gender') as GenderFilter | null
   const sort = params.get('sort') as SortKey | null
-  const price = num(params.get('maxPrice'))
-  const campus = (params.get('campus') ?? '').trim().slice(0, 100) || null
-  const place = (params.get('place') ?? '').trim().slice(0, 80)
-  const radius = num(params.get('r'))
+  const price = toNumber(params.get('maxPrice'))
+  const campus = (params.get('campus') ?? '').trim().slice(0, MAX_CAMPUS_LENGTH) || null
+  const place = (params.get('place') ?? '').trim().slice(0, MAX_PLACE_LENGTH)
+  const radius = toNumber(params.get('r'))
   const regionRaw = params.get('region') ?? ''
-  const region = /^\d{2}(\.\d{2}){0,2}$/.test(regionRaw) ? regionRaw : null
+  const region = REGION_CODE_PATTERN.test(regionRaw) ? regionRaw : null
   return {
-    q: (params.get('q') ?? '').trim().slice(0, 100),
-    loc: geo || campus ? null : params.get('loc') || null,
-    campus: geo ? null : campus,
-    lat: geo ? lat : null,
-    lng: geo ? lng : null,
-    place: geo && place ? place : null,
-    radius: geo && radius !== null ? Math.min(SEARCH_RADIUS_MAX, Math.max(SEARCH_RADIUS_MIN, Math.round(radius))) : null,
-    region: geo || campus || params.get('loc') ? null : region,
+    q: (params.get('q') ?? '').trim().slice(0, MAX_QUERY_LENGTH),
+    loc: hasGeo || campus ? null : params.get('loc') || null,
+    campus: hasGeo ? null : campus,
+    lat: hasGeo ? lat : null,
+    lng: hasGeo ? lng : null,
+    place: hasGeo && place ? place : null,
+    radius: hasGeo && radius !== null ? clampRadius(radius) : null,
+    region: hasGeo || campus || params.get('loc') ? null : region,
     gender: gender && GENDER_FILTERS.includes(gender) ? gender : DEFAULT_FILTERS.gender,
-    maxPrice: price === null ? PRICE_MAX : Math.min(PRICE_MAX, Math.max(PRICE_MIN, Math.round(price))),
+    maxPrice: price === null ? PRICE_MAX : clampPrice(price),
     discountOnly: params.get('discount') === '1',
     surveyOnly: params.get('survey') === '1',
     sort: sort && SORT_KEYS.includes(sort) ? sort : DEFAULT_FILTERS.sort,
@@ -79,26 +98,44 @@ export function parseSearchParams(params: URLSearchParams): SearchFilters {
 }
 
 export function serializeSearchParams(filters: SearchFilters): URLSearchParams {
-  const p = new URLSearchParams()
-  const q = filters.q.trim()
-  if (q) p.set('q', q)
-  if (filters.lat !== null && filters.lng !== null) {
-    p.set('lat', String(filters.lat))
-    p.set('lng', String(filters.lng))
-    const place = filters.place?.trim()
-    if (place) p.set('place', place)
-    if (filters.radius !== null) p.set('r', String(filters.radius))
-  } else if (filters.campus) {
-    p.set('campus', filters.campus)
-  } else if (filters.loc) {
-    p.set('loc', filters.loc)
-  } else if (filters.region) {
-    p.set('region', filters.region)
+  const params = new URLSearchParams()
+  const query = filters.q.trim()
+  if (query) {
+    params.set('q', query)
   }
-  if (filters.gender !== DEFAULT_FILTERS.gender) p.set('gender', filters.gender)
-  if (filters.maxPrice < PRICE_MAX) p.set('maxPrice', String(filters.maxPrice))
-  if (filters.discountOnly) p.set('discount', '1')
-  if (filters.surveyOnly) p.set('survey', '1')
-  if (filters.sort !== DEFAULT_FILTERS.sort) p.set('sort', filters.sort)
-  return p
+
+  if (filters.lat !== null && filters.lng !== null) {
+    params.set('lat', String(filters.lat))
+    params.set('lng', String(filters.lng))
+    const place = filters.place?.trim()
+    if (place) {
+      params.set('place', place)
+    }
+    if (filters.radius !== null) {
+      params.set('r', String(filters.radius))
+    }
+  } else if (filters.campus) {
+    params.set('campus', filters.campus)
+  } else if (filters.loc) {
+    params.set('loc', filters.loc)
+  } else if (filters.region) {
+    params.set('region', filters.region)
+  }
+
+  if (filters.gender !== DEFAULT_FILTERS.gender) {
+    params.set('gender', filters.gender)
+  }
+  if (filters.maxPrice < PRICE_MAX) {
+    params.set('maxPrice', String(filters.maxPrice))
+  }
+  if (filters.discountOnly) {
+    params.set('discount', '1')
+  }
+  if (filters.surveyOnly) {
+    params.set('survey', '1')
+  }
+  if (filters.sort !== DEFAULT_FILTERS.sort) {
+    params.set('sort', filters.sort)
+  }
+  return params
 }

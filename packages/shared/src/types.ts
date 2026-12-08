@@ -1,7 +1,11 @@
 export type RoomStatus = 'paid' | 'due' | 'overdue' | 'vacant' | 'booking'
 export type InvoiceStatusName = 'UNPAID' | 'PAID' | 'WAIVED'
 export type InvoiceBillingState = 'PAID' | 'OWED' | 'OVERDUE' | 'WAIVED' | 'NOT_BILLED'
-export type ApplicationDecisionReason = 'KAMAR_TIDAK_TERSEDIA' | 'MEMILIH_PENGAJU_LAIN' | 'TANGGAL_TIDAK_COCOK' | 'LAINNYA'
+export type ApplicationDecisionReason =
+  | 'KAMAR_TIDAK_TERSEDIA'
+  | 'MEMILIH_PENGAJU_LAIN'
+  | 'TANGGAL_TIDAK_COCOK'
+  | 'LAINNYA'
 export type CampusVerifyMethod = 'EMAIL' | 'MICROSOFT' | 'GOOGLE' | 'KTM' | 'SHEERID'
 export interface StudentVerificationStatus {
   state: 'NONE' | 'PENDING' | 'VERIFIED' | 'REJECTED' | 'EXPIRED'
@@ -16,9 +20,22 @@ export interface StudentVerificationStatus {
   accountCampusEmail: string | null
   campusId: string | null
   campusName: string | null
-  lastRejectedDraft: { campusId: string | null; campusName: string | null; nameOnCard: string | null; nim: string | null; program: string | null } | null
+  lastRejectedDraft: {
+    campusId: string | null
+    campusName: string | null
+    nameOnCard: string | null
+    nim: string | null
+    program: string | null
+  } | null
 }
-export type WaitlistStatus = 'WAITING' | 'OFFERED' | 'FULFILLED' | 'EXPIRED' | 'DECLINED' | 'LEFT' | 'REMOVED'
+export type WaitlistStatus =
+  | 'WAITING'
+  | 'OFFERED'
+  | 'FULFILLED'
+  | 'EXPIRED'
+  | 'DECLINED'
+  | 'LEFT'
+  | 'REMOVED'
 
 export type OwnerVerificationStatusName = 'BELUM_KIRIM' | 'MENUNGGU' | 'DISETUJUI' | 'DITOLAK'
 export interface OwnerVerificationState {
@@ -27,7 +44,19 @@ export interface OwnerVerificationState {
   reason: string | null
   attemptsLeft: number
   slaText: string
-  documents: { kind: 'KTP' | 'SHM' | 'SHGB' | 'AJB' | 'GIRIK' | 'SPPT_PBB' | 'SURAT_KUASA' | 'SURAT_KETERANGAN'; status: 'PENDING' | 'APPROVED' | 'REJECTED'; createdAt: string }[]
+  documents: {
+    kind:
+      | 'KTP'
+      | 'SHM'
+      | 'SHGB'
+      | 'AJB'
+      | 'GIRIK'
+      | 'SPPT_PBB'
+      | 'SURAT_KUASA'
+      | 'SURAT_KETERANGAN'
+    status: 'PENDING' | 'APPROVED' | 'REJECTED'
+    createdAt: string
+  }[]
 }
 export interface OwnerDocPresign {
   key: string
@@ -171,7 +200,9 @@ export interface PartnerMessagePage {
   nextCursor: string | null
   canSend: boolean
 }
-export type PartnerMessageSendResult = { sent: true; message: PartnerMessageView } | { sent: false; needsConfirm: true }
+export type PartnerMessageSendResult =
+  | { sent: true; message: PartnerMessageView }
+  | { sent: false; needsConfirm: true }
 
 export interface ShortlistShareableRoom {
   roomId: string

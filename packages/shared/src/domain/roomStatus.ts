@@ -15,16 +15,28 @@ export const DUE_WINDOW_DAYS = 3
 
 export function deriveRoomStatus(input: RoomStatusInput): RoomStatus {
   const { tenancy, oldestUnpaidInvoice, now } = input
-  if (!tenancy || tenancy.status === 'ENDED') return 'vacant'
-  if (tenancy.status === 'PENDING') {
-    if (tenancy.expiresAt !== null && new Date(tenancy.expiresAt).getTime() <= now.getTime()) return 'vacant'
-    return 'booking'
+  if (!tenancy || tenancy.status === 'ENDED') {
+    return 'vacant'
   }
-  if (!oldestUnpaidInvoice) return 'paid'
+
+  if (tenancy.status === 'PENDING') {
+    const hasExpired =
+      tenancy.expiresAt !== null && new Date(tenancy.expiresAt).getTime() <= now.getTime()
+    return hasExpired ? 'vacant' : 'booking'
+  }
+
+  if (!oldestUnpaidInvoice) {
+    return 'paid'
+  }
+
   const today = todayWIB(now)
   const { dueDate } = oldestUnpaidInvoice
-  if (compareDates(today, dueDate) > 0) return 'overdue'
-  if (compareDates(today, addDays(dueDate, -DUE_WINDOW_DAYS)) < 0) return 'paid'
+  if (compareDates(today, dueDate) > 0) {
+    return 'overdue'
+  }
+  if (compareDates(today, addDays(dueDate, -DUE_WINDOW_DAYS)) < 0) {
+    return 'paid'
+  }
   return 'due'
 }
 

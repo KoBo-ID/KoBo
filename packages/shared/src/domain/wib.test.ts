@@ -1,25 +1,43 @@
-import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
-import { addDays, addMonths, compareDates, formatDateID, formatDateTimeWIB, todayWIB } from './wib.ts'
+import { describe, expect, it } from 'vitest'
+
+import {
+  addDays,
+  addMonths,
+  compareDates,
+  formatDateID,
+  formatDateTimeWIB,
+  todayWIB,
+} from './wib.ts'
+
+const WIB_OFFSET_MILLIS = 7 * 3600_000
 
 const dateArb = fc
-  .date({ min: new Date('2000-01-01T00:00:00Z'), max: new Date('2100-01-01T00:00:00Z'), noInvalidDate: true })
-  .map((d) => d.toISOString().slice(0, 10))
+  .date({
+    min: new Date('2000-01-01T00:00:00Z'),
+    max: new Date('2100-01-01T00:00:00Z'),
+    noInvalidDate: true,
+  })
+  .map((date) => date.toISOString().slice(0, 10))
 
 describe('todayWIB', () => {
   it('uses UTC+7', () => {
     expect(todayWIB(new Date('2026-10-15T16:59:59.999Z'))).toBe('2026-10-15')
     expect(todayWIB(new Date('2026-10-15T17:00:00.000Z'))).toBe('2026-10-16')
   })
+
   it('crosses year boundary', () => {
     expect(todayWIB(new Date('2026-12-31T17:00:00Z'))).toBe('2027-01-01')
   })
+
   it('matches a plain +7h shift for any instant', () => {
     fc.assert(
       fc.property(
         fc.date({ min: new Date('2000-01-01'), max: new Date('2100-01-01'), noInvalidDate: true }),
-        (d) => {
-          expect(todayWIB(d)).toBe(new Date(d.getTime() + 7 * 3600_000).toISOString().slice(0, 10))
+        (date) => {
+          const shifted = new Date(date.getTime() + WIB_OFFSET_MILLIS)
+
+          expect(todayWIB(date)).toBe(shifted.toISOString().slice(0, 10))
         },
       ),
     )
@@ -41,11 +59,12 @@ describe('addDays', () => {
     expect(addDays('2028-02-28', 1)).toBe('2028-02-29')
     expect(addDays('2026-03-01', -1)).toBe('2026-02-28')
   })
+
   it('is invertible and monotonic', () => {
     fc.assert(
-      fc.property(dateArb, fc.integer({ min: -1000, max: 1000 }), (d, n) => {
-        expect(addDays(addDays(d, n), -n)).toBe(d)
-        expect(Math.sign(compareDates(addDays(d, n), d))).toBe(Math.sign(n))
+      fc.property(dateArb, fc.integer({ min: -1000, max: 1000 }), (date, days) => {
+        expect(addDays(addDays(date, days), -days)).toBe(date)
+        expect(Math.sign(compareDates(addDays(date, days), date))).toBe(Math.sign(days))
       }),
     )
   })
@@ -59,14 +78,16 @@ describe('addMonths', () => {
     expect(addMonths('2026-11-30', 3)).toBe('2027-02-28')
     expect(addMonths('2026-03-10', -3)).toBe('2025-12-10')
   })
+
   it('keeps a valid date and moves the right number of months', () => {
+    const monthIndex = (text: string) => Number(text.slice(0, 4)) * 12 + Number(text.slice(5, 7))
     fc.assert(
-      fc.property(dateArb, fc.integer({ min: -60, max: 60 }), (d, n) => {
-        const r = addMonths(d, n)
-        expect(r).toMatch(/^\d{4}-\d{2}-\d{2}$/)
-        const idx = (s: string) => Number(s.slice(0, 4)) * 12 + Number(s.slice(5, 7))
-        expect(idx(r) - idx(d)).toBe(n)
-        expect(Number(r.slice(8))).toBeLessThanOrEqual(Number(d.slice(8)))
+      fc.property(dateArb, fc.integer({ min: -60, max: 60 }), (date, months) => {
+        const result = addMonths(date, months)
+
+        expect(result).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+        expect(monthIndex(result) - monthIndex(date)).toBe(months)
+        expect(Number(result.slice(8))).toBeLessThanOrEqual(Number(date.slice(8)))
       }),
     )
   })

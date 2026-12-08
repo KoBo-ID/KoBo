@@ -1,3 +1,9 @@
+const MAX_SHORT_QUERY_LENGTH = 3
+const MIN_SUBSTRING_QUERY_LENGTH = 4
+const MAX_SUGGESTIONS = 8
+const BRANCH_MATCH_RANK = 4
+const NO_MATCH_RANK = 99
+
 export interface CampusBranch {
   id: string
   label: string
@@ -15,7 +21,16 @@ export interface CampusGroup {
   branches: CampusBranch[]
 }
 
-const branch = (id: string, label: string, city: string, province: string, lat: number, lng: number): CampusBranch => ({ id, label, city, province, lat, lng })
+function branch(
+  id: string,
+  label: string,
+  city: string,
+  province: string,
+  lat: number,
+  lng: number,
+): CampusBranch {
+  return { id, label, city, province, lat, lng }
+}
 
 export const CAMPUS_CATALOG: CampusGroup[] = [
   { id:'binus', name:'Universitas Bina Nusantara', shortName:'BINUS', aliases:['binus','bina nusantara','universitas bina nusantara'], branches:[
@@ -100,37 +115,190 @@ export interface CampusSuggestion {
   branch: CampusBranch
 }
 
-export const normalizeCampusText = (text: string): string => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ')
+interface RankedSuggestion {
+  rank: number
+  groupIndex: number
+  branchIndex: number
+  value: CampusSuggestion
+}
 
-const branchIndex = new Map(CAMPUS_CATALOG.flatMap((group) => group.branches.map((item) => [item.id, { group, branch: item }] as const)))
+export function normalizeCampusText(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ')
+}
+
+function buildBranchIndex(catalog: CampusGroup[]): Map<string, CampusSuggestion> {
+  const index = new Map<string, CampusSuggestion>()
+
+  for (const group of catalog) {
+    for (const item of group.branches) {
+      index.set(item.id, { group, branch: item })
+    }
+  }
+
+  return index
+}
+
+const branchIndex = buildBranchIndex(CAMPUS_CATALOG)
+
 export const branchById = (id: string): CampusBranch | undefined => branchIndex.get(id)?.branch
 export const groupOfBranch = (id: string): CampusGroup | undefined => branchIndex.get(id)?.group
 
-export function searchCampuses(query: string, catalog: CampusGroup[] = CAMPUS_CATALOG): CampusSuggestion[] {
-  const q = normalizeCampusText(query)
-  if (!q) return []
-  if (q.length === 1 && !catalog.some((group) => group.aliases.some((alias) => normalizeCampusText(alias) === q))) return []
-  const exactShortGroup = catalog.find((group) => q.length <= 3 && (
-    group.aliases.some((alias) => normalizeCampusText(alias) === q) || normalizeCampusText(group.shortName) === q
-  ))
-  if (exactShortGroup) return exactShortGroup.branches.map((item) => ({ group: exactShortGroup, branch: item }))
-  const rows: Array<{ rank: number; groupIndex: number; branchIndex: number; value: CampusSuggestion }> = []
-  catalog.forEach((group, groupIndex) => {
-    const aliases = group.aliases.map(normalizeCampusText)
-    const names = [normalizeCampusText(group.name), normalizeCampusText(group.shortName)]
-    const groupExact = aliases.includes(q) || names.includes(q)
-    const starts = [...aliases, ...names].some((key) => key.startsWith(q) && (q.length > 3 || key === q || key.startsWith(`${q} `)))
-    const wordPrefix = [...normalizeCampusText(group.name).split(' '), ...normalizeCampusText(group.shortName).split(' ')].some((word) => word.startsWith(q))
-    const groupRank = groupExact ? 0 : starts ? 1 : wordPrefix ? 2 : q.length >= 4 && [...aliases, ...names].some((key) => key.includes(q)) ? 3 : 99
-    const branchHits = q.length >= 4 ? group.branches.filter((b) => [b.label, b.city].some((v) => normalizeCampusText(v).includes(q))) : []
-    const branches = groupRank < 99 ? group.branches : branchHits
-    const rank = groupRank < 99 ? groupRank : (q.length >= 4 ? 4 : 99)
-    branches.forEach((item) => rows.push({ rank, groupIndex, branchIndex: group.branches.indexOf(item), value: { group, branch: item } }))
-  })
-  const sorted = rows.sort((a, b) => a.rank - b.rank || a.groupIndex - b.groupIndex || a.branchIndex - b.branchIndex)
-  const exactGroup = sorted.find(({ value }) => value.group.aliases.some((alias) => normalizeCampusText(alias) === q))?.value.group
-  const exactGroupRows = exactGroup && exactGroup.branches.length > 8 && exactGroup.aliases.some((alias) => normalizeCampusText(alias) === q)
-    ? sorted.filter(({ value }) => value.group.id === exactGroup.id)
-    : []
-  return (exactGroupRows.length ? exactGroupRows : sorted.slice(0, 8)).map((r) => r.value)
+function hasExactAlias(group: CampusGroup, normalizedQuery: string): boolean {
+  return group.aliases.some((alias) => normalizeCampusText(alias) === normalizedQuery)
+}
+
+function hasAnyExactAlias(catalog: CampusGroup[], normalizedQuery: string): boolean {
+  return catalog.some((group) => hasExactAlias(group, normalizedQuery))
+}
+
+function isExactShortMatch(group: CampusGroup, normalizedQuery: string): boolean {
+  return (
+    hasExactAlias(group, normalizedQuery) ||
+    normalizeCampusText(group.shortName) === normalizedQuery
+  )
+}
+
+function matchesPrefix(key: string, normalizedQuery: string): boolean {
+  if (!key.startsWith(normalizedQuery)) {
+    return false
+  }
+
+  return (
+    normalizedQuery.length > MAX_SHORT_QUERY_LENGTH ||
+    key === normalizedQuery ||
+    key.startsWith(`${normalizedQuery} `)
+  )
+}
+
+function rankCampusGroup(group: CampusGroup, normalizedQuery: string): number {
+  const aliases = group.aliases.map(normalizeCampusText)
+  const normalizedName = normalizeCampusText(group.name)
+  const normalizedShortName = normalizeCampusText(group.shortName)
+  const names = [normalizedName, normalizedShortName]
+  const searchableKeys = [...aliases, ...names]
+
+  if (aliases.includes(normalizedQuery) || names.includes(normalizedQuery)) {
+    return 0
+  }
+
+  if (searchableKeys.some((key) => matchesPrefix(key, normalizedQuery))) {
+    return 1
+  }
+
+  const words = [...normalizedName.split(' '), ...normalizedShortName.split(' ')]
+
+  if (words.some((word) => word.startsWith(normalizedQuery))) {
+    return 2
+  }
+
+  const isSubstringMatch =
+    normalizedQuery.length >= MIN_SUBSTRING_QUERY_LENGTH &&
+    searchableKeys.some((key) => key.includes(normalizedQuery))
+
+  if (isSubstringMatch) {
+    return 3
+  }
+
+  return NO_MATCH_RANK
+}
+
+function matchesBranchText(branchItem: CampusBranch, normalizedQuery: string): boolean {
+  return (
+    normalizeCampusText(branchItem.label).includes(normalizedQuery) ||
+    normalizeCampusText(branchItem.city).includes(normalizedQuery)
+  )
+}
+
+function collectGroupMatches(
+  group: CampusGroup,
+  groupIndex: number,
+  normalizedQuery: string,
+): RankedSuggestion[] {
+  const groupRank = rankCampusGroup(group, normalizedQuery)
+
+  if (groupRank < NO_MATCH_RANK) {
+    return group.branches.map((item, branchIndex) => ({
+      rank: groupRank,
+      groupIndex,
+      branchIndex,
+      value: { group, branch: item },
+    }))
+  }
+
+  if (normalizedQuery.length < MIN_SUBSTRING_QUERY_LENGTH) {
+    return []
+  }
+
+  const matchingBranches = group.branches.filter((item) => matchesBranchText(item, normalizedQuery))
+
+  return matchingBranches.map((item) => ({
+    rank: BRANCH_MATCH_RANK,
+    groupIndex,
+    branchIndex: group.branches.indexOf(item),
+    value: { group, branch: item },
+  }))
+}
+
+function compareRankedSuggestions(first: RankedSuggestion, second: RankedSuggestion): number {
+  return (
+    first.rank - second.rank ||
+    first.groupIndex - second.groupIndex ||
+    first.branchIndex - second.branchIndex
+  )
+}
+
+function selectTopSuggestions(
+  sorted: RankedSuggestion[],
+  normalizedQuery: string,
+): RankedSuggestion[] {
+  const exactGroupRow = sorted.find(({ value }) => hasExactAlias(value.group, normalizedQuery))
+  const exactGroup = exactGroupRow?.value.group
+  const shouldShowAllExactBranches =
+    exactGroup !== undefined && exactGroup.branches.length > MAX_SUGGESTIONS
+
+  if (shouldShowAllExactBranches) {
+    return sorted.filter(({ value }) => value.group.id === exactGroup.id)
+  }
+
+  return sorted.slice(0, MAX_SUGGESTIONS)
+}
+
+export function searchCampuses(
+  query: string,
+  catalog: CampusGroup[] = CAMPUS_CATALOG,
+): CampusSuggestion[] {
+  const normalizedQuery = normalizeCampusText(query)
+
+  if (!normalizedQuery) {
+    return []
+  }
+
+  if (normalizedQuery.length === 1 && !hasAnyExactAlias(catalog, normalizedQuery)) {
+    return []
+  }
+
+  if (normalizedQuery.length <= MAX_SHORT_QUERY_LENGTH) {
+    const exactShortGroup = catalog.find((group) => isExactShortMatch(group, normalizedQuery))
+
+    if (exactShortGroup) {
+      return exactShortGroup.branches.map((item) => ({ group: exactShortGroup, branch: item }))
+    }
+  }
+
+  const rows: RankedSuggestion[] = []
+
+  for (const [groupIndex, group] of catalog.entries()) {
+    rows.push(...collectGroupMatches(group, groupIndex, normalizedQuery))
+  }
+
+  const sorted = rows.sort(compareRankedSuggestions)
+  const selectedRows = selectTopSuggestions(sorted, normalizedQuery)
+
+  return selectedRows.map((row) => row.value)
 }

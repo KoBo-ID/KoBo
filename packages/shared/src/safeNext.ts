@@ -1,24 +1,43 @@
 export const MAX_NEXT_LENGTH = 512
+const BLOCKED_PATHS = ['/masuk', '/reset-password', '/verifikasi-email']
 
-export function safeNextPath(raw: string | null | undefined, origin: string, fallback = '/'): string {
-  if (!raw || raw.length > MAX_NEXT_LENGTH || !raw.startsWith('/')) return fallback
+export function safeNextPath(
+  raw: string | null | undefined,
+  origin: string,
+  fallback = '/',
+): string {
+  if (!raw || raw.length > MAX_NEXT_LENGTH || !raw.startsWith('/')) {
+    return fallback
+  }
   // eslint-disable-next-line no-control-regex
-  if (/[\\\u0000-\u001f\u007f]/.test(raw)) return fallback
-  let u: URL
+  if (/[\\\u0000-\u001f\u007f]/.test(raw)) {
+    return fallback
+  }
+
+  let url: URL
   try {
-    u = new URL(raw, origin)
+    url = new URL(raw, origin)
   } catch {
     return fallback
   }
-  if (u.origin !== new URL(origin).origin) return fallback
+  if (url.origin !== new URL(origin).origin) {
+    return fallback
+  }
+
   let path: string
   try {
-    path = decodeURIComponent(u.pathname).toLowerCase()
+    path = decodeURIComponent(url.pathname).toLowerCase()
   } catch {
     return fallback
   }
-  if (path.includes('\\') || path.startsWith('//')) return fallback
-  const blocked = ['/masuk', '/reset-password', '/verifikasi-email']
-  if (blocked.some((b) => path === b || path.startsWith(`${b}/`))) return fallback
-  return u.pathname + u.search + u.hash
+  if (path.includes('\\') || path.startsWith('//')) {
+    return fallback
+  }
+  const isBlocked = BLOCKED_PATHS.some((blocked) => {
+    return path === blocked || path.startsWith(`${blocked}/`)
+  })
+  if (isBlocked) {
+    return fallback
+  }
+  return url.pathname + url.search + url.hash
 }

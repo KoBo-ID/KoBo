@@ -1,7 +1,10 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
+
 import { haversineMeters } from './geo.ts'
 import { gridCell, neighbourCells } from './grid.ts'
+
+const METERS_PER_DEGREE_LAT = 111320
 
 describe('gridCell', () => {
   it('floors to 0.01 degree, also in the southern hemisphere', () => {
@@ -18,9 +21,14 @@ describe('gridCell', () => {
 describe('neighbourCells', () => {
   it('always contains the cell of the centre', () => {
     fc.assert(
-      fc.property(fc.double({ min: -11, max: 6, noNaN: true }), fc.double({ min: 95, max: 141, noNaN: true }), fc.integer({ min: 50, max: 8000 }), (lat, lng, r) => {
-        expect(neighbourCells(lat, lng, r)).toContain(gridCell(lat, lng))
-      }),
+      fc.property(
+        fc.double({ min: -11, max: 6, noNaN: true }),
+        fc.double({ min: 95, max: 141, noNaN: true }),
+        fc.integer({ min: 50, max: 8000 }),
+        (lat, lng, radius) => {
+          expect(neighbourCells(lat, lng, radius)).toContain(gridCell(lat, lng))
+        },
+      ),
     )
   })
 
@@ -32,11 +40,16 @@ describe('neighbourCells', () => {
         fc.integer({ min: 100, max: 3000 }),
         fc.double({ min: 0, max: 2 * Math.PI, noNaN: true }),
         fc.double({ min: 0, max: 0.99, noNaN: true }),
-        (lat, lng, r, ang, frac) => {
-          const d = r * frac
-          const p = { lat: lat + (d * Math.sin(ang)) / 111320, lng: lng + (d * Math.cos(ang)) / (111320 * Math.cos((lat * Math.PI) / 180)) }
-          fc.pre(haversineMeters({ lat, lng }, p) <= r)
-          expect(neighbourCells(lat, lng, r)).toContain(gridCell(p.lat, p.lng))
+        (lat, lng, radius, angle, fraction) => {
+          const distance = radius * fraction
+          const cosLat = Math.cos((lat * Math.PI) / 180)
+          const target = {
+            lat: lat + (distance * Math.sin(angle)) / METERS_PER_DEGREE_LAT,
+            lng: lng + (distance * Math.cos(angle)) / (METERS_PER_DEGREE_LAT * cosLat),
+          }
+          fc.pre(haversineMeters({ lat, lng }, target) <= radius)
+
+          expect(neighbourCells(lat, lng, radius)).toContain(gridCell(target.lat, target.lng))
         },
       ),
     )

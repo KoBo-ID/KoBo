@@ -11,43 +11,78 @@ export interface BBox {
   maxLng: number
 }
 
-export const inBBox = (p: LatLng, b: BBox): boolean => p.lat >= b.minLat && p.lat <= b.maxLat && p.lng >= b.minLng && p.lng <= b.maxLng
+export const inBBox = (point: LatLng, box: BBox): boolean => {
+  const isLatInside = point.lat >= box.minLat && point.lat <= box.maxLat
+  const isLngInside = point.lng >= box.minLng && point.lng <= box.maxLng
+  return isLatInside && isLngInside
+}
 
 export function bboxOf(multi: MultiPolygonCoords): BBox | null {
   let minLat = Infinity
   let maxLat = -Infinity
   let minLng = Infinity
   let maxLng = -Infinity
-  for (const poly of multi) {
-    for (const ring of poly) {
+
+  for (const polygon of multi) {
+    for (const ring of polygon) {
       for (const [lng, lat] of ring) {
-        if (lat < minLat) minLat = lat
-        if (lat > maxLat) maxLat = lat
-        if (lng < minLng) minLng = lng
-        if (lng > maxLng) maxLng = lng
+        if (lat < minLat) {
+          minLat = lat
+        }
+        if (lat > maxLat) {
+          maxLat = lat
+        }
+        if (lng < minLng) {
+          minLng = lng
+        }
+        if (lng > maxLng) {
+          maxLng = lng
+        }
       }
     }
   }
+
   return Number.isFinite(minLat) ? { minLat, maxLat, minLng, maxLng } : null
 }
 
-function inRing(p: LatLng, ring: Ring): boolean {
-  let inside = false
+function inRing(point: LatLng, ring: Ring): boolean {
+  let isInside = false
+
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i]!
-    const [xj, yj] = ring[j]!
-    if (yi > p.lat !== yj > p.lat && p.lng < ((xj - xi) * (p.lat - yi)) / (yj - yi) + xi) inside = !inside
+    const current = ring[i]
+    const previous = ring[j]
+    if (!current || !previous) {
+      continue
+    }
+    const [currentLng, currentLat] = current
+    const [previousLng, previousLat] = previous
+    const isStraddling = currentLat > point.lat !== previousLat > point.lat
+    const crossingLng =
+      ((previousLng - currentLng) * (point.lat - currentLat)) / (previousLat - currentLat) +
+      currentLng
+    if (isStraddling && point.lng < crossingLng) {
+      isInside = !isInside
+    }
   }
-  return inside
+
+  return isInside
 }
 
-export function pointInPolygon(p: LatLng, polygon: PolygonCoords): boolean {
+export function pointInPolygon(point: LatLng, polygon: PolygonCoords): boolean {
   const [outer, ...holes] = polygon
-  if (!outer || !inRing(p, outer)) return false
-  return !holes.some((h) => inRing(p, h))
+  if (!outer || !inRing(point, outer)) {
+    return false
+  }
+  return !holes.some((hole) => inRing(point, hole))
 }
 
-export function pointInMultiPolygon(p: LatLng, multi: MultiPolygonCoords, bbox?: BBox): boolean {
-  if (bbox && !inBBox(p, bbox)) return false
-  return multi.some((poly) => pointInPolygon(p, poly))
+export function pointInMultiPolygon(
+  point: LatLng,
+  multi: MultiPolygonCoords,
+  bbox?: BBox,
+): boolean {
+  if (bbox && !inBBox(point, bbox)) {
+    return false
+  }
+  return multi.some((polygon) => pointInPolygon(point, polygon))
 }

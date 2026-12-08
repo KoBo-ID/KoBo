@@ -1,6 +1,10 @@
 import { isCalendarDay } from './calendarDay.ts'
 
 const WIB_ZONE = 'Asia/Jakarta'
+const MONTHS_PER_YEAR = 12
+const MILLISECONDS_PER_DAY = 86_400_000
+const DEFAULT_PAD_WIDTH = 2
+const YEAR_PAD_WIDTH = 4
 
 const MONTHS_ID = [
   'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
@@ -23,52 +27,80 @@ const wibTimeFormatter = new Intl.DateTimeFormat('id-ID', {
 
 export function todayWIB(now: Date): string {
   const parts = wibFormatter.formatToParts(now)
-  const get = (t: string) => parts.find((p) => p.type === t)!.value
-  return `${get('year')}-${get('month')}-${get('day')}`
+  const readPart = (type: string): string => {
+    const part = parts.find((item) => item.type === type)
+    if (!part) {
+      throw new Error(`Missing date part: ${type}`)
+    }
+    return part.value
+  }
+
+  return `${readPart('year')}-${readPart('month')}-${readPart('day')}`
 }
 
-export function compareDates(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0
+export function compareDates(first: string, second: string): number {
+  if (first < second) {
+    return -1
+  }
+  return first > second ? 1 : 0
 }
 
-const parse = (s: string): [number, number, number] => {
-  const [y, m, d] = s.split('-').map(Number)
-  return [y, m, d]
+const parseDateParts = (text: string): [number, number, number] => {
+  const [year, month, day] = text.split('-').map(Number)
+  return [year, month, day]
 }
 
-const pad = (n: number, w = 2) => String(n).padStart(w, '0')
+const padNumber = (value: number, width = DEFAULT_PAD_WIDTH) => String(value).padStart(width, '0')
 
 export function addDays(date: string, days: number): string {
-  const [y, m, d] = parse(date)
-  const t = new Date(Date.UTC(y, m - 1, d + days))
-  return `${pad(t.getUTCFullYear(), 4)}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`
+  const [year, month, day] = parseDateParts(date)
+  const shifted = new Date(Date.UTC(year, month - 1, day + days))
+  const shiftedYear = padNumber(shifted.getUTCFullYear(), YEAR_PAD_WIDTH)
+  const shiftedMonth = padNumber(shifted.getUTCMonth() + 1)
+  const shiftedDay = padNumber(shifted.getUTCDate())
+
+  return `${shiftedYear}-${shiftedMonth}-${shiftedDay}`
 }
 
 export function addMonths(date: string, months: number): string {
-  const [y, m, d] = parse(date)
-  const idx = y * 12 + (m - 1) + months
-  const ny = Math.floor(idx / 12)
-  const nm = idx - ny * 12
-  const last = new Date(Date.UTC(ny, nm + 1, 0)).getUTCDate()
-  return `${pad(ny, 4)}-${pad(nm + 1)}-${pad(Math.min(d, last))}`
+  const [year, month, day] = parseDateParts(date)
+  const monthIndex = year * MONTHS_PER_YEAR + (month - 1) + months
+  const newYear = Math.floor(monthIndex / MONTHS_PER_YEAR)
+  const newMonth = monthIndex - newYear * MONTHS_PER_YEAR
+  const lastDay = new Date(Date.UTC(newYear, newMonth + 1, 0)).getUTCDate()
+  const formattedYear = padNumber(newYear, YEAR_PAD_WIDTH)
+  const formattedMonth = padNumber(newMonth + 1)
+  const formattedDay = padNumber(Math.min(day, lastDay))
+
+  return `${formattedYear}-${formattedMonth}-${formattedDay}`
 }
 
 export function diffDays(from: string, to: string): number {
-  const [y1, m1, d1] = parse(from)
-  const [y2, m2, d2] = parse(to)
-  return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86_400_000)
+  const [fromYear, fromMonth, fromDay] = parseDateParts(from)
+  const [toYear, toMonth, toDay] = parseDateParts(to)
+  const fromMillis = Date.UTC(fromYear, fromMonth - 1, fromDay)
+  const toMillis = Date.UTC(toYear, toMonth - 1, toDay)
+
+  return Math.round((toMillis - fromMillis) / MILLISECONDS_PER_DAY)
 }
 
 export function formatDateID(day: string): string | null {
-  if (!isCalendarDay(day)) return null
-  const [y, m, d] = parse(day)
-  return `${d} ${MONTHS_ID[m - 1]} ${y}`
+  if (!isCalendarDay(day)) {
+    return null
+  }
+  const [year, month, dayOfMonth] = parseDateParts(day)
+  return `${dayOfMonth} ${MONTHS_ID[month - 1]} ${year}`
 }
 
 export function formatDateTimeWIB(input: string | Date): string | null {
-  const d = input instanceof Date ? input : new Date(input)
-  if (Number.isNaN(d.getTime())) return null
-  const datePart = formatDateID(todayWIB(d))
-  if (!datePart) return null
-  return `${datePart} pukul ${wibTimeFormatter.format(d).replace(':', '.')} WIB`
+  const date = input instanceof Date ? input : new Date(input)
+  if (Number.isNaN(date.getTime())) {
+    return null
+  }
+
+  const datePart = formatDateID(todayWIB(date))
+  if (!datePart) {
+    return null
+  }
+  return `${datePart} pukul ${wibTimeFormatter.format(date).replace(':', '.')} WIB`
 }

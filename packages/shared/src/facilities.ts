@@ -1,5 +1,12 @@
 export type FacilityScope = 'KAMAR' | 'GEDUNG'
-export type FacilityGroup = 'KAMAR' | 'KEAMANAN' | 'PARKIR' | 'UTILITAS' | 'LAYANAN' | 'DAPUR' | 'LAINNYA'
+export type FacilityGroup =
+  | 'KAMAR'
+  | 'KEAMANAN'
+  | 'PARKIR'
+  | 'UTILITAS'
+  | 'LAYANAN'
+  | 'DAPUR'
+  | 'LAINNYA'
 export type FacilityStatus = 'INCLUDED' | 'PAID'
 
 export interface FacilityItem {
@@ -51,13 +58,22 @@ export const FACILITY_PRESETS: { label: string; group: FacilityGroup }[] = [
   { label: 'Ruang tamu', group: 'DAPUR' },
 ]
 
-export const groupLabel = (group: FacilityGroup) => FACILITY_GROUPS.find((g) => g.id === group)?.label ?? 'Lainnya'
-export const scopeOfGroup = (group: FacilityGroup): FacilityScope => (group === 'KAMAR' ? 'KAMAR' : 'GEDUNG')
+export const groupLabel = (group: FacilityGroup) => {
+  return FACILITY_GROUPS.find((candidate) => candidate.id === group)?.label ?? 'Lainnya'
+}
+export const scopeOfGroup = (group: FacilityGroup): FacilityScope => {
+  return group === 'KAMAR' ? 'KAMAR' : 'GEDUNG'
+}
 
-export function amenityArrays(items: readonly FacilityItem[]): { privateAmenities: string[]; sharedAmenities: string[] } {
+export function amenityArrays(items: readonly FacilityItem[]): {
+  privateAmenities: string[]
+  sharedAmenities: string[]
+} {
+  const roomItems = items.filter((item) => item.scope === 'KAMAR')
+  const buildingItems = items.filter((item) => item.scope === 'GEDUNG')
   return {
-    privateAmenities: items.filter((i) => i.scope === 'KAMAR').map((i) => i.label),
-    sharedAmenities: items.filter((i) => i.scope === 'GEDUNG').map((i) => i.label),
+    privateAmenities: roomItems.map((item) => item.label),
+    sharedAmenities: buildingItems.map((item) => item.label),
   }
 }
 
@@ -69,19 +85,30 @@ const GROUP_HINTS: [RegExp, FacilityGroup][] = [
   [/dapur|kulkas|dispenser|galon|cuci|jemur|tamu|rooftop|mushola/i, 'DAPUR'],
 ]
 
-export function itemsFromArrays(privateAmenities: readonly string[], sharedAmenities: readonly string[]): FacilityItem[] {
-  return [
-    ...privateAmenities.map((label): FacilityItem => ({ label, scope: 'KAMAR', group: 'KAMAR', status: 'INCLUDED' })),
-    ...sharedAmenities.map((label): FacilityItem => ({
+export function itemsFromArrays(
+  privateAmenities: readonly string[],
+  sharedAmenities: readonly string[],
+): FacilityItem[] {
+  const roomItems = privateAmenities.map((label): FacilityItem => {
+    return { label, scope: 'KAMAR', group: 'KAMAR', status: 'INCLUDED' }
+  })
+  const buildingItems = sharedAmenities.map((label): FacilityItem => {
+    return {
       label,
       scope: 'GEDUNG',
-      group: GROUP_HINTS.find(([re]) => re.test(label))?.[1] ?? 'LAINNYA',
+      group: GROUP_HINTS.find(([pattern]) => pattern.test(label))?.[1] ?? 'LAINNYA',
       status: 'INCLUDED',
-    })),
-  ]
+    }
+  })
+  return [...roomItems, ...buildingItems]
 }
 
-export function statusLabel(item: Pick<FacilityItem, 'status' | 'fee'>, formatMoney: (n: number) => string): string {
-  if (item.status === 'INCLUDED') return 'Termasuk'
+export function statusLabel(
+  item: Pick<FacilityItem, 'status' | 'fee'>,
+  formatMoney: (amount: number) => string,
+): string {
+  if (item.status === 'INCLUDED') {
+    return 'Termasuk'
+  }
   return item.fee ? formatMoney(item.fee) : 'Berbayar'
 }
